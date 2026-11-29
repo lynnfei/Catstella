@@ -2,6 +2,19 @@
 
 > 桌面端独立更新记录（`0.x.y`）。浏览器伴侣扩展（`1.x.y`）更新记录见 `Catstella-web/CHANGELOG.md`。
 
+## 0.7.3 · macOS 实机显示器定位、原生拖动与 Antigravity 前台显隐 / 2026-11-29
+
+### 🍎 macOS 实机体验与跨平台修复（合入 PR #2，感谢 [@gfdtgfgfgd-coder](https://github.com/gfdtgfgfgd-coder)）
+
+- **非 Windows 显示器枚举与物理坐标定位（`src-tauri/src/foreground.rs`、`src-tauri/src/main.rs`）**
+  - 启动时注册桌宠 `WebviewWindow` 句柄，补齐 `enumerate_displays`（含 1 秒缓存）、`display_for_phys_rect`、`display_for_phys_point`、`get_window_bounds_phys`、`set_window_bounds_phys`（拖动期仅位置变化不重复 `set_size`）、`set_topmost`、`move_top` 与多屏匹配单测，修复 Apple Silicon + Retina 实机启动后卡在屏幕中央且无法拖动的问题。
+- **macOS 前台宿主追踪与自动显隐（`src-tauri/src/foreground.rs`）**
+  - 通过 CoreGraphics `CGWindowListCopyWindowInfo`（无需额外辅助功能权限）按 Z 序检测最前层窗口，仅当 Antigravity（或叠加在其上的 Catstella 设置窗口）在前台时显示并跟随宿主定位；切到其他应用时自动隐藏。
+- **macOS 原生拖动与透明区动态穿透（`src-tauri/src/mouse_routing.rs`、`src-tauri/src/main.rs`、`Antigravity-Cat-Widget/src/renderer/widget.css`）**
+  - 接入 `CGEventGetLocation` 与 `CGEventSourceButtonState` 获取 macOS 鼠标坐标与左键状态，补齐 macOS `spawn_mouse_routing` 透明区动态穿透；开启 `accept_first_mouse(true)` 并为 `.agy-motion` 及内部 `img` 添加 `-webkit-user-drag: none` 防止 WebKit 拦截拖拽手势。
+- **宿主纯平移重排修复（`src-tauri/src/main.rs`）**
+  - `sync_visibility` 的 `layout_key` 补充纳入 `h_dip.x` / `h_dip.y`，修复宿主窗口纯平移未缩放时漏触发重排的问题。
+
 ## 0.7.2 · 反重力全量汉化与子菜单可读性 + 商店高清预览分栏 + 平滑跟随与瘦身安装器 / 2026-11-27
 
 ### ✨ 体验与功能升级

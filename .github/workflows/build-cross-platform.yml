@@ -191,11 +191,11 @@ jobs:
           sha256sum "${files[@]}" > SHA256SUMS.txt
           sha256sum --check SHA256SUMS.txt
           cat > notes.md <<'EOF'
-          - **Antigravity 模型菜单 & 全面汉化**：修复嵌套模型 / 思考强度子菜单背景变透明重叠的顽疾，确保 1/2/3 级菜单清晰可读；整合开源 MIT 汉化词条集至 `5400+` 条并上下文区分“新建 / 新”角标。
-          - **商店高清预览 + 分栏详情 + 沉浸顶部栏**：修复浅色模式下沉浸预览右上角按钮白字浅底看不清的问题；详情弹窗改版双栏布局并接入 `/companion/online-preview` 按需缓存高清原图预览。
-          - **Windows 宿主 Z 序 & 拖动跟随升级**：`foreground.rs` 借鉴上游 `v0.2.14` 改用 `GW_HWNDPREV` + `SWP_NOOWNERZORDER` 普通层插层、`DWMWA_CLOAKED` 虚拟桌面判定与拖动期动态 1ms 定时补帧。
-          - **Windows 瘦身安装器**：安装包体积从 ~78 MiB 压减至 **~19 MiB**，安装向导勾选 Chrome/Edge 或 Firefox 时直连 GitHub Release 按需拉取对应扩展包（离线/失败自动跳过）。
-          - **附带平台构建**：macOS（`.dmg`）与 Linux（`.AppImage` / `.deb`）为 Tauri 云端构建实验包，暂不支持 Windows 专用的宿主窗口跟随，Firefox XPI 未签名，macOS 未公证。
+          - **macOS 显示器定位与窗口控制修复（PR #2，感谢 @gfdtgfgfgd-coder）**：补齐非 Windows 平台显示器枚举（含 1 秒缓存与多屏匹配单测）及物理坐标定位，修复 Apple Silicon + Retina 实机启动时桌宠卡在屏幕中央且无法拖动的问题。
+          - **macOS 前台 Antigravity 宿主追踪与显隐**：基于 CoreGraphics `CGWindowListCopyWindowInfo` 按 Z 序检测前台窗口（无需额外辅助功能权限），开启「仅在 Antigravity 显示」后可跟随宿主窗口定位，切换至其他应用时自动隐藏、切回自动恢复。
+          - **macOS 原生拖动与透明区动态穿透**：接入 `CGEventGetLocation` / `CGEventSourceButtonState` 与 macOS `spawn_mouse_routing` 命中路由，开启 `accept_first_mouse(true)` 并为 `.agy-motion` 添加 `-webkit-user-drag: none`，支持直接按住桌宠自由拖动且透明区域点击穿透。
+          - **宿主纯平移重排修复**：`sync_visibility` 的 `layout_key` 新增纳入 `h_dip.x` / `h_dip.y`，修复宿主窗口仅移动而未缩放时可能漏掉重新定位的边界问题。
+          - **说明**：Firefox XPI 未签名，macOS `.dmg` 未公证；Linux（`.AppImage` / `.deb`）为 Tauri 云端构建实验包。
           - 使用 `SHA256SUMS.txt` 校验下载文件。
           EOF
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag \
