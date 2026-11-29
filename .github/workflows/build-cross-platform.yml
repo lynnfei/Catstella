@@ -31,7 +31,7 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
-          ref: refs/tags/web-source-v1.5.2
+          ref: refs/tags/web-source-v1.5.3
           path: web
           persist-credentials: false
       - uses: actions/setup-node@v4
@@ -165,7 +165,7 @@ jobs:
           merge-multiple: true
       - uses: actions/checkout@v4
         with:
-          ref: refs/tags/web-source-v1.5.2
+          ref: refs/tags/web-source-v1.5.3
           path: web-source
           persist-credentials: false
       - name: Check packages and publish desktop and Web releases
@@ -202,6 +202,7 @@ jobs:
             --title "Catstella $version" --notes-file notes.md --latest "${files[@]}" SHA256SUMS.txt
           if ! gh release view "web-v$webversion" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             sha256sum "${webfiles[@]}" > WEB-SHA256SUMS.txt
-            gh release create "web-v$webversion" --repo "$GITHUB_REPOSITORY" --target "web-source-v$webversion" \
+            web_target_sha=$(git -C ../web-source rev-parse HEAD)
+            gh release create "web-v$webversion" --repo "$GITHUB_REPOSITORY" --target "$web_target_sha" \
               --title "Catstella Web $webversion" --notes-file notes.md --latest=false "${webfiles[@]}" WEB-SHA256SUMS.txt
           fi
