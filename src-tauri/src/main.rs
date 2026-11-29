@@ -598,7 +598,11 @@ fn sync_visibility(app_state: &SharedApp, window: &WebviewWindow) {
 
     let Some(h_phys) = host_phys else {
         let was_following = app_state.runtime.lock().unwrap().host_area.is_some();
-        if standalone_fallback {
+        #[cfg(target_os = "macos")]
+        let allow_fallback = false;
+        #[cfg(not(target_os = "macos"))]
+        let allow_fallback = standalone_fallback;
+        if allow_fallback {
             if was_following || !app_state.runtime.lock().unwrap().window_visible {
                 place_window_desktop(app_state, window, None);
                 foreground::apply_tool_window_style(hwnd);
@@ -639,8 +643,8 @@ fn sync_visibility(app_state: &SharedApp, window: &WebviewWindow) {
     };
 
     let layout_key = format!(
-        "{}:{}:{}:{}:{}:{}:{}",
-        placed.scale, h_dip.width, h_dip.height, offset_x, offset_y, dock, h_disp.scale
+        "{}:{}:{}:{}:{}:{}:{}:{}:{}",
+        placed.scale, h_dip.x, h_dip.y, h_dip.width, h_dip.height, offset_x, offset_y, dock, h_disp.scale
     );
     let need_reposition = {
         let mut rt = app_state.runtime.lock().unwrap();
@@ -676,6 +680,8 @@ fn sync_visibility(app_state: &SharedApp, window: &WebviewWindow) {
     let was_visible = app_state.runtime.lock().unwrap().window_visible;
     if !was_visible {
         foreground::apply_tool_window_style(hwnd);
+        #[cfg(target_os = "macos")]
+        foreground::set_topmost(hwnd, true, false);
         let _ = window.show();
         app_state.runtime.lock().unwrap().window_visible = true;
     }
@@ -2629,11 +2635,16 @@ fn main() {
                     .data_directory(wv2_dir_for_setup)
                     .additional_browser_args(&browser_args_for_setup);
             }
+            #[cfg(target_os = "macos")]
+            {
+                pet_builder = pet_builder.accept_first_mouse(true);
+            }
             #[cfg(not(windows))]
             {
                 let _ = (&wv2_dir_for_setup, &browser_args_for_setup);
             }
             let pet = pet_builder.build()?;
+            foreground::register_pet_window(pet.clone());
 
             #[cfg(windows)]
             if let Ok(hwnd) = pet.hwnd() {

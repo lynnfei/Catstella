@@ -103,6 +103,8 @@ mod win {
         !(hr == 0 && cloaked != 0)
     }
 
+    pub fn register_pet_window(_window: tauri::WebviewWindow) {}
+
     pub fn set_dragging_flag(dragging: bool) {
         DRAGGING_FLAG.store(dragging, Ordering::Relaxed);
     }
@@ -957,40 +959,644 @@ mod win {
 #[cfg(not(windows))]
 mod win {
     use super::*;
+    use crate::layout::intersection_area;
+    use std::sync::{Mutex, OnceLock};
+    use std::time::{Duration, Instant};
+    use tauri::{Monitor, PhysicalPosition, PhysicalSize, Position, Size, WebviewWindow};
+
+    static PET_WINDOW: OnceLock<WebviewWindow> = OnceLock::new();
+    static DISPLAY_CACHE: OnceLock<Mutex<(Instant, Vec<DisplayInfo>)>> = OnceLock::new();
+
+    pub fn register_pet_window(window: WebviewWindow) {
+        let _ = PET_WINDOW.set(window);
+    }
+
+    fn monitor_to_display(monitor: &Monitor, primary_pos: Option<(i32, i32)>) -> DisplayInfo {
+        let raw_scale = monitor.scale_factor();
+        let scale = if raw_scale > 0.1 { raw_scale } else { 1.0 };
+        let work = monitor.work_area();
+        let phys_work = Rect {
+            x: work.position.x,
+            y: work.position.y,
+            width: work.size.width as i32,
+            height: work.size.height as i32,
+        };
+        let dip_work = Rect {
+            x: (phys_work.x as f64 / scale).round() as i32,
+            y: (phys_work.y as f64 / scale).round() as i32,
+            width: (phys_work.width as f64 / scale).round() as i32,
+            height: (phys_work.height as f64 / scale).round() as i32,
+        };
+        let pos = monitor.position();
+        let is_primary = primary_pos == Some((pos.x, pos.y));
+        DisplayInfo {
+            phys_work,
+            dip_work,
+            scale,
+            is_primary,
+        }
+    }
+
+    pub(super) fn select_display_for_phys_rect(
+        rect: Rect,
+        displays: &[DisplayInfo],
+    ) -> Option<DisplayInfo> {
+        if displays.is_empty() {
+            return None;
+        }
+        displays
+            .iter()
+            .copied()
+            .filter(|d| intersection_area(rect, d.phys_work) > 0)
+            .max_by_key(|d| intersection_area(rect, d.phys_work))
+            .or_else(|| {
+                let cx = rect.x + rect.width / 2;
+                let cy = rect.y + rect.height / 2;
+                select_display_for_phys_point(cx, cy, displays)
+            })
+            .or_else(|| displays.iter().find(|d| d.is_primary).copied())
+            .or_else(|| displays.first().copied())
+    }
+
+    pub(super) fn select_display_for_phys_point(
+        x: i32,
+        y: i32,
+        displays: &[DisplayInfo],
+    ) -> Option<DisplayInfo> {
+        if displays.is_empty() {
+            return None;
+        }
+        displays
+            .iter()
+            .copied()
+            .min_by_key(|d| {
+                let cx = x.clamp(d.phys_work.x, d.phys_work.x + d.phys_work.width);
+                let cy = y.clamp(d.phys_work.y, d.phys_work.y + d.phys_work.height);
+                let dx = (x - cx) as i64;
+                let dy = (y - cy) as i64;
+                dx * dx + dy * dy
+            })
+            .or_else(|| displays.first().copied())
+    }
+
     pub fn set_dragging_flag(_dragging: bool) {}
     pub fn apply_tool_window_style(_hwnd: isize) {}
     pub fn is_tool_window(_hwnd: isize) -> bool {
         false
     }
+
     pub fn get_window_bounds_phys(_hwnd: isize) -> Option<Rect> {
-        None
+        let pet = PET_WINDOW.get()?;
+        let pos = pet.outer_position().ok()?;
+        let size = pet.outer_size().ok()?;
+        Some(Rect {
+            x: pos.x,
+            y: pos.y,
+            width: size.width as i32,
+            height: size.height as i32,
+        })
     }
-    pub fn set_window_bounds_phys(_hwnd: isize, _bounds: Rect) {}
-    pub fn set_topmost(_hwnd: isize, _topmost: bool, _force: bool) {}
-    pub fn move_top(_hwnd: isize) {}
+
+    pub fn set_window_bounds_phys(_hwnd: isize, bounds: Rect) {
+        let Some(pet) = PET_WINDOW.get() else {
+            return;
+        };
+        let cur = get_window_bounds_phys(0);
+        if cur == Some(bounds) {
+            return;
+        }
+        let size_changed = cur
+            .map(|c| c.width != bounds.width || c.height != bounds.height)
+            .unwrap_or(true);
+        let pos_changed = cur
+            .map(|c| c.x != bounds.x || c.y != bounds.y)
+            .unwrap_or(true);
+        if size_changed {
+            let width = bounds.width.max(1) as u32;
+            let height = bounds.height.max(1) as u32;
+            let _ = pet.set_size(Size::Physical(PhysicalSize::new(width, height)));
+        }
+        if pos_changed {
+            let _ = pet.set_position(Position::Physical(PhysicalPosition::new(bounds.x, bounds.y)));
+        }
+    }
+
+    pub fn set_topmost(_hwnd: isize, topmost: bool, _force: bool) {
+        if let Some(pet) = PET_WINDOW.get() {
+            let _ = pet.set_always_on_top(topmost);
+        }
+    }
+
+    pub fn move_top(_hwnd: isize) {
+        if let Some(pet) = PET_WINDOW.get() {
+            let _ = pet.show();
+        }
+    }
+
+    pub fn get_cursor_pos_dip() -> Option<(f64, f64)> {
+        #[cfg(target_os = "macos")]
+        {
+            macos_cg::cursor_pos_dip()
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            None
+        }
+    }
+
     pub fn get_cursor_pos_phys() -> Option<(i32, i32)> {
-        None
+        #[cfg(target_os = "macos")]
+        {
+            let (dx, dy) = macos_cg::cursor_pos_dip()?;
+            let displays = enumerate_displays();
+            let disp = crate::layout::display_nearest_dip_point(
+                dx.round() as i32,
+                dy.round() as i32,
+                &displays,
+            );
+            let s = disp.map(|d| if d.scale > 0.1 { d.scale } else { 1.0 }).unwrap_or(1.0);
+            if let Some(d) = disp {
+                let px = d.phys_work.x + ((dx - d.dip_work.x as f64) * s).round() as i32;
+                let py = d.phys_work.y + ((dy - d.dip_work.y as f64) * s).round() as i32;
+                Some((px, py))
+            } else {
+                Some(((dx * s).round() as i32, (dy * s).round() as i32))
+            }
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            None
+        }
     }
+
     pub fn is_left_button_down() -> bool {
-        false
+        #[cfg(target_os = "macos")]
+        {
+            macos_cg::is_left_button_down()
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            false
+        }
     }
+
     pub fn is_window_responsive(_hwnd: isize) -> bool {
         true
     }
+
     pub fn enumerate_displays() -> Vec<DisplayInfo> {
-        vec![]
+        let cache = DISPLAY_CACHE.get_or_init(|| {
+            Mutex::new((Instant::now() - Duration::from_secs(10), Vec::new()))
+        });
+        if let Ok(guard) = cache.lock() {
+            if !guard.1.is_empty() && guard.0.elapsed() < Duration::from_secs(1) {
+                return guard.1.clone();
+            }
+        }
+        let Some(pet) = PET_WINDOW.get() else {
+            return vec![];
+        };
+        let primary = pet.primary_monitor().ok().flatten();
+        let primary_pos = primary.as_ref().map(|m| {
+            let p = m.position();
+            (p.x, p.y)
+        });
+        let mut displays: Vec<DisplayInfo> = pet
+            .available_monitors()
+            .unwrap_or_default()
+            .iter()
+            .map(|m| monitor_to_display(m, primary_pos))
+            .collect();
+        if displays.is_empty() {
+            if let Some(m) = pet.current_monitor().ok().flatten().or(primary) {
+                displays.push(monitor_to_display(&m, primary_pos));
+            }
+        }
+        if !displays.is_empty() && !displays.iter().any(|d| d.is_primary) {
+            displays[0].is_primary = true;
+        }
+        if !displays.is_empty() {
+            if let Ok(mut guard) = cache.lock() {
+                *guard = (Instant::now(), displays.clone());
+            }
+        }
+        displays
     }
-    pub fn display_for_phys_point(_x: i32, _y: i32) -> Option<DisplayInfo> {
-        None
+
+    pub fn display_for_phys_point(x: i32, y: i32) -> Option<DisplayInfo> {
+        let displays = enumerate_displays();
+        select_display_for_phys_point(x, y, &displays)
     }
-    pub fn display_for_phys_rect(_rect: Rect) -> Option<DisplayInfo> {
-        None
+
+    pub fn display_for_phys_rect(rect: Rect) -> Option<DisplayInfo> {
+        let displays = enumerate_displays();
+        select_display_for_phys_rect(rect, &displays)
     }
-    pub fn spawn_foreground_monitor<F>(_app_state: Arc<SharedApp>, _on_change: F)
+
+    pub fn spawn_foreground_monitor<F>(app_state: Arc<SharedApp>, on_change: F)
     where
         F: Fn(ForegroundUpdate) + Send + Sync + 'static,
     {
+        #[cfg(target_os = "macos")]
+        {
+            thread::spawn(move || {
+                let self_pid = std::process::id() as i32;
+                let mut last_emitted: Option<ForegroundUpdate> = None;
+                let mut last_host_bounds_phys: Option<Rect> = None;
+                let mut last_host_id = String::new();
+                while !app_state.quitting.load(Ordering::Relaxed) {
+                    let displays = enumerate_displays();
+                    let snapshot = macos_cg::probe_frontmost_host(self_pid, &displays);
+                    let update = match snapshot {
+                        macos_cg::FrontmostState::Host { bounds_phys, pid } => {
+                            last_host_bounds_phys = Some(bounds_phys);
+                            last_host_id = pid.to_string();
+                            ForegroundUpdate {
+                                foreground_kind: "host".to_string(),
+                                host_bounds_phys: Some(bounds_phys),
+                                attached: true,
+                                native_following: false,
+                                restore_generation: 0,
+                                host_id: last_host_id.clone(),
+                            }
+                        }
+                        macos_cg::FrontmostState::SelfOverHost { bounds_phys, pid } => {
+                            last_host_bounds_phys = Some(bounds_phys);
+                            last_host_id = pid.to_string();
+                            ForegroundUpdate {
+                                foreground_kind: "self".to_string(),
+                                host_bounds_phys: Some(bounds_phys),
+                                attached: true,
+                                native_following: false,
+                                restore_generation: 0,
+                                host_id: last_host_id.clone(),
+                            }
+                        }
+                        macos_cg::FrontmostState::SelfOnly => ForegroundUpdate {
+                            foreground_kind: "self".to_string(),
+                            host_bounds_phys: last_host_bounds_phys,
+                            attached: last_host_bounds_phys.is_some(),
+                            native_following: false,
+                            restore_generation: 0,
+                            host_id: last_host_id.clone(),
+                        },
+                        macos_cg::FrontmostState::Other => ForegroundUpdate {
+                            foreground_kind: "other".to_string(),
+                            host_bounds_phys: None,
+                            attached: false,
+                            native_following: false,
+                            restore_generation: 0,
+                            host_id: String::new(),
+                        },
+                    };
+                    if last_emitted.as_ref() != Some(&update) {
+                        last_emitted = Some(update.clone());
+                        on_change(update);
+                    }
+                    thread::sleep(std::time::Duration::from_millis(120));
+                }
+            });
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            let _ = (app_state, on_change);
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    mod macos_cg {
+        use super::*;
+        use std::ffi::{c_char, c_void, CStr, CString};
+
+        #[repr(C)]
+        #[derive(Clone, Copy)]
+        struct CGPoint {
+            x: f64,
+            y: f64,
+        }
+
+        #[repr(C)]
+        #[derive(Clone, Copy)]
+        struct CGSize {
+            width: f64,
+            height: f64,
+        }
+
+        #[repr(C)]
+        #[derive(Clone, Copy)]
+        struct CGRect {
+            origin: CGPoint,
+            size: CGSize,
+        }
+
+        const K_CG_WINDOW_LIST_OPTION_ON_SCREEN_ONLY: u32 = 1 << 0;
+        const K_CG_WINDOW_LIST_EXCLUDE_DESKTOP_ELEMENTS: u32 = 1 << 4;
+        const K_CF_NUMBER_SINT32_TYPE: isize = 3;
+        const K_CF_NUMBER_FLOAT64_TYPE: isize = 6;
+        const K_CF_STRING_ENCODING_UTF8: u32 = 0x0800_0100;
+        const K_CG_EVENT_SOURCE_STATE_COMBINED_SESSION: i32 = 0;
+        const K_CG_MOUSE_BUTTON_LEFT: u32 = 0;
+
+        #[link(name = "CoreGraphics", kind = "framework")]
+        extern "C" {
+            fn CGEventCreate(source: *const c_void) -> *const c_void;
+            fn CGEventGetLocation(event: *const c_void) -> CGPoint;
+            fn CGEventSourceButtonState(state_id: i32, button: u32) -> bool;
+            fn CGWindowListCopyWindowInfo(option: u32, relative_to_window: u32) -> *const c_void;
+            fn CGRectMakeWithDictionaryRepresentation(
+                dict: *const c_void,
+                rect: *mut CGRect,
+            ) -> bool;
+        }
+
+        #[link(name = "CoreFoundation", kind = "framework")]
+        extern "C" {
+            fn CFArrayGetCount(the_array: *const c_void) -> isize;
+            fn CFArrayGetValueAtIndex(the_array: *const c_void, idx: isize) -> *const c_void;
+            fn CFDictionaryGetValue(the_dict: *const c_void, key: *const c_void) -> *const c_void;
+            fn CFNumberGetValue(
+                number: *const c_void,
+                the_type: isize,
+                value_ptr: *mut c_void,
+            ) -> bool;
+            fn CFStringCreateWithCString(
+                alloc: *const c_void,
+                c_str: *const c_char,
+                encoding: u32,
+            ) -> *const c_void;
+            fn CFStringGetCString(
+                the_string: *const c_void,
+                buffer: *mut c_char,
+                buffer_size: isize,
+                encoding: u32,
+            ) -> bool;
+            fn CFRelease(cf: *const c_void);
+        }
+
+        pub enum FrontmostState {
+            Host { bounds_phys: Rect, pid: i32 },
+            SelfOverHost { bounds_phys: Rect, pid: i32 },
+            SelfOnly,
+            Other,
+        }
+
+        pub fn cursor_pos_dip() -> Option<(f64, f64)> {
+            unsafe {
+                let ev = CGEventCreate(std::ptr::null());
+                if ev.is_null() {
+                    return None;
+                }
+                let pt = CGEventGetLocation(ev);
+                CFRelease(ev);
+                if pt.x.is_finite() && pt.y.is_finite() {
+                    Some((pt.x, pt.y))
+                } else {
+                    None
+                }
+            }
+        }
+
+        pub fn is_left_button_down() -> bool {
+            unsafe {
+                CGEventSourceButtonState(
+                    K_CG_EVENT_SOURCE_STATE_COMBINED_SESSION,
+                    K_CG_MOUSE_BUTTON_LEFT,
+                )
+            }
+        }
+
+        unsafe fn cf_string(s: &str) -> *const c_void {
+            let c = CString::new(s).unwrap();
+            CFStringCreateWithCString(std::ptr::null(), c.as_ptr(), K_CF_STRING_ENCODING_UTF8)
+        }
+
+        unsafe fn dict_i32(dict: *const c_void, key: *const c_void) -> Option<i32> {
+            let val = CFDictionaryGetValue(dict, key);
+            if val.is_null() {
+                return None;
+            }
+            let mut out: i32 = 0;
+            if CFNumberGetValue(
+                val,
+                K_CF_NUMBER_SINT32_TYPE,
+                (&mut out as *mut i32).cast(),
+            ) {
+                Some(out)
+            } else {
+                None
+            }
+        }
+
+        unsafe fn dict_f64(dict: *const c_void, key: *const c_void) -> Option<f64> {
+            let val = CFDictionaryGetValue(dict, key);
+            if val.is_null() {
+                return None;
+            }
+            let mut out: f64 = 0.0;
+            if CFNumberGetValue(
+                val,
+                K_CF_NUMBER_FLOAT64_TYPE,
+                (&mut out as *mut f64).cast(),
+            ) {
+                Some(out)
+            } else {
+                None
+            }
+        }
+
+        unsafe fn dict_string(dict: *const c_void, key: *const c_void) -> Option<String> {
+            let val = CFDictionaryGetValue(dict, key);
+            if val.is_null() {
+                return None;
+            }
+            let mut buf = [0i8; 256];
+            if CFStringGetCString(
+                val,
+                buf.as_mut_ptr(),
+                buf.len() as isize,
+                K_CF_STRING_ENCODING_UTF8,
+            ) {
+                Some(CStr::from_ptr(buf.as_ptr()).to_string_lossy().into_owned())
+            } else {
+                None
+            }
+        }
+
+        fn is_antigravity_owner(owner: &str) -> bool {
+            let lower = owner.trim().to_ascii_lowercase();
+            lower == "antigravity" || lower.contains("antigravity")
+        }
+
+        fn dip_rect_to_phys(dip: Rect, displays: &[DisplayInfo]) -> Rect {
+            if let Some(disp) = crate::layout::display_matching_rect(dip, displays) {
+                disp.dip_to_phys(dip)
+            } else {
+                dip
+            }
+        }
+
+        pub fn probe_frontmost_host(self_pid: i32, displays: &[DisplayInfo]) -> FrontmostState {
+            unsafe {
+                let arr = CGWindowListCopyWindowInfo(
+                    K_CG_WINDOW_LIST_OPTION_ON_SCREEN_ONLY
+                        | K_CG_WINDOW_LIST_EXCLUDE_DESKTOP_ELEMENTS,
+                    0,
+                );
+                if arr.is_null() {
+                    return FrontmostState::Other;
+                }
+                let k_layer = cf_string("kCGWindowLayer");
+                let k_alpha = cf_string("kCGWindowAlpha");
+                let k_pid = cf_string("kCGWindowOwnerPID");
+                let k_owner = cf_string("kCGWindowOwnerName");
+                let k_bounds = cf_string("kCGWindowBounds");
+
+                let count = CFArrayGetCount(arr);
+                let mut saw_self_front = false;
+                let mut result = FrontmostState::Other;
+
+                for i in 0..count {
+                    let dict = CFArrayGetValueAtIndex(arr, i);
+                    if dict.is_null() {
+                        continue;
+                    }
+                    let layer = dict_i32(dict, k_layer).unwrap_or(-1);
+                    if layer != 0 {
+                        continue;
+                    }
+                    let alpha = dict_f64(dict, k_alpha).unwrap_or(1.0);
+                    if alpha <= 0.01 {
+                        continue;
+                    }
+                    let bounds_dict = CFDictionaryGetValue(dict, k_bounds);
+                    if bounds_dict.is_null() {
+                        continue;
+                    }
+                    let mut cg_rect = CGRect {
+                        origin: CGPoint { x: 0.0, y: 0.0 },
+                        size: CGSize {
+                            width: 0.0,
+                            height: 0.0,
+                        },
+                    };
+                    if !CGRectMakeWithDictionaryRepresentation(bounds_dict, &mut cg_rect) {
+                        continue;
+                    }
+                    if cg_rect.size.width < 120.0 || cg_rect.size.height < 120.0 {
+                        continue;
+                    }
+                    let pid = dict_i32(dict, k_pid).unwrap_or(0);
+                    if pid == self_pid {
+                        saw_self_front = true;
+                        continue;
+                    }
+                    let owner = dict_string(dict, k_owner).unwrap_or_default();
+                    if is_antigravity_owner(&owner) {
+                        let dip = Rect {
+                            x: cg_rect.origin.x.round() as i32,
+                            y: cg_rect.origin.y.round() as i32,
+                            width: cg_rect.size.width.round() as i32,
+                            height: cg_rect.size.height.round() as i32,
+                        };
+                        let bounds_phys = dip_rect_to_phys(dip, displays);
+                        result = if saw_self_front {
+                            FrontmostState::SelfOverHost { bounds_phys, pid }
+                        } else {
+                            FrontmostState::Host { bounds_phys, pid }
+                        };
+                    } else if saw_self_front {
+                        result = FrontmostState::Other;
+                    } else {
+                        result = FrontmostState::Other;
+                    }
+                    break;
+                }
+
+                if matches!(result, FrontmostState::Other) && saw_self_front && count == 1 {
+                    result = FrontmostState::SelfOnly;
+                }
+
+                CFRelease(k_layer);
+                CFRelease(k_alpha);
+                CFRelease(k_pid);
+                CFRelease(k_owner);
+                CFRelease(k_bounds);
+                CFRelease(arr);
+                result
+            }
+        }
     }
 }
 
 pub use win::*;
+
+#[cfg(all(test, not(windows)))]
+mod tests {
+    use super::*;
+
+    fn retina_displays() -> Vec<DisplayInfo> {
+        vec![
+            DisplayInfo {
+                phys_work: Rect {
+                    x: 0,
+                    y: 74,
+                    width: 2560,
+                    height: 1590,
+                },
+                dip_work: Rect {
+                    x: 0,
+                    y: 37,
+                    width: 1280,
+                    height: 795,
+                },
+                scale: 2.0,
+                is_primary: true,
+            },
+            DisplayInfo {
+                phys_work: Rect {
+                    x: 2560,
+                    y: 0,
+                    width: 1920,
+                    height: 1080,
+                },
+                dip_work: Rect {
+                    x: 2560,
+                    y: 0,
+                    width: 1920,
+                    height: 1080,
+                },
+                scale: 1.0,
+                is_primary: false,
+            },
+        ]
+    }
+
+    #[test]
+    fn select_display_matches_overlapping_and_nearest() {
+        let displays = retina_displays();
+        let on_primary = Rect {
+            x: 1800,
+            y: 500,
+            width: 720,
+            height: 1108,
+        };
+        assert_eq!(
+            win::select_display_for_phys_rect(on_primary, &displays).map(|d| d.is_primary),
+            Some(true)
+        );
+        let on_secondary = Rect {
+            x: 2700,
+            y: 200,
+            width: 360,
+            height: 604,
+        };
+        assert_eq!(
+            win::select_display_for_phys_rect(on_secondary, &displays).map(|d| d.is_primary),
+            Some(false)
+        );
+        assert_eq!(
+            win::select_display_for_phys_point(2800, 300, &displays).map(|d| d.is_primary),
+            Some(false)
+        );
+    }
+}
