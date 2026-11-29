@@ -20,7 +20,8 @@ html,body{margin:0;width:100%;height:100%;overflow:hidden;background:transparent
 .widget-tools{position:absolute;right:-19px;top:11%;display:flex;flex-direction:column;gap:6px;opacity:0;transition:opacity 150ms}
 .agy-art:hover .widget-tools,.widget-tools:focus-within{opacity:1}
 .widget-tools button{width:26px;height:26px;border:1px solid #aaa8d7;border-radius:7px;background:#fff;color:#4f5a93;font-size:13px;cursor:pointer}
-.agy-motion{cursor:pointer;touch-action:none;outline:none}
+.agy-motion{cursor:pointer;touch-action:none;outline:none;-webkit-user-drag:none}
+.agy-motion img{-webkit-user-drag:none}
 .agy-motion:focus-visible{filter:drop-shadow(0 0 3px #a490ec)}
 /* Star crystal theme: runtime decoration, approved character pixels stay unchanged. */
 /* 气泡颜色与透明度可调：--bubble-tint/--bubble-alpha 由设置写入，缺省还原星晶配色。 */

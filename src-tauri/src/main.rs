@@ -2635,6 +2635,10 @@ fn main() {
                     .data_directory(wv2_dir_for_setup)
                     .additional_browser_args(&browser_args_for_setup);
             }
+            #[cfg(target_os = "macos")]
+            {
+                pet_builder = pet_builder.accept_first_mouse(true);
+            }
             #[cfg(not(windows))]
             {
                 let _ = (&wv2_dir_for_setup, &browser_args_for_setup);

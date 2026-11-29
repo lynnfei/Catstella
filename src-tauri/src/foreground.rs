@@ -960,10 +960,12 @@ mod win {
 mod win {
     use super::*;
     use crate::layout::intersection_area;
-    use std::sync::OnceLock;
+    use std::sync::{Mutex, OnceLock};
+    use std::time::{Duration, Instant};
     use tauri::{Monitor, PhysicalPosition, PhysicalSize, Position, Size, WebviewWindow};
 
     static PET_WINDOW: OnceLock<WebviewWindow> = OnceLock::new();
+    static DISPLAY_CACHE: OnceLock<Mutex<(Instant, Vec<DisplayInfo>)>> = OnceLock::new();
 
     pub fn register_pet_window(window: WebviewWindow) {
         let _ = PET_WINDOW.set(window);
@@ -1059,13 +1061,24 @@ mod win {
         let Some(pet) = PET_WINDOW.get() else {
             return;
         };
-        if get_window_bounds_phys(0) == Some(bounds) {
+        let cur = get_window_bounds_phys(0);
+        if cur == Some(bounds) {
             return;
         }
-        let width = bounds.width.max(1) as u32;
-        let height = bounds.height.max(1) as u32;
-        let _ = pet.set_size(Size::Physical(PhysicalSize::new(width, height)));
-        let _ = pet.set_position(Position::Physical(PhysicalPosition::new(bounds.x, bounds.y)));
+        let size_changed = cur
+            .map(|c| c.width != bounds.width || c.height != bounds.height)
+            .unwrap_or(true);
+        let pos_changed = cur
+            .map(|c| c.x != bounds.x || c.y != bounds.y)
+            .unwrap_or(true);
+        if size_changed {
+            let width = bounds.width.max(1) as u32;
+            let height = bounds.height.max(1) as u32;
+            let _ = pet.set_size(Size::Physical(PhysicalSize::new(width, height)));
+        }
+        if pos_changed {
+            let _ = pet.set_position(Position::Physical(PhysicalPosition::new(bounds.x, bounds.y)));
+        }
     }
 
     pub fn set_topmost(_hwnd: isize, topmost: bool, _force: bool) {
@@ -1132,6 +1145,14 @@ mod win {
     }
 
     pub fn enumerate_displays() -> Vec<DisplayInfo> {
+        let cache = DISPLAY_CACHE.get_or_init(|| {
+            Mutex::new((Instant::now() - Duration::from_secs(10), Vec::new()))
+        });
+        if let Ok(guard) = cache.lock() {
+            if !guard.1.is_empty() && guard.0.elapsed() < Duration::from_secs(1) {
+                return guard.1.clone();
+            }
+        }
         let Some(pet) = PET_WINDOW.get() else {
             return vec![];
         };
@@ -1153,6 +1174,11 @@ mod win {
         }
         if !displays.is_empty() && !displays.iter().any(|d| d.is_primary) {
             displays[0].is_primary = true;
+        }
+        if !displays.is_empty() {
+            if let Ok(mut guard) = cache.lock() {
+                *guard = (Instant::now(), displays.clone());
+            }
         }
         displays
     }
