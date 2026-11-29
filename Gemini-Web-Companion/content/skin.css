@@ -95,8 +95,10 @@ html.kimino-dream-active :is(
 }
 
 /* Repaint only the new-chat ambient effect; leave the wallpaper and chat fade alone. */
-html.kimino-dream-active :is(chat-window:has(.welcome-grow-container), .welcome-grow-container)::before,
-html.kimino-dream-active :is(chat-window:has(.welcome-grow-container), .welcome-grow-container)::after,
+html.kimino-dream-active[data-kg-home] chat-window::before,
+html.kimino-dream-active[data-kg-home] chat-window::after,
+html.kimino-dream-active .welcome-grow-container::before,
+html.kimino-dream-active .welcome-grow-container::after,
 html.kimino-dream-active .aurora-outer-container::before,
 html.kimino-dream-active .aurora-outer-container::after {
   background: none !important;
@@ -106,14 +108,19 @@ html.kimino-dream-active .aurora-outer-container::after {
 
 /* A host variant can put composer controls inside a wrapper that also paints
    the welcome effect. Hide decorative leaves only, including after an SPA swap. */
-html.kimino-dream-active :is(.welcome-grow-container, chat-window:not(:has(user-query, model-response))) :is(.aurora, .aurora-bg):not(
+html.kimino-dream-active .welcome-grow-container :is(.aurora, .aurora-bg):not(
+  :is(button, a[href], input, select, textarea, [role="button"], [role="tab"], [role="radio"], [role="switch"], [tabindex]),
+  :has(:is(button, a[href], input, select, textarea, [role="button"], [role="tab"], [role="radio"], [role="switch"], [tabindex]))
+),
+html.kimino-dream-active[data-kg-home] chat-window :is(.aurora, .aurora-bg):not(
   :is(button, a[href], input, select, textarea, [role="button"], [role="tab"], [role="radio"], [role="switch"], [tabindex]),
   :has(:is(button, a[href], input, select, textarea, [role="button"], [role="tab"], [role="radio"], [role="switch"], [tabindex]))
 ) {
   visibility: hidden !important;
 }
 
-html.kimino-dream-active :is(.welcome-grow-container, chat-window:not(:has(user-query, model-response))) .aurora-outer-container {
+html.kimino-dream-active .welcome-grow-container .aurora-outer-container,
+html.kimino-dream-active[data-kg-home] chat-window .aurora-outer-container {
   background: none !important;
   filter: none !important;
   backdrop-filter: none !important;
@@ -123,10 +130,64 @@ html.kimino-dream-active :is(.welcome-grow-container, chat-window:not(:has(user-
   animation: none !important;
 }
 
-html.kimino-dream-active :is(.welcome-grow-container, chat-window:not(:has(user-query, model-response))) .aurora-outer-container:not(
+html.kimino-dream-active .welcome-grow-container .aurora-outer-container:not(
+  :has(:is(button, a[href], input, select, textarea, [role="button"], [role="tab"], [role="radio"], [role="switch"], [tabindex]))
+),
+html.kimino-dream-active[data-kg-home] chat-window .aurora-outer-container:not(
   :has(:is(button, a[href], input, select, textarea, [role="button"], [role="tab"], [role="radio"], [role="switch"], [tabindex]))
 ) {
   pointer-events: none !important;
+}
+
+/* Clear homepage ambient black fog / radial glow (.lm-glow, .nl-blob, .blur-bg) */
+html.kimino-dream-active .lm-glow::before,
+html.kimino-dream-active .lm-glow::after {
+  content: none !important;
+  display: none !important;
+  background: none !important;
+  mask-image: none !important;
+  -webkit-mask-image: none !important;
+  opacity: 0 !important;
+}
+
+html.kimino-dream-active .lm-glow {
+  background: none !important;
+  background-color: transparent !important;
+  background-image: none !important;
+  filter: none !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  box-shadow: none !important;
+}
+
+html.kimino-dream-active :is(.nl-blob, .nl-bg-blob, .nl-fg-blob):not(
+  :is(button, a[href], input, select, textarea, [role="button"], [role="tab"], [role="radio"], [role="switch"], [tabindex]),
+  :has(:is(button, a[href], input, select, textarea, [role="button"], [role="tab"], [role="radio"], [role="switch"], [tabindex]))
+) {
+  visibility: hidden !important;
+  opacity: 0 !important;
+  background: none !important;
+  filter: none !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  box-shadow: none !important;
+  animation: none !important;
+  pointer-events: none !important;
+}
+
+html.kimino-dream-active .welcome-grow-container .blur-bg:not(
+  :is(button, a[href], input, select, textarea, [role="button"], [role="tab"], [role="radio"], [role="switch"], [tabindex]),
+  :has(:is(button, a[href], input, select, textarea, [role="button"], [role="tab"], [role="radio"], [role="switch"], [tabindex]))
+),
+html.kimino-dream-active[data-kg-home] chat-window .blur-bg:not(
+  :is(button, a[href], input, select, textarea, [role="button"], [role="tab"], [role="radio"], [role="switch"], [tabindex]),
+  :has(:is(button, a[href], input, select, textarea, [role="button"], [role="tab"], [role="radio"], [role="switch"], [tabindex]))
+) {
+  background: none !important;
+  background-color: transparent !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  box-shadow: none !important;
 }
 
 /* ================================================================
@@ -332,7 +393,7 @@ html.kimino-dream-active [data-kg="card"] {
 }
 
 /* Keep native disclosure geometry. Tint only the outer thought surface. */
-html.kimino-dream-active model-response:has([data-kg="thinking"]):not(:has(message-content, response-footer, .response-footer)) {
+html.kimino-dream-active model-response[data-kg-thinking-only] {
   background: transparent !important;
   border-color: transparent !important;
   box-shadow: none !important;
@@ -472,7 +533,7 @@ html.kimino-dream-active[data-kimino-style="solid"] :is(
   bard-sidenav, .user-query-bubble-with-background, model-response, input-area-v2,
   [data-kg="bubble"], [data-kg="card"], [data-kg="composer"], [data-kg="usage-card"],
   [data-kg="usage-banner"], li.x9f619.x1gbzdpk, section.x9f619.x1blh4n1
-):not(:where(model-response:has([data-kg="thinking"]):not(:has(message-content, response-footer, .response-footer)))) {
+):not([data-kg-thinking-only]) {
   --kg-composer-fill: linear-gradient(transparent, transparent);
   background-color: var(--kg-palette-base, #211e2d) !important;
   background-image: none !important;
@@ -482,8 +543,9 @@ html.kimino-dream-active[data-kimino-style="solid"] :is(
 
 /* Like the task composer, keep the glow near the right edge of the input.
    No dark overlay, backdrop layer, or animation on the welcome area. */
-html.kimino-dream-active :is(.welcome-grow-container, chat-window:not(:has(user-query, model-response)))
-  :is(input-area-v2, [data-kg="composer"]) {
+html.kimino-dream-active .welcome-grow-container :is(input-area-v2, [data-kg="composer"]),
+html.kimino-dream-active chat-window:has(> .welcome-grow-container) :is(input-area-v2, [data-kg="composer"]),
+html.kimino-dream-active[data-kg-home] chat-window :is(input-area-v2, [data-kg="composer"]) {
   background-image:
     radial-gradient(ellipse 130px 48px at 98% 100%, rgba(var(--kg-palette-accent-rgb, 189, 162, 242), .30), transparent),
     var(--kg-composer-fill) !important;
@@ -713,12 +775,15 @@ html.kimino-dream-active :is(
   .mat-menu-panel
 ),
 /* Media dialogs preserve their native viewport-based positioning. */
-html.kimino-dream-active [role="dialog"]:not(:has(img, canvas, video)),
-html.kimino-dream-active :is(pre, code, .code-block, table):not(:is(pre, code, .code-block, table) *) {
+html.kimino-dream-active [role="dialog"]:not(:has(img, canvas, video)) {
   background-color: rgba(24, 20, 36, 0.90) !important;
   border-color: rgba(174, 142, 218, 0.22) !important;
   backdrop-filter: blur(10px) !important;
   box-shadow: 0 8px 28px rgba(21, 16, 31, 0.22) !important;
+}
+html.kimino-dream-active :is(pre, code, .code-block, table):not(:is(pre, code, .code-block, table) *) {
+  background-color: rgba(24, 20, 36, 0.88) !important;
+  border-color: rgba(174, 142, 218, 0.22) !important;
 }
 
 html.kimino-dream-active :is(pre, .code-block, table) :is(pre, code, .code-block, table) {
@@ -726,6 +791,73 @@ html.kimino-dream-active :is(pre, .code-block, table) :is(pre, code, .code-block
   -webkit-backdrop-filter: none !important;
   box-shadow: none !important;
   background-color: transparent !important;
+}
+
+/* Smart @ mentions panel placement & high-contrast frosted glass */
+html.kimino-dream-active .cdk-overlay-pane[data-kg-at-placement] {
+  position: fixed !important;
+  left: var(--kg-at-left) !important;
+  width: var(--kg-at-width) !important;
+  max-width: calc(100vw - 24px) !important;
+  max-height: var(--kg-at-max-h) !important;
+  height: auto !important;
+  margin: 0 !important;
+  z-index: 1050 !important;
+  pointer-events: auto !important;
+}
+html.kimino-dream-active .cdk-overlay-pane[data-kg-at-placement="above"] {
+  top: auto !important;
+  bottom: var(--kg-at-bottom) !important;
+}
+html.kimino-dream-active .cdk-overlay-pane[data-kg-at-placement="below"] {
+  top: var(--kg-at-top) !important;
+  bottom: auto !important;
+}
+html.kimino-dream-active .cdk-overlay-pane[data-kg-at-placement] :is(#at-mentions-v2-panel, .at-mentions-v2-panel) {
+  max-height: var(--kg-at-max-h) !important;
+}
+html.kimino-dream-active :is(#at-mentions-v2-panel, .at-mentions-v2-panel) {
+  background-color: rgba(var(--kg-palette-rgb, 24, 20, 36), 0.94) !important;
+  backdrop-filter: blur(20px) saturate(135%) !important;
+  -webkit-backdrop-filter: blur(20px) saturate(135%) !important;
+  border: 1px solid rgba(var(--kg-palette-accent-rgb, 189, 162, 242), 0.28) !important;
+  border-radius: 18px !important;
+  box-shadow: 0 12px 34px rgba(10, 8, 20, 0.48), inset 0 1px 0 rgba(255, 255, 255, 0.08) !important;
+  padding: 6px !important;
+  margin: 0 !important;
+  width: 100% !important;
+  box-sizing: border-box !important;
+  overflow-y: auto !important;
+  overflow-x: hidden !important;
+  overscroll-behavior: contain !important;
+  scrollbar-width: thin !important;
+  scrollbar-color: rgba(var(--kg-palette-accent-rgb, 189, 162, 242), 0.36) transparent !important;
+}
+html.kimino-dream-active[data-kimino-style="solid"] :is(#at-mentions-v2-panel, .at-mentions-v2-panel) {
+  background-color: var(--kg-palette-base, #211e2d) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+html.kimino-dream-active .at-mentions-v2-item {
+  border-radius: 12px !important;
+  border: 1px solid transparent !important;
+  outline: none !important;
+  transition: background-color 0.14s ease, border-color 0.14s ease !important;
+}
+html.kimino-dream-active .at-mentions-v2-item:hover,
+html.kimino-dream-active .at-mentions-v2-item.at-mentions-v2-item--active {
+  background-color: rgba(var(--kg-palette-accent-rgb, 189, 162, 242), 0.16) !important;
+  border-color: rgba(var(--kg-palette-accent-rgb, 189, 162, 242), 0.26) !important;
+}
+html.kimino-dream-active .at-mentions-v2-item:focus-visible {
+  outline: 2px solid rgba(var(--kg-palette-accent-rgb, 189, 162, 242), 0.65) !important;
+  outline-offset: -2px !important;
+}
+html.kimino-dream-active .at-mentions-v2-item-title {
+  color: #f4efff !important;
+}
+html.kimino-dream-active .at-mentions-v2-item-subtitle {
+  color: rgba(232, 224, 248, 0.72) !important;
 }
 
 /* ================================================================
@@ -924,11 +1056,45 @@ html.kimino-dream-active input-area-v2 :is(.input-area-container, .input-area, .
   box-shadow: none !important;
 }
 
+/* Gecko/Firefox WebRender offload: any backdrop-filter on scrolling/fixed chat surfaces
+   breaks Picture Caching and triggers per-card GPU framebuffer readbacks. Keep translucent
+   tinted glass appearance with zero backdrop-filter (Chromium keeps full live blur). */
+html.kimino-dream-active[data-kg-engine="gecko"]:not([data-kimino-style="solid"]) :is(
+  .user-query-bubble-with-background,
+  [data-kg="bubble"],
+  model-response:not([data-kg-thinking-only]),
+  [data-kg="card"]:not([data-kg-thinking-only]),
+  .edit-form.rich-edit-form
+) {
+  background-color: rgba(24, 18, 36, 0.84) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+html.kimino-dream-active[data-kg-engine="gecko"]:not([data-kimino-style="solid"]) :is(
+  bard-sidenav,
+  input-area-v2,
+  [data-kg="composer"],
+  .gem-banner-container,
+  .inline-upgrade-banner-row,
+  user-query button,
+  user-query [role="button"]
+) {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+html.kimino-dream-active[data-kg-engine="gecko"]:not([data-kimino-style="solid"]) :is(
+  bard-sidenav,
+  input-area-v2,
+  [data-kg="composer"]
+) {
+  background-color: rgba(var(--kg-palette-rgb, 33, 30, 45), 0.86) !important;
+}
+
 /* Conversation controls affect reading backgrounds, never pet/quota surfaces or text opacity. */
 /* 用户消息与卡片走 --kg-chat-alpha；模型回答走 --kg-reply-alpha（未设置时回退 chat alpha，保持既有视觉）。 */
 html.kimino-dream-active[data-kg-chat-custom] :is(.user-query-bubble-with-background,[data-kg="bubble"],[data-kg="card"]) {
  background-color:rgba(var(--kg-chat-rgb),var(--kg-chat-alpha))!important; background-image:none!important;
 }
-html.kimino-dream-active[data-kg-chat-custom] model-response:not(:has([data-kg="thinking"])) {
+html.kimino-dream-active[data-kg-chat-custom] model-response:not([data-kg-thinking-only]) {
  background-color:rgba(var(--kg-chat-rgb),var(--kg-reply-alpha))!important; background-image:none!important;
 }

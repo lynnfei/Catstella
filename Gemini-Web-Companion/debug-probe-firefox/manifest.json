@@ -1,0 +1,31 @@
+{
+  "manifest_version": 3,
+  "name": "星语探针FF · Catstella Debug Probe (Firefox)",
+  "version": "0.3.0",
+  "description": "Firefox 版只读诊断探针：DOM 采样（思维链药丸/上传预览/编辑态/壁纸时间线）+ 性能监听（长任务/帧间隙 jank/DOM 变更风暴/输入标记），回传本机收集器 127.0.0.1:17877。不做任何页面交互与对话操作。",
+  "permissions": [],
+  "host_permissions": [
+    "*://gemini.google.com/*",
+    "http://127.0.0.1/*"
+  ],
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "kg-debug-probe-firefox@antigravity",
+      "strict_min_version": "115.0"
+    }
+  },
+  "background": {
+    "scripts": ["background.js"]
+  },
+  "action": {
+    "default_title": "星语探针FF · 状态 / 授权",
+    "default_popup": "popup/popup.html"
+  },
+  "content_scripts": [
+    {
+      "matches": ["*://gemini.google.com/*"],
+      "js": ["probe.js"],
+      "run_at": "document_idle"
+    }
+  ]
+}

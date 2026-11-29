@@ -3,26 +3,20 @@
     {
       "id": "gemini-character-sheet-v1",
       "name": "星语 · 星幕夜话",
-      "src": "assets/wallpapers/gemini-sheet.png"
-    },
-    {
-      "id": "stella-halloween",
-      "name": "星语 · 万圣星夜",
-      "src": "assets/wallpapers/stella-halloween.jpg"
-    },
-    {
-      "id": "aica-clouds",
-      "name": "霓音 · 云端来信",
-      "src": "assets/wallpapers/aica-clouds.png"
+      "src": "assets/wallpapers/gemini-sheet.webp",
+      "sha256": "1ba2479e166bd392cbf3c60981b1ef5d8be5b0cf7107df96a9fdd2e36526d686",
+      "width": 1672,
+      "height": 941,
+      "size": 151952
     },
     {
       "id": "aica-starship",
       "name": "霓音 · 星舱漫游",
-      "src": "assets/wallpapers/aica-starship.jpg",
-      "sha256": "7f8c969c652e95b50fcd81167eb073aa84fc797af80d2c83d6d52e5713bd4c5a",
+      "src": "assets/wallpapers/aica-starship.webp",
+      "sha256": "813302806fb43a959afac9e9b5d34f2117fcdbd0fcfb2df6095e9a30f79dc8a7",
       "width": 1672,
       "height": 941,
-      "size": 1618113
+      "size": 126326
     }
   ],
   "characters": [

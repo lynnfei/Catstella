@@ -575,6 +575,12 @@
       transform-origin: bottom right;
     }
 
+    :host([data-kg-engine="gecko"]) .kimino-bubble,
+    :host([data-kg-engine="gecko"]) .kimino-settings {
+      backdrop-filter: none;
+      -webkit-backdrop-filter: none;
+    }
+
     .kg-set-header {
       display: flex;
       flex: none;
@@ -1181,7 +1187,7 @@
     const frames = onlineCharacterPacks[pack]?.frames;
     if (frames?.idle) return frames[frame] || frames.idle;
     const normalizedPack = pack === 'lin-cat' ? 'lin-cat' : 'gemini-star-v1';
-    return api.getURL(`assets/characters/${normalizedPack}/${frame}.png`);
+    return api.getURL(`assets/characters/${normalizedPack}/${frame}.webp`);
   }
 
   function getBarGradient(pct) {
@@ -1265,6 +1271,9 @@
     if (!host) {
       host = document.createElement('div');
       host.id = 'kimino-companion-root';
+      if (/\bGecko\/\d/i.test(navigator.userAgent || '') && !/AppleWebKit|Chrome/i.test(navigator.userAgent || '')) {
+        host.setAttribute('data-kg-engine', 'gecko');
+      }
       ['display:contents', 'background:transparent', 'background-color:transparent', 'border:none', 'box-shadow:none', 'width:0', 'height:0', 'overflow:visible']
         .forEach((decl) => {
           const [prop, ...rest] = decl.split(':');
@@ -2196,10 +2205,10 @@
         kgManifestCache = await res.json();
       } catch (e) {
         kgManifestCache = {
-          wallpapers: [{ id: 'gemini-character-sheet-v1', name: '星语 · 星幕夜话', src: 'assets/wallpapers/gemini-sheet.png' }],
+          wallpapers: [{ id: 'gemini-character-sheet-v1', name: '星语 · 星幕夜话', src: 'assets/wallpapers/gemini-sheet.webp' }],
           characters: [
-            { id: 'gemini-star-v1', name: '星语', preview: 'assets/characters/gemini-star-v1/idle.png' },
-            { id: 'lin-cat', name: '霓音', preview: 'assets/characters/lin-cat/idle.png' }
+            { id: 'gemini-star-v1', name: '星语', preview: 'assets/characters/gemini-star-v1/idle.webp' },
+            { id: 'lin-cat', name: '霓音', preview: 'assets/characters/lin-cat/idle.webp' }
           ]
         };
       }
@@ -2351,8 +2360,8 @@
         if (chGrid) {
           chGrid.textContent = '';
           const builtIn = man.characters && man.characters.length ? man.characters : [
-            { id: 'gemini-star-v1', name: '星语', preview: 'assets/characters/gemini-star-v1/idle.png' },
-            { id: 'lin-cat', name: '霓音', preview: 'assets/characters/lin-cat/idle.png' }
+            { id: 'gemini-star-v1', name: '星语', preview: 'assets/characters/gemini-star-v1/idle.webp' },
+            { id: 'lin-cat', name: '霓音', preview: 'assets/characters/lin-cat/idle.webp' }
           ];
           const chars = [...builtIn, ...Object.entries(onlineCharacterPacks).map(([id, pack]) => ({
             id, name: pack.name, description: pack.description, preview: pack.frames.idle, downloaded: true

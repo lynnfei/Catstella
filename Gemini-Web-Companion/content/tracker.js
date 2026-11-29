@@ -597,21 +597,12 @@
         '.ai-credits-input-plate-indicator',
         '.ai-credits-input-plate-indicator-title',
         '.inline-upgrade-banner-text',
-        '[class*="usage"]', '[class*="limit"]', '[class*="reset"]',
-        '[class*="banner"]', '[class*="notice"]', '[class*="snackbar"]',
         '[role="status"]', '[role="alert"]', 'mat-snack-bar-container',
         '.input-area-container', '.bottom-container', '.input-area'
       ];
       try {
         document.querySelectorAll(fastSelectors.join(',')).forEach((el) => candidates.add(el));
       } catch (e) {}
-
-      // 兜底：TreeWalker 找包含“重置/Reset”关键字的文本节点并回溯容器 (有节点上限，成本可控)
-      if (candidates.size < 6) {
-        for (const el of this.findElementsByKeyword(/重置|resets?\b|reset at/i, 2500)) {
-          candidates.add(el);
-        }
-      }
 
       for (const el of candidates) {
         if (!el || !el.isConnected) continue;

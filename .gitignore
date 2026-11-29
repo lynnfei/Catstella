@@ -11,3 +11,4 @@ tools/local-integration/
 *.key
 Thumbs.db
 .DS_Store
+Gemini-Web-Companion/debug-probe-firefox/capture/

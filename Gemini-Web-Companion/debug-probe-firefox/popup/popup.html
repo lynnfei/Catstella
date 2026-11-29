@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <style>
+    body { font: 12px/1.6 system-ui, "Microsoft YaHei", sans-serif; width: 300px; margin: 0; padding: 12px; color: #1c1b22; }
+    h1 { font-size: 13px; margin: 0 0 8px; }
+    .row { display: flex; justify-content: space-between; gap: 8px; margin: 3px 0; }
+    .k { color: #555; white-space: nowrap; }
+    .ok { color: #0a7d32; font-weight: 600; }
+    .bad { color: #c62828; font-weight: 600; }
+    .dim { color: #777; }
+    button { margin-top: 10px; width: 100%; padding: 7px 0; font-size: 12px; cursor: pointer; }
+    .tips { margin-top: 10px; padding-top: 8px; border-top: 1px solid #ddd; color: #666; }
+  </style>
+</head>
+<body>
+  <h1>星语探针FF <span class="dim" id="ver"></span></h1>
+  <div class="row"><span class="k">站点权限</span><span id="perm" class="dim">检查中…</span></div>
+  <div class="row"><span class="k">本页注入</span><span id="inject" class="dim">检查中…</span></div>
+  <div class="row"><span class="k">后台回传</span><span id="flush" class="dim">-</span></div>
+  <div class="row"><span class="k">成功/失败</span><span id="counts" class="dim">-</span></div>
+  <button id="grant" hidden>授权站点权限（gemini + 本机收集器）</button>
+  <div class="tips">
+    1. 先启动收集器：<code>node collector.cjs</code><br>
+    2. 未注入 = 权限缺失或页面未刷新；授权后<b>刷新 Gemini 页面</b>。<br>
+    3. 红线：探针只读采样，绝不与页面交互。
+  </div>
+  <script src="popup.js"></script>
+</body>
+</html>

@@ -27,7 +27,16 @@
   let blurRevision = 0;
   const fixedFade = window.KiminoFixedFade ? new window.KiminoFixedFade(() => scheduleGeometry()) : null;
 
-  const getWallpaperUrl = () => wallpaperSrc || api.getURL('assets/wallpapers/gemini-sheet.png');
+  const isGeckoEngine = () => document.documentElement?.dataset?.kgEngine === 'gecko' ||
+    (/\bGecko\/\d/i.test(navigator.userAgent || '') && !/AppleWebKit|Chrome/i.test(navigator.userAgent || '')) ||
+    (typeof CSS !== 'undefined' && !!CSS.supports?.('-moz-appearance', 'none') && !/AppleWebKit|Chrome/i.test(navigator.userAgent || ''));
+  const syncHomeState = () => {
+    const root = document.documentElement;
+    if (!root) return;
+    const isHome = skinCurrentlyEnabled && !document.querySelector('user-query, model-response');
+    if (root.hasAttribute('data-kg-home') !== isHome) root.toggleAttribute('data-kg-home', isHome);
+  };
+  const getWallpaperUrl = () => wallpaperSrc || api.getURL('assets/wallpapers/gemini-sheet.webp');
   const setWallpaperOpacity = opacity => {
     if (usingDesktopWallpaper) return;
     ++opacityRevision;
@@ -78,9 +87,12 @@
             scheduleGeometry();
           }) : null;
         }
+        if (isGeckoEngine() && !document.documentElement.hasAttribute('data-kg-engine')) {
+          document.documentElement.setAttribute('data-kg-engine', 'gecko');
+        }
         if (wallpaperController) {
           const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-          void wallpaperController.setSource(imgUrl, reduced ? 'none' : wallpaperTransition);
+          void wallpaperController.setSource(imgUrl, (reduced || isGeckoEngine()) ? 'none' : wallpaperTransition);
         } else if (wallpaperEl.__kgSrc !== imgUrl) {
           wallpaperEl.__kgSrc = imgUrl;
           wallpaperEl.style.backgroundImage = `linear-gradient(rgba(20, 15, 35, 0.38), rgba(20, 15, 35, 0.62)), url("${imgUrl}")`;
@@ -91,6 +103,7 @@
         if (!document.documentElement.classList.contains('kimino-dream-active')) {
           document.documentElement.classList.add('kimino-dream-active');
         }
+        syncHomeState();
       } else {
         wallpaperController?.stop();
         if (wallpaperEl) {
@@ -100,6 +113,7 @@
           baseLayer.style.display = 'none';
         }
         document.documentElement.classList.remove('kimino-dream-active');
+        syncHomeState();
         resetManagedStyles();
       }
     } catch (e) {
@@ -272,6 +286,10 @@
       thoughts.forEach(node => {
         if (!node.closest('response-footer, .response-footer') && !thoughts.some(other => other !== node && other.contains(node))) mark(node, 'thinking');
       });
+      const thinkingOnly = thoughts.length > 0 && !mr.querySelector('message-content, response-footer, .response-footer');
+      if (mr.hasAttribute('data-kg-thinking-only') !== thinkingOnly) {
+        mr.toggleAttribute('data-kg-thinking-only', thinkingOnly);
+      }
     });
     const rt = queryComposerTextarea();
     if (rt && (root === document || root.contains(rt) || rt.closest('[data-kg="composer"]') === root)) {
@@ -351,6 +369,7 @@
     const roots = [...dirtyRoots];
     dirtyRoots.clear();
     roots.filter(root => !roots.some(other => other !== root && other.contains(root))).forEach(root => annotate(root));
+    syncHomeState();
     updateGeometry();
   };
   const enterAnimGate = (button) => {
@@ -387,14 +406,118 @@
       break;
     }
   };
+  const atPanelSelector = '#at-mentions-v2-panel, .at-mentions-v2-panel, .at-mentions-menu-redesign-panel';
+  let activeAtPane = null, atResizeObserver = null, atObservedComp = null, atRaf = 0;
+  const setStyleVar = (el, name, value) => {
+    if (el.style.getPropertyValue(name) !== value) el.style.setProperty(name, value);
+  };
+  const clearAtMentionsPlacement = (pane = activeAtPane) => {
+    if (atRaf) {
+      cancelAnimationFrame(atRaf);
+      atRaf = 0;
+    }
+    if (atResizeObserver) {
+      atResizeObserver.disconnect();
+      atObservedComp = null;
+    }
+    if (pane) {
+      pane.removeAttribute('data-kg-at-placement');
+      pane.style.removeProperty('--kg-at-left');
+      pane.style.removeProperty('--kg-at-top');
+      pane.style.removeProperty('--kg-at-bottom');
+      pane.style.removeProperty('--kg-at-width');
+      pane.style.removeProperty('--kg-at-max-h');
+    }
+    if (pane === activeAtPane) activeAtPane = null;
+  };
+  const scheduleAtMentions = () => {
+    if (atRaf) return;
+    atRaf = requestAnimationFrame(() => {
+      atRaf = 0;
+      placeAtMentionsPanel();
+    });
+  };
+  const placeAtMentionsPanel = () => {
+    if (!skinCurrentlyEnabled) { clearAtMentionsPlacement(); return; }
+    const panel = document.querySelector('#at-mentions-v2-panel, .at-mentions-v2-panel');
+    const pane = panel?.closest('.cdk-overlay-pane') || document.querySelector('.cdk-overlay-pane.at-mentions-menu-redesign-panel');
+    if (!pane?.isConnected) { clearAtMentionsPlacement(); return; }
+    const comp = document.querySelector('input-area-v2, [data-kg="composer"]');
+    if (!comp?.isConnected) { clearAtMentionsPlacement(pane); return; }
+    const cr = comp.getBoundingClientRect();
+    if (cr.width <= 0 || cr.height <= 0) return;
+
+    const margin = 12, gap = 8, minComfortable = 240;
+    const maxCap = Math.min(380, Math.max(160, Math.floor(innerHeight * 0.56)));
+    const spaceBelow = Math.max(0, Math.floor(innerHeight - cr.bottom - gap - margin));
+    const spaceAbove = Math.max(0, Math.floor(cr.top - gap - margin));
+    const box = pane.closest('.cdk-overlay-connected-position-bounding-box');
+    const boxRect = box?.getBoundingClientRect();
+    const cdkPrefersAbove = !!boxRect && boxRect.height > 0 && boxRect.bottom <= cr.top + 24 && boxRect.top < cr.top;
+    const placement = cdkPrefersAbove
+      ? ((spaceAbove < minComfortable && spaceBelow > spaceAbove + 40) ? 'below' : 'above')
+      : ((spaceBelow < minComfortable && spaceAbove > spaceBelow + 40) ? 'above' : 'below');
+
+    const width = Math.round(Math.min(cr.width, innerWidth - margin * 2));
+    const left = Math.round(Math.max(margin, Math.min(cr.left, innerWidth - width - margin)));
+    if (activeAtPane && activeAtPane !== pane) clearAtMentionsPlacement(activeAtPane);
+    activeAtPane = pane;
+
+    setStyleVar(pane, '--kg-at-left', left + 'px');
+    setStyleVar(pane, '--kg-at-width', width + 'px');
+    if (placement === 'above') {
+      const maxH = Math.max(120, Math.min(maxCap, spaceAbove));
+      const bottom = Math.round(Math.max(margin, innerHeight - cr.top + gap));
+      setStyleVar(pane, '--kg-at-bottom', bottom + 'px');
+      setStyleVar(pane, '--kg-at-max-h', maxH + 'px');
+      pane.style.removeProperty('--kg-at-top');
+    } else {
+      const maxH = Math.max(120, Math.min(maxCap, spaceBelow));
+      const top = Math.round(Math.max(margin, cr.bottom + gap));
+      setStyleVar(pane, '--kg-at-top', top + 'px');
+      setStyleVar(pane, '--kg-at-max-h', maxH + 'px');
+      pane.style.removeProperty('--kg-at-bottom');
+    }
+    if (pane.getAttribute('data-kg-at-placement') !== placement) {
+      pane.setAttribute('data-kg-at-placement', placement);
+    }
+
+    if (window.ResizeObserver) {
+      if (!atResizeObserver) atResizeObserver = new ResizeObserver(() => scheduleAtMentions());
+      if (atObservedComp !== comp) {
+        atResizeObserver.disconnect();
+        atResizeObserver.observe(comp);
+        atObservedComp = comp;
+      }
+    }
+  };
+  const anchors = 'user-query, model-response, message-content, response-footer, .response-footer, input-area-v2, input-container, rich-textarea, bard-sidenav, aside[aria-label="Notifications"], details, model-thoughts, .thought-container, .thought-box, .thinking-container';
   const queueMutation = (mutation) => {
     const parent = mutation.target.nodeType === 1 ? mutation.target : mutation.target.parentElement;
     if (!parent || parent.closest('#kimino-companion-root')) return;
+    if (activeAtPane && mutation.removedNodes?.length && !activeAtPane.isConnected) {
+      clearAtMentionsPlacement();
+    }
+    const inOverlay = parent === document.body || !!parent.closest?.('.cdk-overlay-container');
+    const inMsgContent = !!parent.closest?.('message-content');
     for (const node of mutation.addedNodes) {
-      if (node.nodeType === 3 && parent.closest(toastSelector)) findCopyToast(parent);
+      if (node.nodeType === 3) {
+        if (parent.closest(toastSelector)) findCopyToast(parent);
+        continue;
+      }
       if (node.nodeType !== 1 || node.id?.startsWith('kimino-')) continue;
-      if (node.matches(toastSelector) || node.closest(toastSelector) || node.querySelector(toastSelector)) findCopyToast(node);
-      const anchors = 'user-query, model-response, input-area-v2, input-container, rich-textarea, bard-sidenav, aside[aria-label="Notifications"], details, model-thoughts, .thought-container, .thought-box, .thinking-container';
+      if ((inOverlay || node.id === 'at-mentions-v2-panel') &&
+          (node.matches(atPanelSelector) || node.closest(atPanelSelector) || node.querySelector(atPanelSelector))) {
+        placeAtMentionsPanel();
+        scheduleAtMentions();
+      }
+      if ((inOverlay || node.matches(toastSelector)) &&
+          (node.matches(toastSelector) || node.closest(toastSelector) || node.querySelector(toastSelector))) {
+        findCopyToast(node);
+      }
+      if (inMsgContent && node.childElementCount === 0 && node.tagName !== 'BUTTON' && node.getAttribute('role') !== 'button') {
+        continue;
+      }
       const queryControl = node.matches('button, [role="button"]') && node.closest('user-query, model-response');
       const quotaSurface = location.pathname === '/usage' && (node.matches('li, section') || node.querySelector('li, section'));
       if (!queryControl && !quotaSurface && !node.matches(anchors) && !node.querySelector(anchors + ', button, [role="button"]')) continue;
@@ -404,6 +527,7 @@
     }
   };
   const resetManagedStyles = () => {
+    clearAtMentionsPlacement();
     if (geometryTimer !== null) clearTimeout(geometryTimer);
     geometryTimer = null;
     if (annotateTimer !== null) clearTimeout(annotateTimer);
@@ -461,22 +585,23 @@
     }
     try {
       annotate();
+      syncHomeState();
       updateGeometry();
+      placeAtMentionsPanel();
 
       // 自愈守护：防止窗口失焦、切换标签页或 SPA 重置 html.class 时主题/壁纸脱落
       const ensureSkinAlive = () => {
-        if (skinCurrentlyEnabled) {
-          if (
-            !document.documentElement.classList.contains('kimino-dream-active') ||
-            !baseLayer || !baseLayer.isConnected ||
-            !wallpaperEl || !wallpaperEl.isConnected
-          ) {
-            applySkin(skinCurrentlyEnabled, currentSkinOpacity);
-            updatePaneGeometry();
-          }
+        if (!skinCurrentlyEnabled) return;
+        if (
+          !document.documentElement.classList.contains('kimino-dream-active') ||
+          !baseLayer || !baseLayer.isConnected ||
+          !wallpaperEl || !wallpaperEl.isConnected
+        ) {
+          applySkin(skinCurrentlyEnabled, currentSkinOpacity);
+          updatePaneGeometry();
+          schedule();
+          scheduleGeometry();
         }
-        schedule();
-        scheduleGeometry();
       };
       const htmlAttrMo = new MutationObserver(() => {
         if (skinCurrentlyEnabled && !document.documentElement.classList.contains('kimino-dream-active')) {
@@ -487,7 +612,6 @@
         htmlAttrMo.observe(document.documentElement, { attributes: true, attributeFilter: ['class', 'style'] });
       }
       window.addEventListener('focus', ensureSkinAlive);
-      window.addEventListener('blur', ensureSkinAlive);
       document.addEventListener('visibilitychange', () => {
         wallpaperController?.setVisible(!document.hidden);
         ensureSkinAlive();
@@ -528,8 +652,11 @@
       }, 15000);
       window.addEventListener('resize', scheduleGeometry);
       window.addEventListener('resize', placeCopyToast, { passive: true });
+      window.addEventListener('resize', () => {
+        if (activeAtPane?.isConnected) scheduleAtMentions();
+      }, { passive: true });
       window.addEventListener('popstate', () => schedule());
     } catch (e) {}
-    console.log('[Catstella] Dream Skin 增量标注与固定渐隐就绪喵～✨');
+    console.log('[Catstella] Dream Skin 增量标注就绪 (engine=' + (isGeckoEngine() ? 'gecko' : 'chromium') + ') 喵～✨');
   })();
 })();

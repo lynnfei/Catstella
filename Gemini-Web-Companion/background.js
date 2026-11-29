@@ -102,6 +102,20 @@ async function onlineAvailability() {
     return { ok: false, reason: globalThis.CatstellaOnline.failureReason(error) };
   }
 }
+async function compressWallpaperBlob(blob, mime) {
+  if (mime === 'image/svg+xml' || typeof createImageBitmap !== 'function' || typeof OffscreenCanvas !== 'function') return null;
+  const bitmap = await createImageBitmap(blob);
+  try {
+    if (!bitmap.width || !bitmap.height || bitmap.width * bitmap.height > 16_000_000) throw new Error('invalid image dimensions');
+    const scale = Math.min(1, 1920 / bitmap.width, 1080 / bitmap.height);
+    const canvas = new OffscreenCanvas(Math.max(1, Math.round(bitmap.width * scale)), Math.max(1, Math.round(bitmap.height * scale)));
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return null;
+    ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    return await canvas.convertToBlob({ type: 'image/webp', quality: 0.86 });
+  } finally { bitmap.close(); }
+}
+
 async function installOnlineAsset(id, applyAfterwards) {
   const asset = await online.download(id);
   if (asset.theme) {
@@ -121,22 +135,8 @@ async function installOnlineAsset(id, applyAfterwards) {
     return { ok: await safeStorageSet({ onlineCharacterPacks: packs }) };
   }
   const blob = new Blob([asset.bytes], { type: asset.item.mime });
-  const bitmap = await createImageBitmap(blob);
-  let dataUrl;
-  try {
-    if (!bitmap.width || !bitmap.height || bitmap.width * bitmap.height > 16_000_000) throw new Error('invalid image dimensions');
-    let saved = blob;
-    if (typeof OffscreenCanvas === 'function') {
-      const scale = Math.min(1, 1920 / bitmap.width, 1080 / bitmap.height);
-      const canvas = new OffscreenCanvas(Math.max(1, Math.round(bitmap.width * scale)), Math.max(1, Math.round(bitmap.height * scale)));
-      const ctx = canvas.getContext('2d');
-      if (ctx) {
-        ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-        saved = await canvas.convertToBlob({ type: 'image/webp', quality: 0.86 });
-      }
-    }
-    dataUrl = `data:${saved.type};base64,${arrayBufferToBase64(await saved.arrayBuffer())}`;
-  } finally { bitmap.close(); }
+  const saved = (await compressWallpaperBlob(blob, asset.item.mime)) || blob;
+  const dataUrl = `data:${saved.type};base64,${arrayBufferToBase64(await saved.arrayBuffer())}`;
   const wallpaperId = 'custom:online-' + id;
   const ok = await serializeAppearance(async () => {
     const { customWallpapers = [] } = await safeStorageGet(['customWallpapers']);
@@ -148,6 +148,7 @@ async function installOnlineAsset(id, applyAfterwards) {
   if (ok && applyAfterwards) void syncWithDesktop();
   return { ok };
 }
+const hdPreviewCache = new Map();
 async function onlineAction({ action, value }) {
   try {
     if (action === 'check') return { ok: true, ...(await checkOnlineUpdate(value === true)) };
@@ -165,6 +166,25 @@ async function onlineAction({ action, value }) {
       if (!item) return { ok: false };
       const { theme } = await online.download(item.id);
       return theme ? { ok: true, ...theme } : { ok: false };
+    }
+    if (action === 'preview-image' && typeof value === 'string') {
+      const item = (await online.list()).find(entry => entry.id === value && entry.kind === 'wallpaper');
+      if (!item) return { ok: false };
+      const cacheKey = item.id + ':' + item.sha256;
+      if (hdPreviewCache.has(cacheKey)) return { ok: true, dataUrl: hdPreviewCache.get(cacheKey) };
+      const asset = await online.download(item.id);
+      if (!asset?.bytes) return { ok: false };
+      let blob = new Blob([asset.bytes], { type: asset.item.mime });
+      if (asset.bytes.byteLength > 350 * 1024 && asset.item.mime !== 'image/svg+xml') {
+        try {
+          const compressed = await compressWallpaperBlob(blob, asset.item.mime);
+          if (compressed && compressed.size > 0 && compressed.size < blob.size) blob = compressed;
+        } catch {}
+      }
+      const dataUrl = `data:${blob.type};base64,${arrayBufferToBase64(await blob.arrayBuffer())}`;
+      if (hdPreviewCache.size >= 16) hdPreviewCache.delete(hdPreviewCache.keys().next().value);
+      hdPreviewCache.set(cacheKey, dataUrl);
+      return { ok: true, dataUrl };
     }
     if ((action === 'install' || action === 'download') && typeof value === 'string') {
       const task = installQueue.then(() => installOnlineAsset(value, action === 'install'));
@@ -348,13 +368,24 @@ async function syncDesktopWallpaperIfNeeded(port, desktop, syncCfg) {
       const bytes = await hit.resp.arrayBuffer();
       if (!mime.startsWith('image/') || !bytes.byteLength || bytes.byteLength > 25 * 1024 * 1024) continue;
       if (requestedWallpaper && (requestedWallpaper.syncCfg?.syncWallpaper === false || (requestedWallpaper.desktop?.wallpaperRev || requestedWallpaper.desktop?.wallpaperId) !== rev)) continue;
+      let finalBytes = bytes;
+      let finalMime = mime;
+      if (bytes.byteLength > 350 * 1024 && mime !== 'image/svg+xml') {
+        try {
+          const compressed = await compressWallpaperBlob(new Blob([bytes], { type: mime }), mime);
+          if (compressed && compressed.size > 0 && compressed.size < bytes.byteLength) {
+            finalBytes = await compressed.arrayBuffer();
+            finalMime = compressed.type || 'image/webp';
+          }
+        } catch {}
+      }
       const current = await safeStorageGet(['syncWallpaper', 'agyBridgeState']);
       const currentWall = current.agyBridgeState?.desktop;
       if (current.syncWallpaper === false || current.agyBridgeState?.online !== true ||
           (currentWall?.wallpaperRev || currentWall?.wallpaperId) !== rev) continue;
       const ok = await safeStorageSet({ agySyncedWallpaper: {
         rev, id: desktop.wallpaperId, title: desktop.wallpaperTitle || desktop.wallpaperId,
-        dataUrl: 'data:' + mime + ';base64,' + arrayBufferToBase64(bytes), updatedAt: Date.now()
+        dataUrl: 'data:' + finalMime + ';base64,' + arrayBufferToBase64(finalBytes), updatedAt: Date.now()
       } });
       if (ok) lastSyncedWallpaperRev = rev;
     }

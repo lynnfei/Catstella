@@ -175,6 +175,22 @@ const fixture = `
     });
     await opener.click();
     assert.ok(await page.evaluate(() => savedHubPosition > 0));
+    await detail.locator('.hub-detail-split').waitFor();
+    await detail.locator('.hub-credit-card').waitFor();
+    await detail.locator('.hub-hd-badge').waitFor();
+    assert.equal(await detail.locator('.hub-hd-badge').textContent(), 'HD 原图');
+    await detail.getByRole('button', { name: /沉浸预览/ }).click();
+    const immersive = page.locator('dialog.hub-immersive');
+    await immersive.waitFor({ state: 'visible' });
+    await page.waitForFunction(() => document.querySelector('.hub-imm-wall')?.getAttribute('src')?.startsWith('data:image/'));
+    const immTopBg = await immersive.locator('.hub-imm-close').evaluate(el => getComputedStyle(el).backgroundColor);
+    assert.notEqual(immTopBg, 'rgb(255, 255, 255)', 'immersive top controls must keep dark frosted background');
+    await immersive.getByRole('button', { name: '模拟对话' }).click();
+    assert.equal(await immersive.locator('.hub-imm-mock-chat').isHidden(), true);
+    await immersive.getByRole('button', { name: '模拟对话' }).click();
+    assert.equal(await immersive.locator('.hub-imm-mock-chat').isVisible(), true);
+    await immersive.getByRole('button', { name: '退出沉浸预览' }).click();
+    await immersive.waitFor({ state: 'hidden' });
     await detail.getByRole('button', { name: '安装这项素材' }).click();
     await detail.getByRole('button', { name: '使用这项素材' }).waitFor();
     const saved = await page.evaluate(async () => {

@@ -43,6 +43,8 @@
     const notice = el('p','hub-status'); notice.setAttribute('role','status');
     const dialog = el('dialog','hub-dialog');
     const issueDialog = el('dialog','hub-dialog hub-issue');
+    const immersiveDialog = el('dialog','hub-immersive');
+    immersiveDialog.setAttribute('aria-labelledby','hub-imm-title');
     const header = el('div','hub-tools');
     header.append(el('div','hub-eyebrow','CATSTELLA HUB · 测试版'), button('适配请求', () => {
       issueDraft.href = issueUrl;
@@ -77,11 +79,38 @@
     issueDialog.setAttribute('aria-labelledby','hub-issue-title');
     issueDialog.append(issueHead,issueBody);
     issueDialog.addEventListener('close',() => { const target = cards.get(current?.id)?.open; target?.focus({preventScroll:true}); },{once:false});
-    root.replaceChildren(header,filters,hero,tools,status,grid,notice,dialog,issueDialog);
+    root.replaceChildren(header,filters,hero,tools,status,grid,notice,dialog,issueDialog,immersiveDialog);
     let entries = [], view = 'all', kind = 'all', current, currentIndex = 0, busy = false, loaded = false, pending;
     let gridMotion, dialogMotion, closing = false, shownPicture, modal, featuredEntry, banner, catalogOnline = false, searchFrame;
     let compareCurrent = false, removeArm = false;
     const cards = new Map(), palettePreviews = new Map(), assetStates = new Map();
+    const hdCache = new Map(), hdPending = new Map();
+    function formatBytes(bytes) {
+      if (!Number.isFinite(bytes) || bytes <= 0) return '';
+      if (bytes >= 1048576) return (bytes / 1048576).toFixed(2) + ' MB';
+      return Math.max(1, Math.round(bytes / 1024)) + ' KB';
+    }
+    function ensureHdPreview(item, onReady) {
+      if (!item || item.kind !== 'wallpaper') return;
+      const local = assetState(item)?.preview;
+      if (local) { onReady(local, true); return; }
+      const key = item.id + ':' + item.sha256;
+      if (hdCache.has(key)) { onReady(hdCache.get(key), true); return; }
+      if (!hdPending.has(key)) {
+        hdPending.set(key, Promise.resolve().then(() => call('preview-image', item.id))
+          .then(res => {
+            if (res?.ok && typeof res.dataUrl === 'string') {
+              if (hdCache.size >= 16) hdCache.delete(hdCache.keys().next().value);
+              hdCache.set(key, res.dataUrl);
+              return res.dataUrl;
+            }
+            return null;
+          })
+          .catch(() => null)
+          .finally(() => { hdPending.delete(key); }));
+      }
+      void hdPending.get(key).then(url => { if (url) onReady(url, true); });
+    }
     const motionPreference = matchMedia('(prefers-reduced-motion: reduce)');
     const motionAllowed = () => !motionPreference.matches;
     function assetState(item) {
@@ -234,6 +263,7 @@
       banner?.rotation.sync();
       dialogMotion = reveal(dialog, 9, 230);
       dialog.addEventListener('close',() => {
+        if (immersiveDialog.open) immersiveDialog.close();
         modal?.rotation?.dispose();
         current = modal = null; closing = false; dialogMotion = null;
         banner?.rotation.sync();
@@ -246,6 +276,7 @@
     }
     function closeDetail() {
       if (closing || !dialog.open) return;
+      if (immersiveDialog.open) immersiveDialog.close();
       closing = true;
       if (!motionAllowed()) { dialog.close(); return; }
       const opacity = getComputedStyle(dialog).opacity;
@@ -300,13 +331,126 @@
       event.preventDefault();
       selectFrame(index,modal.strip.contains(document.activeElement));
     });
+    let immState = null;
+    function syncImmersive() {
+      if (!immState || !immersiveDialog.open || !current) return;
+      const item = current.frames[currentIndex], state = assetState(item);
+      immState.title.textContent = item.name;
+      immState.credit.textContent = item.credit;
+      immState.kind.textContent = labels[item.kind] || '壁纸预览';
+      immState.counter.textContent = (currentIndex + 1) + ' / ' + current.frames.length;
+      immState.nav.hidden = current.frames.length < 2;
+      immState.prev.setAttribute('aria-disabled', String(currentIndex === 0));
+      immState.next.setAttribute('aria-disabled', String(currentIndex === current.frames.length - 1));
+      if (immState.source) immState.source.hidden = !current.source || !openSource;
+      immState.apply.textContent = modal?.useButton?.textContent || '✦ 立即应用';
+      immState.apply.setAttribute('aria-disabled', modal?.useButton?.getAttribute('aria-disabled') || 'false');
+      const fallback = state?.preview || item.preview || '';
+      const cachedHd = hdCache.get(item.id + ':' + item.sha256);
+      const src = cachedHd || fallback;
+      if (src && immState.wall.getAttribute('src') !== src) immState.wall.src = src;
+      immState.hdBadge.hidden = !(state?.preview || cachedHd);
+      ensureHdPreview(item, url => {
+        if (!immState || !immersiveDialog.open || current?.frames[currentIndex] !== item) return;
+        if (immState.wall.getAttribute('src') !== url) immState.wall.src = url;
+        immState.hdBadge.hidden = false;
+      });
+    }
+    function openImmersive() {
+      if (!current || immersiveDialog.open) return;
+      const item = current.frames[currentIndex];
+      if (!item || item.kind !== 'wallpaper') return;
+      if (!immState) {
+        const stage = el('div', 'hub-imm-stage');
+        const wall = el('img', 'hub-imm-wall'); wall.alt = '';
+        const scrim = el('div', 'hub-imm-scrim');
+        const mockChat = el('div', 'hub-imm-mock-chat');
+        mockChat.append(
+          el('div', 'hub-imm-bubble-user', '这组壁纸和配色在 Gemini Web 里的沉浸感如何？'),
+          el('div', 'hub-imm-bubble-ai', '毛玻璃卡片层次与字色对比度已就绪，拖动下方滑块可实时预览壁纸可见度与遮罩浓度～')
+        );
+        stage.append(wall, scrim, mockChat);
+        const top = el('header', 'hub-imm-top');
+        const titleBox = el('div', 'hub-imm-title-box');
+        const badges = el('div', 'hub-imm-title-badges');
+        const kind = el('span', 'hub-badge', '沉浸预览');
+        const hdBadge = el('span', 'hub-hd-badge', 'HD 原图'); hdBadge.hidden = true;
+        badges.append(kind, hdBadge);
+        const title = el('h3', '', '壁纸预览'); title.id = 'hub-imm-title';
+        const credit = el('small', '', '');
+        titleBox.append(badges, title, credit);
+        const topActions = el('div', 'hub-imm-top-actions');
+        const source = button('前往原作页 ↗', () => { if (current?.source && openSource) openSource(current.source); });
+        const close = button('✕', () => immersiveDialog.close(), 'hub-imm-close');
+        close.setAttribute('aria-label', '退出沉浸预览');
+        topActions.append(source, close);
+        top.append(titleBox, topActions);
+        const dock = el('footer', 'hub-imm-dock');
+        const nav = el('div', 'hub-imm-nav');
+        const prev = button('‹', () => { selectFrame(currentIndex - 1); syncImmersive(); });
+        const counter = el('span', 'hub-imm-counter', '1 / 1');
+        const next = button('›', () => { selectFrame(currentIndex + 1); syncImmersive(); });
+        prev.setAttribute('aria-label', '上一张'); next.setAttribute('aria-label', '下一张');
+        nav.append(prev, counter, next);
+        const controls = el('div', 'hub-imm-controls');
+        let chatVisible = true;
+        const toggleChat = button('模拟对话', () => {
+          chatVisible = !chatVisible;
+          mockChat.hidden = !chatVisible;
+          toggleChat.setAttribute('aria-pressed', String(chatVisible));
+        });
+        toggleChat.setAttribute('aria-pressed', 'true');
+        const opLbl = el('label', 'hub-imm-slider-lbl');
+        const opVal = el('b', '', '88%');
+        const opInput = el('input'); opInput.type = 'range'; opInput.min = '0'; opInput.max = '100'; opInput.value = '88';
+        opInput.oninput = () => {
+          opVal.textContent = opInput.value + '%';
+          stage.style.setProperty('--imm-op', String(Number(opInput.value) / 100));
+        };
+        opLbl.append(el('span', '', '可见度 '), opVal, opInput);
+        const scLbl = el('label', 'hub-imm-slider-lbl');
+        const scVal = el('b', '', '22%');
+        const scInput = el('input'); scInput.type = 'range'; scInput.min = '0'; scInput.max = '60'; scInput.value = '22';
+        scInput.oninput = () => {
+          scVal.textContent = scInput.value + '%';
+          stage.style.setProperty('--imm-scrim', String(Number(scInput.value) / 100));
+        };
+        scLbl.append(el('span', '', '遮罩 '), scVal, scInput);
+        controls.append(toggleChat, opLbl, scLbl);
+        const apply = button('✦ 立即应用', () => { modal?.useButton?.click(); }, 'primary');
+        dock.append(nav, controls, apply);
+        immersiveDialog.replaceChildren(stage, top, dock);
+        immersiveDialog.addEventListener('close', () => {
+          modal?.immOpen?.focus({ preventScroll: true });
+        });
+        immersiveDialog.addEventListener('keydown', ev => {
+          if (ev.altKey || ev.ctrlKey || ev.metaKey || !current || current.frames.length < 2) return;
+          const nextIdx = ev.key === 'ArrowLeft' ? currentIndex - 1 : ev.key === 'ArrowRight' ? currentIndex + 1 : null;
+          if (nextIdx === null) return;
+          ev.preventDefault();
+          selectFrame(nextIdx);
+          syncImmersive();
+        });
+        immState = { stage, wall, scrim, mockChat, kind, hdBadge, title, credit, source, nav, prev, next, counter, apply };
+      }
+      immersiveDialog.showModal();
+      syncImmersive();
+    }
     function mountDetail(entry) {
       const top = el('header','hub-detail-head');
       const heading = el('h2','',entry.title); heading.id = 'hub-detail-title';
+      const headTools = el('div','hub-detail-head-tools');
+      const hdBadge = el('span','hub-hd-badge','HD 原图'); hdBadge.hidden = true;
+      const immOpen = button('⛶ 沉浸预览', openImmersive); immOpen.hidden = entry.kind !== 'wallpaper';
       const close = button('关闭',closeDetail,'hub-close'); close.autofocus = true;
-      top.append(heading,close);
-      const stage = el('div','hub-stage');
-      const player = entry.frames.length > 1 ? rotation(stage,() => selectFrame((currentIndex + 1) % entry.frames.length,false,false),() => dialog.open && !closing) : null;
+      headTools.append(hdBadge,immOpen,close);
+      top.append(heading,headTools);
+      const split = el('div','hub-detail-split');
+      const left = el('div','hub-detail-left');
+      const right = el('div','hub-detail-right');
+      const stage = el('div','hub-stage' + (entry.kind === 'wallpaper' ? ' hub-stage-clickable' : ''));
+      if (entry.kind === 'wallpaper') stage.onclick = () => openImmersive();
+      const player = entry.frames.length > 1 ? rotation(stage,() => selectFrame((currentIndex + 1) % entry.frames.length,false,false),() => dialog.open && !closing && !immersiveDialog.open) : null;
       const browse = el('div','hub-preview-nav'), counter = el('span','hub-preview-count');
       const previous = button('‹',() => selectFrame(currentIndex - 1),'hub-prev');
       const next = button('›',() => selectFrame(currentIndex + 1),'hub-next');
@@ -346,10 +490,17 @@
       }
       primary.append(useButton,packButton,copyButton,removeButton);
       secondary.append(favoriteButton);
-      if (entry.source && openSource) secondary.append(button('原作发布页',() => openSource(entry.source)));
       const feedback = el('p','hub-status hub-feedback'); feedback.setAttribute('role','status');
-      const title = el('h3'), description = el('p'), credit = el('p'), badge = el('span','hub-badge hub-state');
-      const info = el('section','hub-detail-info'); info.append(title,badge,description,credit);
+      const title = el('h3'), description = el('p'), badge = el('span','hub-badge hub-state');
+      const metaChips = el('div','hub-meta-chips');
+      const info = el('section','hub-detail-info'); info.append(title,badge,metaChips,description);
+      const creditCard = el('div','hub-credit-card');
+      const creditMain = el('div','hub-credit-main');
+      const creditKicker = el('span','hub-credit-kicker','CREATOR & CREDITS');
+      const credit = el('strong');
+      creditMain.append(creditKicker,credit);
+      creditCard.append(creditMain);
+      if (entry.source && openSource) creditCard.append(button('前往原作页 ↗',() => openSource(entry.source)));
       const themeTools = el('div','hub-preview-nav hub-theme-tools');
       if (entry.kind === 'theme') {
         const setMode = tabs([['welcome','欢迎页'],['reading','阅读区']],themeTools,mode => {
@@ -365,8 +516,11 @@
       }
       themeTools.hidden = entry.kind !== 'theme';
       actions.append(secondary,primary,feedback);
-      dialog.replaceChildren(top,stage,themeTools,browse,strip,info,actions);
-      modal = {stage,counter,previous,next,strip,title,description,credit,badge,useButton,packButton,copyButton,removeButton,favorite:favoriteButton,feedback,rotation:player};
+      left.append(stage,themeTools,browse,strip);
+      right.append(info,creditCard,actions);
+      split.append(left,right);
+      dialog.replaceChildren(top,split);
+      modal = {stage,counter,previous,next,strip,title,description,credit,badge,metaChips,hdBadge,immOpen,useButton,packButton,copyButton,removeButton,favorite:favoriteButton,feedback,rotation:player};
       compareCurrent = false; removeArm = false;
       detail();
     }
@@ -376,7 +530,7 @@
       const missing = entry.frames.filter(frame => !assetState(frame).installed);
       const updating = hasUpdate(item);
       const canRemove = state.installed && !state.desktopOnly && !builtinThemes.has(item.id);
-      const {stage,counter,previous,next,strip,title,description,credit,badge,useButton,packButton,copyButton,removeButton} = modal;
+      const {stage,counter,previous,next,strip,title,description,credit,badge,metaChips,hdBadge,immOpen,useButton,packButton,copyButton,removeButton} = modal;
       paintState(badge,updating ? 'update' : state.active ? 'active' : state.installed ? 'installed' : 'available',
         updating ? '可更新' : state.active ? '正在使用' : state.desktopOnly ? '桌面端已安装' : state.installed ? '已安装' : item.kind === 'theme' ? '在线 · 可应用' : '在线 · 未安装');
       useButton.textContent = updating ? '更新到最新版' : state.active ? '正在使用' : state.useLabel || (item.kind === 'theme' ? '应用配色' : state.installed ? '使用这项素材' : '安装这项素材');
@@ -394,12 +548,39 @@
       const removeLabel = removeArm ? '确认卸载？' : '卸载';
       if (removeButton.textContent !== removeLabel) removeButton.textContent = removeLabel;
       if (removeButton.hidden && document.activeElement === removeButton) useButton.focus({preventScroll:true});
+      immOpen.hidden = item.kind !== 'wallpaper';
+      const sizeText = formatBytes(item.size);
+      const chips = [labels[item.kind] || item.kind];
+      if (sizeText) chips.push(sizeText);
+      if (entry.frames.length > 1) chips.push('套图共 ' + entry.frames.length + ' 张');
+      if (item.updatedAt) chips.push(item.updatedAt);
+      metaChips.replaceChildren(...chips.map(c => el('span','hub-meta-chip',c)));
+      metaChips.hidden = !chips.length;
       const appearance = compareCurrent ? JSON.stringify(currentTheme?.()) : item.sha256;
       if (shownPicture?.id !== item.id || shownPicture.preview !== state.preview || shownPicture.appearance !== appearance) {
         const picture = art(item,true); picture.classList.add('hub-detail-art');
         stage.replaceChildren(picture);
         if (dialog.open) reveal(picture, 3, 160);
         shownPicture = {id:item.id,preview:state.preview,appearance};
+      }
+      if (item.kind === 'wallpaper') {
+        const cachedHd = state.preview || hdCache.get(item.id + ':' + item.sha256);
+        hdBadge.hidden = !cachedHd;
+        ensureHdPreview(item, url => {
+          if (!modal || current?.frames[currentIndex] !== item) return;
+          const artEl = stage.querySelector('.hub-detail-art');
+          if (!artEl) return;
+          let img = artEl.querySelector('img');
+          if (!img) {
+            img = el('img');
+            img.alt = item.name;
+            artEl.replaceChildren(img);
+          }
+          if (img.getAttribute('src') !== url) img.src = url;
+          hdBadge.hidden = false;
+        });
+      } else {
+        hdBadge.hidden = true;
       }
       title.textContent = item.name; title.hidden = entry.title === item.name;
       description.textContent = item.description; description.hidden = !item.description;
@@ -410,6 +591,7 @@
       for (const [i,thumb] of [...strip.children].entries()) {
         thumb.setAttribute('aria-pressed',String(i === currentIndex));
       }
+      if (immersiveDialog.open) syncImmersive();
     }
     function paintState(badge, state, label) {
       if (badge.dataset.state !== state) badge.dataset.state = state;

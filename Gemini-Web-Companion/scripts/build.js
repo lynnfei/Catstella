@@ -150,8 +150,9 @@ function generateGalleryManifest(targetDir) {
   if (fs.existsSync(chDir)) {
     for (const d of fs.readdirSync(chDir)) {
       const p = path.join(chDir, d);
-      if (fs.statSync(p).isDirectory() && fs.existsSync(path.join(p, 'idle.png'))) {
-        characters.push({ id: d, name: d.replace(/[-_]+/g, ' '), preview: 'assets/characters/' + d + '/idle.png' });
+      const idleFile = fs.existsSync(path.join(p, 'idle.webp')) ? 'idle.webp' : fs.existsSync(path.join(p, 'idle.png')) ? 'idle.png' : null;
+      if (fs.statSync(p).isDirectory() && idleFile) {
+        characters.push({ id: d, name: d.replace(/[-_]+/g, ' '), preview: 'assets/characters/' + d + '/' + idleFile });
       }
     }
   }

@@ -2,6 +2,18 @@
 
 > 浏览器伴侣扩展独立更新记录（`1.x.y`）。桌面端（`0.x.y`）更新记录见主仓 `CHANGELOG.md`。
 
+## 1.5.3 · Firefox 深度卡顿根治 + 扩展体积暴瘦 94% + 商店高清预览分栏 + 主页去黑雾与 @ 菜单优化 / 2026-11-30
+
+- **Firefox / Gecko 渲染卡顿深度根治**：
+  - 全量识别 Gecko 引擎（`data-kg-engine="gecko"`），在 Firefox 下移除滚动容器与固定浮层的 `backdrop-filter`（保护 WebRender Picture Cache，消除每帧整屏回读）、跳过 `#kimino-static-fade` 固定遮罩，并修复 `[data-kg="card"]:not([data-kg-thinking-only])` 优先级问题，经 Playwright Firefox 157 真机实测验证。
+  - 消除 `<chat-window>` 巨型祖先 `:has()` 重排（改由 `data-kg-home` 状态标记与直接子元素选择器接管）；流式回复期间跳过叶子文本节点 DOM 变动；移除冗余 `blur` 监听与 `tracker.js` 全树通配扫描，并引入 `debug-probe-firefox/` 本地开发探针工具。
+- **扩展体积大瘦身（28.1 MB → ~1.61 MB）**：
+  - 内置美术资产精简为 2 张核心 WebP 壁纸（`gemini-sheet.webp`、`aica-starship.webp`）与 WebP 角色动画帧，其余壁纸改由在线内容商店按需下载，`.zip` / `.xpi` 打包体积压缩约 94%。
+- **内容商店同步桌面端 v0.7.2 体验**：
+  - `online/content-hub.{js,css}` 移植双栏详情弹窗、全屏沉浸式壁纸预览与 `background.js` `preview-image` 按需高清原图预览缓存。
+- **Gemini 网页端主页去黑雾 & `@` 菜单定位修复**：
+  - 清理新版 Gemini 主页残留的 `.lm-glow` / `.nl-blob` / `.blur-bg` 黑雾渐变遮罩；智能调整 `@` 提及弹层上下弹出方向与最大高度，避免在窄视口或长输入框下被裁切。
+
 ## 1.5.2 · Firefox 内容脚本联动修复 + 零等待互动音效 + 默认称呼统一 / 2026-11-26
 
 - **Firefox 内容脚本联动修复**：content/shim.js 改按实际选定的 rowser 命名空间选择 Promise 契约（不再依赖内容脚本中缺失的 untime.getBrowserInfo）；pet-behavior.js 与 mbient.js 在浏览器环境下统一挂到 window（兼容 Gecko 内容脚本 globalThis !== window），并补齐跨浏览器桥接全链路回归。

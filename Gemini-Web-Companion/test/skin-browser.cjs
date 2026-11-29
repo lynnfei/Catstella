@@ -132,8 +132,12 @@ async function main() {
     if (!baseline) {
       await page.waitForSelector('html.kimino-dream-active', {state:'attached'});
       const aurora = await page.evaluate(() => {
+        const fogStyle = document.createElement('style');
+        fogStyle.id = 'kg-fog-fixture-style';
+        fogStyle.textContent = `.lm-glow::before{content:'';position:absolute;background:radial-gradient(42% 100% at 66% 81%,rgb(31,59,155),transparent);-webkit-mask-image:url("data:image/svg+xml,%3Csvg/%3E")}.lm-glow::after{content:'';position:absolute;background:rgb(0,0,0);opacity:0.5}`;
+        document.head.append(fogStyle);
         const landing = document.createElement('chat-window');
-        landing.innerHTML = '<div class="welcome-grow-container"><div class="aurora-outer-container" style="height:100px;filter:blur(12px);background:black"><div class="aurora-bg">native</div></div></div><input-area-v2></input-area-v2>';
+        landing.innerHTML = '<div class="welcome-grow-container"><div class="aurora-outer-container" style="height:100px;filter:blur(12px);background:black"><div class="aurora-bg">native</div></div><div class="nl-blob nl-bg-blob" style="filter:blur(146px)"></div><div class="nl-blob nl-fg-blob" style="filter:blur(116px)"></div><div class="lm-glow"><button class="lm-safe-btn">keep</button></div><div class="blur-bg visible-primary-message" style="background:rgba(15,15,15,0.9);backdrop-filter:blur(10px)"></div></div><input-area-v2></input-area-v2>';
         document.body.append(landing);
         const outer = landing.querySelector('.aurora-outer-container');
         const inner = landing.querySelector('.aurora-bg');
@@ -141,9 +145,30 @@ async function main() {
         const before = readStyle(composer).backgroundImage;
         document.documentElement.dataset.kiminoPalette = 'ocean';
         const after = readStyle(composer).backgroundImage;
-        const result = {before, after, native:readStyle(inner).visibility, blur:readStyle(outer).filter, outer:readStyle(outer).backgroundImage};
+        const glow = landing.querySelector('.lm-glow');
+        const bgBlob = landing.querySelector('.nl-bg-blob');
+        const fgBlob = landing.querySelector('.nl-fg-blob');
+        const blurBg = landing.querySelector('.blur-bg');
+        const safeBtn = landing.querySelector('.lm-safe-btn');
+        const result = {
+          before,
+          after,
+          native: readStyle(inner).visibility,
+          blur: readStyle(outer).filter,
+          outer: readStyle(outer).backgroundImage,
+          glowBefore: readStyle(glow, '::before').display,
+          glowAfter: readStyle(glow, '::after').display,
+          safeBtn: readStyle(safeBtn).visibility,
+          bgBlobVis: readStyle(bgBlob).visibility,
+          bgBlobFilter: readStyle(bgBlob).filter,
+          fgBlobVis: readStyle(fgBlob).visibility,
+          fgBlobFilter: readStyle(fgBlob).filter,
+          blurBgBf: readStyle(blurBg).backdropFilter,
+          blurBgColor: readStyle(blurBg).backgroundColor
+        };
         delete document.documentElement.dataset.kiminoPalette;
         landing.remove();
+        fogStyle.remove();
         return result;
       });
       assert.match(aurora.before, /radial-gradient.*189, 162, 242/);
@@ -151,6 +176,98 @@ async function main() {
       assert.equal(aurora.native, 'hidden');
       assert.equal(aurora.blur, 'none');
       assert.equal(aurora.outer, 'none');
+      assert.equal(aurora.glowBefore, 'none');
+      assert.equal(aurora.glowAfter, 'none');
+      assert.equal(aurora.safeBtn, 'visible');
+      assert.equal(aurora.bgBlobVis, 'hidden');
+      assert.equal(aurora.bgBlobFilter, 'none');
+      assert.equal(aurora.fgBlobVis, 'hidden');
+      assert.equal(aurora.fgBlobFilter, 'none');
+      assert.equal(aurora.blurBgBf, 'none');
+      assert.equal(aurora.blurBgColor, 'rgba(0, 0, 0, 0)');
+
+      const atSaved = await page.evaluate(() => {
+        const ic = document.querySelector('input-container');
+        const area = document.querySelector('input-area-v2');
+        const prev = { icStyle: ic.getAttribute('style') || '', areaStyle: area.getAttribute('style') || '' };
+        ic.style.cssText = 'position:fixed;left:320px;top:520px;bottom:auto;width:660px';
+        area.style.cssText = 'height:280px;box-sizing:border-box';
+        const container = document.createElement('div');
+        container.className = 'cdk-overlay-container';
+        container.style.cssText = 'position:fixed;inset:0;z-index:1000;pointer-events:none';
+        const bbox = document.createElement('div');
+        bbox.className = 'cdk-overlay-connected-position-bounding-box';
+        bbox.style.cssText = 'position:absolute;top:800px;left:52px;width:1200px;height:90px;max-height:90px';
+        const pane = document.createElement('div');
+        pane.className = 'cdk-overlay-pane at-mentions-menu-redesign-panel';
+        pane.style.cssText = 'position:static;max-height:100%';
+        const panel = document.createElement('infinite-scroller');
+        panel.id = 'at-mentions-v2-panel';
+        panel.className = 'at-mentions-v2-panel';
+        panel.setAttribute('role', 'menu');
+        panel.style.cssText = 'display:block;overflow-y:auto;max-height:90px';
+        for (let i = 0; i < 8; i++) {
+          const item = document.createElement('button');
+          item.className = 'at-mentions-v2-item' + (i === 0 ? ' at-mentions-v2-item--active' : '');
+          item.setAttribute('role', 'menuitem');
+          item.style.cssText = 'display:block;width:100%;height:38px;border:0;background:transparent;text-align:left';
+          item.innerHTML = `<span class="at-mentions-v2-item-title">Item ${i}</span> <span class="at-mentions-v2-item-subtitle">Desc ${i}</span>`;
+          panel.append(item);
+        }
+        pane.append(panel);
+        bbox.append(pane);
+        container.append(bbox);
+        document.body.append(container);
+        return prev;
+      });
+      await page.waitForSelector('.cdk-overlay-pane[data-kg-at-placement="above"]', { state: 'attached' });
+      const atAbove = await page.evaluate(() => {
+        const pane = document.querySelector('.cdk-overlay-pane.at-mentions-menu-redesign-panel');
+        const panel = document.getElementById('at-mentions-v2-panel');
+        const comp = document.querySelector('input-area-v2');
+        return {
+          pane: pane.getBoundingClientRect().toJSON(),
+          panel: panel.getBoundingClientRect().toJSON(),
+          comp: comp.getBoundingClientRect().toJSON()
+        };
+      });
+      assert.ok(atAbove.pane.bottom <= atAbove.comp.top - 7, 'above placement must clear the tall composer');
+      assert.ok(atAbove.panel.height >= 200, 'above placement must un-crush panel height >= 200px');
+      assert.ok(atAbove.pane.top >= 10, 'above placement must stay inside top margin');
+      assert.ok(Math.abs(atAbove.panel.width - atAbove.comp.width) <= 2, 'panel width must match composer width');
+
+      await page.evaluate(() => {
+        document.querySelector('input-container').style.top = '180px';
+        document.querySelector('input-area-v2').style.height = '66px';
+      });
+      await page.waitForSelector('.cdk-overlay-pane[data-kg-at-placement="below"]', { state: 'attached' });
+      const atBelow = await page.evaluate(() => {
+        const pane = document.querySelector('.cdk-overlay-pane.at-mentions-menu-redesign-panel');
+        const panel = document.getElementById('at-mentions-v2-panel');
+        const comp = document.querySelector('input-area-v2');
+        return {
+          placement: pane.getAttribute('data-kg-at-placement'),
+          pane: pane.getBoundingClientRect().toJSON(),
+          panel: panel.getBoundingClientRect().toJSON(),
+          comp: comp.getBoundingClientRect().toJSON()
+        };
+      });
+      assert.equal(atBelow.placement, 'below');
+      assert.ok(atBelow.pane.top >= atBelow.comp.bottom + 7, 'below placement must clear short composer');
+      assert.ok(atBelow.panel.height >= 200, 'below placement must allow >= 200px height');
+
+      await page.evaluate(() => window.changeSkin(false));
+      await page.waitForTimeout(100);
+      assert.equal(await page.locator('.cdk-overlay-pane.at-mentions-menu-redesign-panel').getAttribute('data-kg-at-placement'), null);
+      await page.evaluate((saved) => {
+        window.changeSkin(true);
+        document.querySelector('.cdk-overlay-container')?.remove();
+        const ic = document.querySelector('input-container');
+        const area = document.querySelector('input-area-v2');
+        if (saved.icStyle) ic.setAttribute('style', saved.icStyle); else ic.removeAttribute('style');
+        if (saved.areaStyle) area.setAttribute('style', saved.areaStyle); else area.removeAttribute('style');
+      }, atSaved);
+      await page.waitForTimeout(100);
       const solid = await page.evaluate(() => {
         const root = document.documentElement;
         const surface = document.querySelector('model-response');
@@ -182,7 +299,7 @@ async function main() {
         document.body.append(toast);
       });
       await page.waitForSelector('[data-kg-copy-toast]', {state:'attached'});
-      await page.waitForSelector('#pending-thought [data-kg=thinking]', {state:'attached'});
+      await page.waitForSelector('#pending-thought[data-kg-thinking-only]', {state:'attached'});
       const layout = await page.evaluate(() => {
         const toast = document.querySelector('[data-kg-copy-toast]');
         const anchor = document.querySelector('[aria-label="复制提示"]');
@@ -197,6 +314,24 @@ async function main() {
       assert.equal(layout.background, 'rgba(0, 0, 0, 0)');
       assert.equal(layout.disclosure, 'block');
       assert.equal(layout.action, '发起新对话');
+      await page.evaluate(() => {
+        document.querySelector('#pending-thought').insertAdjacentHTML('beforeend', '<message-content><p>Answer arrived</p></message-content>');
+      });
+      await page.waitForSelector('#pending-thought:not([data-kg-thinking-only])', {state:'attached'});
+      assert.notEqual(await page.locator('#pending-thought').evaluate(el => readStyle(el).backgroundColor), 'rgba(0, 0, 0, 0)', 'receiving message-content must clear thinking-only transparency');
+      const geckoOffload = await page.evaluate(() => {
+        const root = document.documentElement;
+        root.dataset.kgEngine = 'gecko';
+        const res = {
+          cardBlur: readStyle(document.querySelector('model-response')).backdropFilter,
+          composerBlur: readStyle(document.querySelector('input-area-v2')).backdropFilter
+        };
+        delete root.dataset.kgEngine;
+        return res;
+      });
+      assert.equal(geckoOffload.cardBlur, 'none');
+      assert.equal(geckoOffload.composerBlur, 'none');
+      assert.equal(await page.locator('pre').first().evaluate(el => readStyle(el).backdropFilter), 'none');
       await page.evaluate(() => {
         document.querySelector('[data-kg-copy-toast]').remove();
         document.querySelector('#pending-thought').remove();

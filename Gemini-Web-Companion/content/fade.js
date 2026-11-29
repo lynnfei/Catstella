@@ -8,11 +8,23 @@
       this.layer = null;
       this.wallpaper = null;
       this.signature = '';
-      this.observer = window.ResizeObserver ? new ResizeObserver(schedule) : null;
+      this.resizeTimer = null;
+      this.scheduleResize = () => {
+        if (this.resizeTimer !== null) return;
+        this.resizeTimer = setTimeout(() => {
+          this.resizeTimer = null;
+          schedule();
+        }, 48);
+      };
+      this.observer = window.ResizeObserver ? new ResizeObserver(this.scheduleResize) : null;
       this.observed = [];
     }
 
     destroy() {
+      if (this.resizeTimer !== null) {
+        clearTimeout(this.resizeTimer);
+        this.resizeTimer = null;
+      }
       this.wallpaper?.__kgMirrorAnimation?.cancel();
       this.layer?.remove();
       this.host?.removeAttribute('data-kg-fade-host');
@@ -33,6 +45,7 @@
 
     update(source, opacity, textarea) {
       if (!source?.isConnected || !textarea?.isConnected) { this.destroy(); return; }
+      if (document.documentElement?.dataset?.kgEngine === 'gecko') { this.destroy(); return; }
       // 主页 / 新会话没有任何消息可溶解：这层只会把暗色底板画在壁纸上，
       // 形成主页对话框上方的黑雾（2026-11-09 用户实机反馈）。直接不建。
       if (!document.querySelector('model-response, user-query')) { this.destroy(); return; }
