@@ -134,7 +134,75 @@ pub fn spawn_mouse_routing(app_state: Arc<SharedApp>, window: WebviewWindow) {
     });
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "macos")]
+pub fn spawn_mouse_routing(app_state: Arc<SharedApp>, window: WebviewWindow) {
+    thread::spawn(move || {
+        while !app_state.quitting.load(Ordering::Relaxed) {
+            if app_state.dragging.load(Ordering::Relaxed) {
+                if app_state.ignored.swap(false, Ordering::Relaxed) {
+                    let w = window.clone();
+                    let _ = window.run_on_main_thread(move || {
+                        let _ = w.set_ignore_cursor_events(false);
+                    });
+                }
+                thread::sleep(Duration::from_millis(24));
+                continue;
+            }
+            let visible = app_state.runtime.lock().unwrap().window_visible;
+            if !visible {
+                thread::sleep(Duration::from_millis(50));
+                continue;
+            }
+            if app_state.click_through.load(Ordering::Relaxed) {
+                set_ignored_with_notify(&app_state, &window, true, None);
+                thread::sleep(Duration::from_millis(50));
+                continue;
+            }
+
+            let Some((cx, cy)) = crate::foreground::get_cursor_pos_dip() else {
+                thread::sleep(Duration::from_millis(50));
+                continue;
+            };
+            let Some(phys) = crate::foreground::get_window_bounds_phys(0) else {
+                thread::sleep(Duration::from_millis(50));
+                continue;
+            };
+            let scale = window.scale_factor().ok().filter(|s| *s > 0.1).unwrap_or(1.0);
+            let wx = phys.x as f64 / scale;
+            let wy = phys.y as f64 / scale;
+            let ww = phys.width as f64 / scale;
+            let wh = phys.height as f64 / scale;
+
+            let lx = cx - wx;
+            let ly = cy - wy;
+            if lx < 0.0 || ly < 0.0 || lx >= ww || ly >= wh {
+                set_ignored_with_notify(&app_state, &window, true, None);
+                thread::sleep(Duration::from_millis(50));
+                continue;
+            }
+
+            let active = {
+                let rects = app_state.hit_rects.lock().unwrap();
+                if rects.is_empty() {
+                    true
+                } else {
+                    hit_test(&rects, lx, ly)
+                }
+            };
+            let want_ignored = app_state.click_through.load(Ordering::Relaxed) || !active;
+            set_ignored_with_notify(
+                &app_state,
+                &window,
+                want_ignored,
+                if want_ignored { None } else { Some((lx, ly)) },
+            );
+
+            thread::sleep(Duration::from_millis(16));
+        }
+    });
+}
+
+#[cfg(all(not(windows), not(target_os = "macos")))]
 pub fn spawn_mouse_routing(_app_state: Arc<SharedApp>, _window: WebviewWindow) {}
 
 #[cfg(test)]

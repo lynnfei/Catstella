@@ -1080,12 +1080,51 @@ mod win {
         }
     }
 
+    pub fn get_cursor_pos_dip() -> Option<(f64, f64)> {
+        #[cfg(target_os = "macos")]
+        {
+            macos_cg::cursor_pos_dip()
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            None
+        }
+    }
+
     pub fn get_cursor_pos_phys() -> Option<(i32, i32)> {
-        None
+        #[cfg(target_os = "macos")]
+        {
+            let (dx, dy) = macos_cg::cursor_pos_dip()?;
+            let displays = enumerate_displays();
+            let disp = crate::layout::display_nearest_dip_point(
+                dx.round() as i32,
+                dy.round() as i32,
+                &displays,
+            );
+            let s = disp.map(|d| if d.scale > 0.1 { d.scale } else { 1.0 }).unwrap_or(1.0);
+            if let Some(d) = disp {
+                let px = d.phys_work.x + ((dx - d.dip_work.x as f64) * s).round() as i32;
+                let py = d.phys_work.y + ((dy - d.dip_work.y as f64) * s).round() as i32;
+                Some((px, py))
+            } else {
+                Some(((dx * s).round() as i32, (dy * s).round() as i32))
+            }
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            None
+        }
     }
 
     pub fn is_left_button_down() -> bool {
-        false
+        #[cfg(target_os = "macos")]
+        {
+            macos_cg::is_left_button_down()
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            false
+        }
     }
 
     pub fn is_window_responsive(_hwnd: isize) -> bool {
@@ -1128,10 +1167,338 @@ mod win {
         select_display_for_phys_rect(rect, &displays)
     }
 
-    pub fn spawn_foreground_monitor<F>(_app_state: Arc<SharedApp>, _on_change: F)
+    pub fn spawn_foreground_monitor<F>(app_state: Arc<SharedApp>, on_change: F)
     where
         F: Fn(ForegroundUpdate) + Send + Sync + 'static,
     {
+        #[cfg(target_os = "macos")]
+        {
+            thread::spawn(move || {
+                let self_pid = std::process::id() as i32;
+                let mut last_emitted: Option<ForegroundUpdate> = None;
+                let mut last_host_bounds_phys: Option<Rect> = None;
+                let mut last_host_id = String::new();
+                while !app_state.quitting.load(Ordering::Relaxed) {
+                    let displays = enumerate_displays();
+                    let snapshot = macos_cg::probe_frontmost_host(self_pid, &displays);
+                    let update = match snapshot {
+                        macos_cg::FrontmostState::Host { bounds_phys, pid } => {
+                            last_host_bounds_phys = Some(bounds_phys);
+                            last_host_id = pid.to_string();
+                            ForegroundUpdate {
+                                foreground_kind: "host".to_string(),
+                                host_bounds_phys: Some(bounds_phys),
+                                attached: true,
+                                native_following: false,
+                                restore_generation: 0,
+                                host_id: last_host_id.clone(),
+                            }
+                        }
+                        macos_cg::FrontmostState::SelfOverHost { bounds_phys, pid } => {
+                            last_host_bounds_phys = Some(bounds_phys);
+                            last_host_id = pid.to_string();
+                            ForegroundUpdate {
+                                foreground_kind: "self".to_string(),
+                                host_bounds_phys: Some(bounds_phys),
+                                attached: true,
+                                native_following: false,
+                                restore_generation: 0,
+                                host_id: last_host_id.clone(),
+                            }
+                        }
+                        macos_cg::FrontmostState::SelfOnly => ForegroundUpdate {
+                            foreground_kind: "self".to_string(),
+                            host_bounds_phys: last_host_bounds_phys,
+                            attached: last_host_bounds_phys.is_some(),
+                            native_following: false,
+                            restore_generation: 0,
+                            host_id: last_host_id.clone(),
+                        },
+                        macos_cg::FrontmostState::Other => ForegroundUpdate {
+                            foreground_kind: "other".to_string(),
+                            host_bounds_phys: None,
+                            attached: false,
+                            native_following: false,
+                            restore_generation: 0,
+                            host_id: String::new(),
+                        },
+                    };
+                    if last_emitted.as_ref() != Some(&update) {
+                        last_emitted = Some(update.clone());
+                        on_change(update);
+                    }
+                    thread::sleep(std::time::Duration::from_millis(120));
+                }
+            });
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            let _ = (app_state, on_change);
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    mod macos_cg {
+        use super::*;
+        use std::ffi::{c_char, c_void, CStr, CString};
+
+        #[repr(C)]
+        #[derive(Clone, Copy)]
+        struct CGPoint {
+            x: f64,
+            y: f64,
+        }
+
+        #[repr(C)]
+        #[derive(Clone, Copy)]
+        struct CGSize {
+            width: f64,
+            height: f64,
+        }
+
+        #[repr(C)]
+        #[derive(Clone, Copy)]
+        struct CGRect {
+            origin: CGPoint,
+            size: CGSize,
+        }
+
+        const K_CG_WINDOW_LIST_OPTION_ON_SCREEN_ONLY: u32 = 1 << 0;
+        const K_CG_WINDOW_LIST_EXCLUDE_DESKTOP_ELEMENTS: u32 = 1 << 4;
+        const K_CF_NUMBER_SINT32_TYPE: isize = 3;
+        const K_CF_NUMBER_FLOAT64_TYPE: isize = 6;
+        const K_CF_STRING_ENCODING_UTF8: u32 = 0x0800_0100;
+        const K_CG_EVENT_SOURCE_STATE_COMBINED_SESSION: i32 = 0;
+        const K_CG_MOUSE_BUTTON_LEFT: u32 = 0;
+
+        #[link(name = "CoreGraphics", kind = "framework")]
+        extern "C" {
+            fn CGEventCreate(source: *const c_void) -> *const c_void;
+            fn CGEventGetLocation(event: *const c_void) -> CGPoint;
+            fn CGEventSourceButtonState(state_id: i32, button: u32) -> bool;
+            fn CGWindowListCopyWindowInfo(option: u32, relative_to_window: u32) -> *const c_void;
+            fn CGRectMakeWithDictionaryRepresentation(
+                dict: *const c_void,
+                rect: *mut CGRect,
+            ) -> bool;
+        }
+
+        #[link(name = "CoreFoundation", kind = "framework")]
+        extern "C" {
+            fn CFArrayGetCount(the_array: *const c_void) -> isize;
+            fn CFArrayGetValueAtIndex(the_array: *const c_void, idx: isize) -> *const c_void;
+            fn CFDictionaryGetValue(the_dict: *const c_void, key: *const c_void) -> *const c_void;
+            fn CFNumberGetValue(
+                number: *const c_void,
+                the_type: isize,
+                value_ptr: *mut c_void,
+            ) -> bool;
+            fn CFStringCreateWithCString(
+                alloc: *const c_void,
+                c_str: *const c_char,
+                encoding: u32,
+            ) -> *const c_void;
+            fn CFStringGetCString(
+                the_string: *const c_void,
+                buffer: *mut c_char,
+                buffer_size: isize,
+                encoding: u32,
+            ) -> bool;
+            fn CFRelease(cf: *const c_void);
+        }
+
+        pub enum FrontmostState {
+            Host { bounds_phys: Rect, pid: i32 },
+            SelfOverHost { bounds_phys: Rect, pid: i32 },
+            SelfOnly,
+            Other,
+        }
+
+        pub fn cursor_pos_dip() -> Option<(f64, f64)> {
+            unsafe {
+                let ev = CGEventCreate(std::ptr::null());
+                if ev.is_null() {
+                    return None;
+                }
+                let pt = CGEventGetLocation(ev);
+                CFRelease(ev);
+                if pt.x.is_finite() && pt.y.is_finite() {
+                    Some((pt.x, pt.y))
+                } else {
+                    None
+                }
+            }
+        }
+
+        pub fn is_left_button_down() -> bool {
+            unsafe {
+                CGEventSourceButtonState(
+                    K_CG_EVENT_SOURCE_STATE_COMBINED_SESSION,
+                    K_CG_MOUSE_BUTTON_LEFT,
+                )
+            }
+        }
+
+        unsafe fn cf_string(s: &str) -> *const c_void {
+            let c = CString::new(s).unwrap();
+            CFStringCreateWithCString(std::ptr::null(), c.as_ptr(), K_CF_STRING_ENCODING_UTF8)
+        }
+
+        unsafe fn dict_i32(dict: *const c_void, key: *const c_void) -> Option<i32> {
+            let val = CFDictionaryGetValue(dict, key);
+            if val.is_null() {
+                return None;
+            }
+            let mut out: i32 = 0;
+            if CFNumberGetValue(
+                val,
+                K_CF_NUMBER_SINT32_TYPE,
+                (&mut out as *mut i32).cast(),
+            ) {
+                Some(out)
+            } else {
+                None
+            }
+        }
+
+        unsafe fn dict_f64(dict: *const c_void, key: *const c_void) -> Option<f64> {
+            let val = CFDictionaryGetValue(dict, key);
+            if val.is_null() {
+                return None;
+            }
+            let mut out: f64 = 0.0;
+            if CFNumberGetValue(
+                val,
+                K_CF_NUMBER_FLOAT64_TYPE,
+                (&mut out as *mut f64).cast(),
+            ) {
+                Some(out)
+            } else {
+                None
+            }
+        }
+
+        unsafe fn dict_string(dict: *const c_void, key: *const c_void) -> Option<String> {
+            let val = CFDictionaryGetValue(dict, key);
+            if val.is_null() {
+                return None;
+            }
+            let mut buf = [0i8; 256];
+            if CFStringGetCString(
+                val,
+                buf.as_mut_ptr(),
+                buf.len() as isize,
+                K_CF_STRING_ENCODING_UTF8,
+            ) {
+                Some(CStr::from_ptr(buf.as_ptr()).to_string_lossy().into_owned())
+            } else {
+                None
+            }
+        }
+
+        fn is_antigravity_owner(owner: &str) -> bool {
+            let lower = owner.trim().to_ascii_lowercase();
+            lower == "antigravity" || lower.contains("antigravity")
+        }
+
+        fn dip_rect_to_phys(dip: Rect, displays: &[DisplayInfo]) -> Rect {
+            if let Some(disp) = crate::layout::display_matching_rect(dip, displays) {
+                disp.dip_to_phys(dip)
+            } else {
+                dip
+            }
+        }
+
+        pub fn probe_frontmost_host(self_pid: i32, displays: &[DisplayInfo]) -> FrontmostState {
+            unsafe {
+                let arr = CGWindowListCopyWindowInfo(
+                    K_CG_WINDOW_LIST_OPTION_ON_SCREEN_ONLY
+                        | K_CG_WINDOW_LIST_EXCLUDE_DESKTOP_ELEMENTS,
+                    0,
+                );
+                if arr.is_null() {
+                    return FrontmostState::Other;
+                }
+                let k_layer = cf_string("kCGWindowLayer");
+                let k_alpha = cf_string("kCGWindowAlpha");
+                let k_pid = cf_string("kCGWindowOwnerPID");
+                let k_owner = cf_string("kCGWindowOwnerName");
+                let k_bounds = cf_string("kCGWindowBounds");
+
+                let count = CFArrayGetCount(arr);
+                let mut saw_self_front = false;
+                let mut result = FrontmostState::Other;
+
+                for i in 0..count {
+                    let dict = CFArrayGetValueAtIndex(arr, i);
+                    if dict.is_null() {
+                        continue;
+                    }
+                    let layer = dict_i32(dict, k_layer).unwrap_or(-1);
+                    if layer != 0 {
+                        continue;
+                    }
+                    let alpha = dict_f64(dict, k_alpha).unwrap_or(1.0);
+                    if alpha <= 0.01 {
+                        continue;
+                    }
+                    let bounds_dict = CFDictionaryGetValue(dict, k_bounds);
+                    if bounds_dict.is_null() {
+                        continue;
+                    }
+                    let mut cg_rect = CGRect {
+                        origin: CGPoint { x: 0.0, y: 0.0 },
+                        size: CGSize {
+                            width: 0.0,
+                            height: 0.0,
+                        },
+                    };
+                    if !CGRectMakeWithDictionaryRepresentation(bounds_dict, &mut cg_rect) {
+                        continue;
+                    }
+                    if cg_rect.size.width < 120.0 || cg_rect.size.height < 120.0 {
+                        continue;
+                    }
+                    let pid = dict_i32(dict, k_pid).unwrap_or(0);
+                    if pid == self_pid {
+                        saw_self_front = true;
+                        continue;
+                    }
+                    let owner = dict_string(dict, k_owner).unwrap_or_default();
+                    if is_antigravity_owner(&owner) {
+                        let dip = Rect {
+                            x: cg_rect.origin.x.round() as i32,
+                            y: cg_rect.origin.y.round() as i32,
+                            width: cg_rect.size.width.round() as i32,
+                            height: cg_rect.size.height.round() as i32,
+                        };
+                        let bounds_phys = dip_rect_to_phys(dip, displays);
+                        result = if saw_self_front {
+                            FrontmostState::SelfOverHost { bounds_phys, pid }
+                        } else {
+                            FrontmostState::Host { bounds_phys, pid }
+                        };
+                    } else if saw_self_front {
+                        result = FrontmostState::Other;
+                    } else {
+                        result = FrontmostState::Other;
+                    }
+                    break;
+                }
+
+                if matches!(result, FrontmostState::Other) && saw_self_front && count == 1 {
+                    result = FrontmostState::SelfOnly;
+                }
+
+                CFRelease(k_layer);
+                CFRelease(k_alpha);
+                CFRelease(k_pid);
+                CFRelease(k_owner);
+                CFRelease(k_bounds);
+                CFRelease(arr);
+                result
+            }
+        }
     }
 }
 
