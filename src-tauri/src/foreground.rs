@@ -103,6 +103,8 @@ mod win {
         !(hr == 0 && cloaked != 0)
     }
 
+    pub fn register_pet_window(_window: tauri::WebviewWindow) {}
+
     pub fn set_dragging_flag(dragging: bool) {
         DRAGGING_FLAG.store(dragging, Ordering::Relaxed);
     }
@@ -957,35 +959,175 @@ mod win {
 #[cfg(not(windows))]
 mod win {
     use super::*;
+    use crate::layout::intersection_area;
+    use std::sync::OnceLock;
+    use tauri::{Monitor, PhysicalPosition, PhysicalSize, Position, Size, WebviewWindow};
+
+    static PET_WINDOW: OnceLock<WebviewWindow> = OnceLock::new();
+
+    pub fn register_pet_window(window: WebviewWindow) {
+        let _ = PET_WINDOW.set(window);
+    }
+
+    fn monitor_to_display(monitor: &Monitor, primary_pos: Option<(i32, i32)>) -> DisplayInfo {
+        let raw_scale = monitor.scale_factor();
+        let scale = if raw_scale > 0.1 { raw_scale } else { 1.0 };
+        let work = monitor.work_area();
+        let phys_work = Rect {
+            x: work.position.x,
+            y: work.position.y,
+            width: work.size.width as i32,
+            height: work.size.height as i32,
+        };
+        let dip_work = Rect {
+            x: (phys_work.x as f64 / scale).round() as i32,
+            y: (phys_work.y as f64 / scale).round() as i32,
+            width: (phys_work.width as f64 / scale).round() as i32,
+            height: (phys_work.height as f64 / scale).round() as i32,
+        };
+        let pos = monitor.position();
+        let is_primary = primary_pos == Some((pos.x, pos.y));
+        DisplayInfo {
+            phys_work,
+            dip_work,
+            scale,
+            is_primary,
+        }
+    }
+
+    pub(super) fn select_display_for_phys_rect(
+        rect: Rect,
+        displays: &[DisplayInfo],
+    ) -> Option<DisplayInfo> {
+        if displays.is_empty() {
+            return None;
+        }
+        displays
+            .iter()
+            .copied()
+            .filter(|d| intersection_area(rect, d.phys_work) > 0)
+            .max_by_key(|d| intersection_area(rect, d.phys_work))
+            .or_else(|| {
+                let cx = rect.x + rect.width / 2;
+                let cy = rect.y + rect.height / 2;
+                select_display_for_phys_point(cx, cy, displays)
+            })
+            .or_else(|| displays.iter().find(|d| d.is_primary).copied())
+            .or_else(|| displays.first().copied())
+    }
+
+    pub(super) fn select_display_for_phys_point(
+        x: i32,
+        y: i32,
+        displays: &[DisplayInfo],
+    ) -> Option<DisplayInfo> {
+        if displays.is_empty() {
+            return None;
+        }
+        displays
+            .iter()
+            .copied()
+            .min_by_key(|d| {
+                let cx = x.clamp(d.phys_work.x, d.phys_work.x + d.phys_work.width);
+                let cy = y.clamp(d.phys_work.y, d.phys_work.y + d.phys_work.height);
+                let dx = (x - cx) as i64;
+                let dy = (y - cy) as i64;
+                dx * dx + dy * dy
+            })
+            .or_else(|| displays.first().copied())
+    }
+
     pub fn set_dragging_flag(_dragging: bool) {}
     pub fn apply_tool_window_style(_hwnd: isize) {}
     pub fn is_tool_window(_hwnd: isize) -> bool {
         false
     }
+
     pub fn get_window_bounds_phys(_hwnd: isize) -> Option<Rect> {
-        None
+        let pet = PET_WINDOW.get()?;
+        let pos = pet.outer_position().ok()?;
+        let size = pet.outer_size().ok()?;
+        Some(Rect {
+            x: pos.x,
+            y: pos.y,
+            width: size.width as i32,
+            height: size.height as i32,
+        })
     }
-    pub fn set_window_bounds_phys(_hwnd: isize, _bounds: Rect) {}
-    pub fn set_topmost(_hwnd: isize, _topmost: bool, _force: bool) {}
-    pub fn move_top(_hwnd: isize) {}
+
+    pub fn set_window_bounds_phys(_hwnd: isize, bounds: Rect) {
+        let Some(pet) = PET_WINDOW.get() else {
+            return;
+        };
+        if get_window_bounds_phys(0) == Some(bounds) {
+            return;
+        }
+        let width = bounds.width.max(1) as u32;
+        let height = bounds.height.max(1) as u32;
+        let _ = pet.set_size(Size::Physical(PhysicalSize::new(width, height)));
+        let _ = pet.set_position(Position::Physical(PhysicalPosition::new(bounds.x, bounds.y)));
+    }
+
+    pub fn set_topmost(_hwnd: isize, topmost: bool, _force: bool) {
+        if let Some(pet) = PET_WINDOW.get() {
+            let _ = pet.set_always_on_top(topmost);
+        }
+    }
+
+    pub fn move_top(_hwnd: isize) {
+        if let Some(pet) = PET_WINDOW.get() {
+            let _ = pet.show();
+        }
+    }
+
     pub fn get_cursor_pos_phys() -> Option<(i32, i32)> {
         None
     }
+
     pub fn is_left_button_down() -> bool {
         false
     }
+
     pub fn is_window_responsive(_hwnd: isize) -> bool {
         true
     }
+
     pub fn enumerate_displays() -> Vec<DisplayInfo> {
-        vec![]
+        let Some(pet) = PET_WINDOW.get() else {
+            return vec![];
+        };
+        let primary = pet.primary_monitor().ok().flatten();
+        let primary_pos = primary.as_ref().map(|m| {
+            let p = m.position();
+            (p.x, p.y)
+        });
+        let mut displays: Vec<DisplayInfo> = pet
+            .available_monitors()
+            .unwrap_or_default()
+            .iter()
+            .map(|m| monitor_to_display(m, primary_pos))
+            .collect();
+        if displays.is_empty() {
+            if let Some(m) = pet.current_monitor().ok().flatten().or(primary) {
+                displays.push(monitor_to_display(&m, primary_pos));
+            }
+        }
+        if !displays.is_empty() && !displays.iter().any(|d| d.is_primary) {
+            displays[0].is_primary = true;
+        }
+        displays
     }
-    pub fn display_for_phys_point(_x: i32, _y: i32) -> Option<DisplayInfo> {
-        None
+
+    pub fn display_for_phys_point(x: i32, y: i32) -> Option<DisplayInfo> {
+        let displays = enumerate_displays();
+        select_display_for_phys_point(x, y, &displays)
     }
-    pub fn display_for_phys_rect(_rect: Rect) -> Option<DisplayInfo> {
-        None
+
+    pub fn display_for_phys_rect(rect: Rect) -> Option<DisplayInfo> {
+        let displays = enumerate_displays();
+        select_display_for_phys_rect(rect, &displays)
     }
+
     pub fn spawn_foreground_monitor<F>(_app_state: Arc<SharedApp>, _on_change: F)
     where
         F: Fn(ForegroundUpdate) + Send + Sync + 'static,
@@ -994,3 +1136,74 @@ mod win {
 }
 
 pub use win::*;
+
+#[cfg(all(test, not(windows)))]
+mod tests {
+    use super::*;
+
+    fn retina_displays() -> Vec<DisplayInfo> {
+        vec![
+            DisplayInfo {
+                phys_work: Rect {
+                    x: 0,
+                    y: 74,
+                    width: 2560,
+                    height: 1590,
+                },
+                dip_work: Rect {
+                    x: 0,
+                    y: 37,
+                    width: 1280,
+                    height: 795,
+                },
+                scale: 2.0,
+                is_primary: true,
+            },
+            DisplayInfo {
+                phys_work: Rect {
+                    x: 2560,
+                    y: 0,
+                    width: 1920,
+                    height: 1080,
+                },
+                dip_work: Rect {
+                    x: 2560,
+                    y: 0,
+                    width: 1920,
+                    height: 1080,
+                },
+                scale: 1.0,
+                is_primary: false,
+            },
+        ]
+    }
+
+    #[test]
+    fn select_display_matches_overlapping_and_nearest() {
+        let displays = retina_displays();
+        let on_primary = Rect {
+            x: 1800,
+            y: 500,
+            width: 720,
+            height: 1108,
+        };
+        assert_eq!(
+            win::select_display_for_phys_rect(on_primary, &displays).map(|d| d.is_primary),
+            Some(true)
+        );
+        let on_secondary = Rect {
+            x: 2700,
+            y: 200,
+            width: 360,
+            height: 604,
+        };
+        assert_eq!(
+            win::select_display_for_phys_rect(on_secondary, &displays).map(|d| d.is_primary),
+            Some(false)
+        );
+        assert_eq!(
+            win::select_display_for_phys_point(2800, 300, &displays).map(|d| d.is_primary),
+            Some(false)
+        );
+    }
+}

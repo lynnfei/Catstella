@@ -2634,6 +2634,7 @@ fn main() {
                 let _ = (&wv2_dir_for_setup, &browser_args_for_setup);
             }
             let pet = pet_builder.build()?;
+            foreground::register_pet_window(pet.clone());
 
             #[cfg(windows)]
             if let Ok(hwnd) = pet.hwnd() {
