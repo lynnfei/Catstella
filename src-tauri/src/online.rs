@@ -169,6 +169,90 @@ pub fn open_directory(dir: &Path) -> bool {
     }
 }
 
+fn http_download_to_file(url: &str, dest: &Path, max_bytes: usize) -> Result<String, &'static str> {
+    if !url.starts_with("https://") {
+        return Err("failed");
+    }
+    let Some(parent) = dest.parent() else {
+        return Err("failed");
+    };
+    fs::create_dir_all(parent).map_err(|_| "failed")?;
+    let tmp = parent.join(format!(
+        ".dl-{}-{}.tmp",
+        dest.file_name().and_then(|n| n.to_str()).unwrap_or("pkg"),
+        now_ms()
+    ));
+    let bin = if cfg!(windows) { "curl.exe" } else { "curl" };
+    let mut cmd = Command::new(bin);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x08000000);
+    }
+    cmd.args([
+        "--silent",
+        "--show-error",
+        "--fail",
+        "--location",
+        "--max-redirs",
+        "5",
+        "--proto",
+        "=https",
+        "--proto-redir",
+        "=https",
+        "--tlsv1.2",
+        "--max-time",
+        "180",
+        "--max-filesize",
+        &max_bytes.to_string(),
+        "-H",
+        "User-Agent: Catstella",
+        "-o",
+    ]);
+    cmd.arg(&tmp);
+    cmd.arg(url);
+
+    let out = cmd.output().map_err(|_| "connection")?;
+    if !out.status.success() {
+        let _ = fs::remove_file(&tmp);
+        return Err("connection");
+    }
+    let bytes = fs::read(&tmp).map_err(|_| {
+        let _ = fs::remove_file(&tmp);
+        "failed"
+    })?;
+    if bytes.is_empty() || bytes.len() > max_bytes || bytes.get(0..2) != Some(b"MZ") {
+        let _ = fs::remove_file(&tmp);
+        return Err("failed");
+    }
+    let digest = sha256_hex(&bytes);
+    if dest.exists() {
+        let _ = fs::remove_file(dest);
+    }
+    if fs::rename(&tmp, dest).is_err() {
+        let _ = fs::remove_file(&tmp);
+        return Err("failed");
+    }
+    Ok(digest)
+}
+
+fn parse_sha256sums(raw: &[u8], filename: &str) -> Option<String> {
+    let text = std::str::from_utf8(raw).ok()?;
+    for line in text.lines() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        let mut parts = trimmed.split_whitespace();
+        let hash = parts.next()?.to_ascii_lowercase();
+        let name = parts.next()?.trim_start_matches('*');
+        if name == filename && is_hex_sha256(&hash) {
+            return Some(hash);
+        }
+    }
+    None
+}
+
 fn http_get_bytes(url: &str, max_bytes: usize, extra_headers: &[&str]) -> Result<Vec<u8>, &'static str> {
     if !url.starts_with("https://") {
         return Err("failed");
@@ -437,7 +521,7 @@ fn select_release(list: &[Value], current: &str) -> Value {
         });
     };
 
-    let mut best: Option<((u64, u64, u64), String, String)> = None;
+    let mut best: Option<((u64, u64, u64), String, String, String)> = None;
     for r in list {
         if r.get("draft").and_then(|v| v.as_bool()) != Some(false)
             || r.get("prerelease").and_then(|v| v.as_bool()) != Some(false)
@@ -473,7 +557,7 @@ fn select_release(list: &[Value], current: &str) -> Value {
         }
         let url = format!("{RELEASES_URL}/tag/{tag}");
         if best.as_ref().map(|b| parsed > b.0).unwrap_or(true) {
-            best = Some((parsed, raw_ver.to_string(), url));
+            best = Some((parsed, raw_ver.to_string(), tag.to_string(), url));
         }
     }
 
@@ -484,7 +568,7 @@ fn select_release(list: &[Value], current: &str) -> Value {
             "latest": Value::Null,
             "url": RELEASES_URL
         }),
-        Some((best_ver, latest, url)) => {
+        Some((best_ver, latest, tag, url)) => {
             let status = if best_ver > cur_ver || (best_ver == cur_ver && is_pre) {
                 "available"
             } else {
@@ -494,6 +578,8 @@ fn select_release(list: &[Value], current: &str) -> Value {
                 "status": status,
                 "current": current,
                 "latest": latest,
+                "tag": tag,
+                "assetName": format!("Catstella-Setup-{latest}-x64.exe"),
                 "url": url
             })
         }
@@ -631,6 +717,278 @@ pub fn handle_online_action(
         "release" => {
             open_external_url(RELEASES_URL);
             (json!({ "ok": true }), OnlineMutation::None)
+        }
+        "prepare-update" => {
+            if !cfg!(windows) {
+                return (
+                    json!({ "ok": false, "reason": "unsupported-platform", "url": RELEASES_URL }),
+                    OnlineMutation::None,
+                );
+            }
+            let release_info = {
+                let cached = update_cache()
+                    .lock()
+                    .unwrap()
+                    .last
+                    .as_ref()
+                    .map(|(_, _, v)| v.clone());
+                match cached {
+                    Some(v) if v.get("status").and_then(|s| s.as_str()) == Some("available") => v,
+                    _ => match http_get_bytes(
+                        RELEASE_API_URL,
+                        MAX_RELEASES_BYTES,
+                        &["Accept: application/vnd.github+json"],
+                    )
+                    .ok()
+                    .and_then(|raw| serde_json::from_slice::<Vec<Value>>(&raw).ok())
+                    {
+                        Some(list) => select_release(&list, &version),
+                        None => {
+                            return (
+                                json!({ "ok": false, "reason": "connection" }),
+                                OnlineMutation::None,
+                            )
+                        }
+                    },
+                }
+            };
+            if release_info.get("status").and_then(|s| s.as_str()) != Some("available") {
+                return (
+                    json!({ "ok": false, "reason": "up-to-date", "current": version }),
+                    OnlineMutation::None,
+                );
+            }
+            let Some(latest) = release_info.get("latest").and_then(|v| v.as_str()) else {
+                return (json!({ "ok": false, "reason": "invalid" }), OnlineMutation::None);
+            };
+            let Some(tag) = release_info.get("tag").and_then(|v| v.as_str()) else {
+                return (json!({ "ok": false, "reason": "invalid" }), OnlineMutation::None);
+            };
+            if parse_semver3(latest).is_none()
+                || !tag.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'-')
+            {
+                return (json!({ "ok": false, "reason": "invalid" }), OnlineMutation::None);
+            }
+            let asset_name = format!("Catstella-Setup-{latest}-x64.exe");
+            let sums_url = format!("{RELEASES_URL}/download/{tag}/SHA256SUMS.txt");
+            let Ok(sums_raw) = http_get_bytes(&sums_url, 128 * 1024, &[]) else {
+                // Follow redirect via curl -L for GitHub release asset download
+                let tmp_dir = state
+                    .runtime
+                    .lock()
+                    .unwrap()
+                    .settings_path
+                    .parent()
+                    .map(|p| p.join("updates"))
+                    .unwrap_or_else(std::env::temp_dir);
+                let _ = fs::create_dir_all(&tmp_dir);
+                let sums_file = tmp_dir.join(format!("SHA256SUMS-{latest}.txt"));
+                let bin = if cfg!(windows) { "curl.exe" } else { "curl" };
+                let mut cmd = Command::new(bin);
+                #[cfg(windows)]
+                {
+                    use std::os::windows::process::CommandExt;
+                    cmd.creation_flags(0x08000000);
+                }
+                let ok = cmd
+                    .args([
+                        "--silent",
+                        "--fail",
+                        "--location",
+                        "--max-redirs",
+                        "5",
+                        "--proto",
+                        "=https",
+                        "--proto-redir",
+                        "=https",
+                        "--tlsv1.2",
+                        "--max-time",
+                        "20",
+                        "-H",
+                        "User-Agent: Catstella",
+                        "-o",
+                    ])
+                    .arg(&sums_file)
+                    .arg(&sums_url)
+                    .status()
+                    .map(|s| s.success())
+                    .unwrap_or(false);
+                if !ok {
+                    return (
+                        json!({ "ok": false, "reason": "checksum-unavailable" }),
+                        OnlineMutation::None,
+                    );
+                }
+                let raw = match fs::read(&sums_file) {
+                    Ok(b) => b,
+                    Err(_) => {
+                        return (
+                            json!({ "ok": false, "reason": "checksum-unavailable" }),
+                            OnlineMutation::None,
+                        )
+                    }
+                };
+                let Some(expected_sha) = parse_sha256sums(&raw, &asset_name) else {
+                    return (
+                        json!({ "ok": false, "reason": "checksum-missing" }),
+                        OnlineMutation::None,
+                    );
+                };
+                let dest = tmp_dir.join(&asset_name);
+                if dest.is_file() {
+                    if let Ok(existing) = fs::read(&dest) {
+                        if existing.get(0..2) == Some(b"MZ") && sha256_hex(&existing) == expected_sha {
+                            return (
+                                json!({
+                                    "ok": true,
+                                    "status": "ready",
+                                    "version": latest,
+                                    "tag": tag,
+                                    "sha256": expected_sha,
+                                    "cached": true
+                                }),
+                                OnlineMutation::None,
+                            );
+                        }
+                    }
+                }
+                let pkg_url = format!("{RELEASES_URL}/download/{tag}/{asset_name}");
+                let actual_sha = match http_download_to_file(&pkg_url, &dest, 150 * 1024 * 1024) {
+                    Ok(s) => s,
+                    Err(reason) => {
+                        return (json!({ "ok": false, "reason": reason }), OnlineMutation::None)
+                    }
+                };
+                if actual_sha != expected_sha {
+                    let _ = fs::remove_file(&dest);
+                    return (
+                        json!({ "ok": false, "reason": "sha256-mismatch" }),
+                        OnlineMutation::None,
+                    );
+                }
+                return (
+                    json!({
+                        "ok": true,
+                        "status": "ready",
+                        "version": latest,
+                        "tag": tag,
+                        "sha256": expected_sha,
+                        "cached": false
+                    }),
+                    OnlineMutation::None,
+                );
+            };
+            let Some(expected_sha) = parse_sha256sums(&sums_raw, &asset_name) else {
+                return (
+                    json!({ "ok": false, "reason": "checksum-missing" }),
+                    OnlineMutation::None,
+                );
+            };
+            let updates_dir = state
+                .runtime
+                .lock()
+                .unwrap()
+                .settings_path
+                .parent()
+                .map(|p| p.join("updates"))
+                .unwrap_or_else(std::env::temp_dir);
+            let _ = fs::create_dir_all(&updates_dir);
+            let _ = fs::write(updates_dir.join(format!("SHA256SUMS-{latest}.txt")), &sums_raw);
+            let dest = updates_dir.join(&asset_name);
+            if dest.is_file() {
+                if let Ok(existing) = fs::read(&dest) {
+                    if existing.get(0..2) == Some(b"MZ") && sha256_hex(&existing) == expected_sha {
+                        return (
+                            json!({
+                                "ok": true,
+                                "status": "ready",
+                                "version": latest,
+                                "tag": tag,
+                                "sha256": expected_sha,
+                                "cached": true
+                            }),
+                            OnlineMutation::None,
+                        );
+                    }
+                }
+            }
+            let pkg_url = format!("{RELEASES_URL}/download/{tag}/{asset_name}");
+            let actual_sha = match http_download_to_file(&pkg_url, &dest, 150 * 1024 * 1024) {
+                Ok(s) => s,
+                Err(reason) => {
+                    return (json!({ "ok": false, "reason": reason }), OnlineMutation::None)
+                }
+            };
+            if actual_sha != expected_sha {
+                let _ = fs::remove_file(&dest);
+                return (
+                    json!({ "ok": false, "reason": "sha256-mismatch" }),
+                    OnlineMutation::None,
+                );
+            }
+            (
+                json!({
+                    "ok": true,
+                    "status": "ready",
+                    "version": latest,
+                    "tag": tag,
+                    "sha256": expected_sha,
+                    "cached": false
+                }),
+                OnlineMutation::None,
+            )
+        }
+        "apply-update" => {
+            if !cfg!(windows) {
+                return (
+                    json!({ "ok": false, "reason": "unsupported-platform" }),
+                    OnlineMutation::None,
+                );
+            }
+            let Some(target_ver) = value.and_then(|v| v.as_str()) else {
+                return (json!({ "ok": false, "reason": "invalid" }), OnlineMutation::None);
+            };
+            if parse_semver3(target_ver).is_none() {
+                return (json!({ "ok": false, "reason": "invalid" }), OnlineMutation::None);
+            }
+            let updates_dir = state
+                .runtime
+                .lock()
+                .unwrap()
+                .settings_path
+                .parent()
+                .map(|p| p.join("updates"))
+                .unwrap_or_else(std::env::temp_dir);
+            let asset_name = format!("Catstella-Setup-{target_ver}-x64.exe");
+            let installer = updates_dir.join(&asset_name);
+            let sums_file = updates_dir.join(format!("SHA256SUMS-{target_ver}.txt"));
+            let (Ok(pkg_bytes), Ok(sums_bytes)) = (fs::read(&installer), fs::read(&sums_file)) else {
+                return (json!({ "ok": false, "reason": "not-prepared" }), OnlineMutation::None);
+            };
+            let Some(expected_sha) = parse_sha256sums(&sums_bytes, &asset_name) else {
+                return (json!({ "ok": false, "reason": "checksum-missing" }), OnlineMutation::None);
+            };
+            if pkg_bytes.get(0..2) != Some(b"MZ") || sha256_hex(&pkg_bytes) != expected_sha {
+                let _ = fs::remove_file(&installer);
+                return (json!({ "ok": false, "reason": "sha256-mismatch" }), OnlineMutation::None);
+            }
+            let mut cmd = Command::new(&installer);
+            cmd.args(["/SILENT", "/SP-", "/CLOSEAPPLICATIONS", "/RESTARTAPPLICATIONS"]);
+            #[cfg(windows)]
+            {
+                use std::os::windows::process::CommandExt;
+                cmd.creation_flags(0x00000008); // DETACHED_PROCESS
+            }
+            match cmd.spawn() {
+                Ok(_) => (
+                    json!({ "ok": true, "launching": true, "version": target_ver }),
+                    OnlineMutation::None,
+                ),
+                Err(_) => (
+                    json!({ "ok": false, "reason": "spawn-failed" }),
+                    OnlineMutation::None,
+                ),
+            }
         }
         "source" => {
             let url = value.and_then(|v| v.as_str()).unwrap_or("");
@@ -1116,6 +1474,22 @@ pub fn handle_online_action(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn parse_sha256sums_extracts_exact_installer_hash() {
+        let h1 = "a".repeat(64);
+        let h2 = "b".repeat(64);
+        let text = format!("{h1}  Catstella-Setup-0.7.4-x64.exe\n{h2} *Catstella-0.7.4-mac-arm64.dmg\n");
+        assert_eq!(
+            parse_sha256sums(text.as_bytes(), "Catstella-Setup-0.7.4-x64.exe"),
+            Some(h1)
+        );
+        assert_eq!(
+            parse_sha256sums(text.as_bytes(), "Catstella-0.7.4-mac-arm64.dmg"),
+            Some(h2)
+        );
+        assert_eq!(parse_sha256sums(text.as_bytes(), "other.exe"), None);
+    }
 
     #[test]
     fn parse_catalog_preserves_pack_and_rejects_traversal() {

@@ -1,7 +1,7 @@
 // Serialized into the host by its existing local CDP endpoint. No app files are modified.
 async function installTheme(config){
  const key="__agyDreamSkinV2";
- const engineRevision="2026-11-27-agy-wall-v11",mountKey="__agyDreamSkinMountV2";
+ const engineRevision="2026-12-04-agy-wall-v12",mountKey="__agyDreamSkinMountV2";
  if(window[key]){if(window[key].owner!==config.owner)throw new Error("皮肤由另一个运行实例管理");if(window[key].engineRevision===engineRevision&&window[key].status().applied){await window[key].update(config);return window[key].status();}window[key].destroy();}
  // Initial image decoding yields to other callers. Keep one initializer and let
  // later calls replace its desired config instead of leaving orphan observers.
@@ -271,6 +271,16 @@ async function installTheme(config){
  html.agy-dream-active-v2 .agy-sheet .surface-composer-card {
    border-radius:21px!important;
    background:transparent!important;
+   overflow:visible!important;
+ }
+ /* Antigravity v2.38+ seasonal frost overlay: extend upward to align with outer .surface-composer when a header bar sits above .surface-composer-card */
+ html.agy-dream-active-v2 .surface-composer [data-testid="holiday-frost-overlay"] {
+   top:var(--agy-frost-top,0px)!important;
+   border-radius:21px!important;
+ }
+ html.agy-dream-active-v2 .surface-composer [data-testid="holiday-frost-overlay"] > canvas {
+   width:100%!important;
+   height:100%!important;
  }
  /* Eliminate black block and internal focus outline inside composer */
  html.agy-dream-active-v2 .surface-composer :is([contenteditable="true"],textarea,[data-lexical-editor="true"],.w-full:not([role="menu"],[role="listbox"],[role="dialog"],[role="combobox"],[data-radix-popper-content-wrapper],[data-agy-dream-surface],[class*="bg-popover"],[class*="popover"],.absolute,.fixed)) {
@@ -409,17 +419,17 @@ async function installTheme(config){
  html.agy-dream-active-v2 :is(#root,#app,[data-agy-dream-root]) :is(.scroll-mt-4,[role=article],.scroll-mt-4 div,[role=article] div):has(:is(${aiRole})):not(:where(${roleExcluded},${aiRole},:is(${aiRole}) *)):not(:has(:is(${userRole},form,.surface-composer))) {
   background:none!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important;box-shadow:none!important;
  }
- /* Confine wide Markdown tables inside the AI reading card and prevent breakout clipping. */
+ /* Confine wide Markdown tables inside the AI reading card and prevent breakout clipping (supports AGY 3-level .md-table-host > .md-table-scroll > .md-table-frame > table). */
  html.agy-dream-active-v2 :is(#root,#app,[data-agy-dream-root]) :is(${aiRole}):not(:where(${roleExcluded})) {
   min-inline-size:0;max-inline-size:100%;box-sizing:border-box;
  }
- html.agy-dream-active-v2 :is(#root,#app,[data-agy-dream-root]) :is(${aiRole}):not(:where(${roleExcluded})) :is(div,figure,section):has(> :is(div,figure) > table):not(:has(> p, > h1, > h2, > h3, > ul, > ol)) {
+ html.agy-dream-active-v2 :is(#root,#app,[data-agy-dream-root]) :is(${aiRole}):not(:where(${roleExcluded})) :is(.md-table-host,:is(div,figure,section):has(> :is(div,figure) > :is(div,figure) > table):not(:has(> p, > h1, > h2, > h3, > ul, > ol)),:is(div,figure,section):has(> :is(div,figure) > table):not(:has(> p, > h1, > h2, > h3, > ul, > ol))) {
   max-inline-size:100%!important;inline-size:100%!important;min-inline-size:0!important;
   margin-left:0!important;margin-right:0!important;margin-inline:0!important;
   left:auto!important;right:auto!important;inset-inline:auto!important;
   transform:none!important;box-sizing:border-box!important;
  }
- html.agy-dream-active-v2 :is(#root,#app,[data-agy-dream-root]) :is(${aiRole}):not(:where(${roleExcluded})) :is(div,figure):has(> table):not(:has(> p, > h1, > h2, > h3, > ul, > ol)) {
+ html.agy-dream-active-v2 :is(#root,#app,[data-agy-dream-root]) :is(${aiRole}):not(:where(${roleExcluded})) :is(.md-table-scroll,:is(div,figure):not(.md-table-frame):not([data-md-table]):has(> table):not(:has(> p, > h1, > h2, > h3, > ul, > ol))) {
   max-inline-size:100%!important;inline-size:100%!important;min-inline-size:0!important;
   margin-left:0!important;margin-right:0!important;margin-inline:0!important;
   left:auto!important;right:auto!important;inset-inline:auto!important;
@@ -430,6 +440,12 @@ async function installTheme(config){
   background-color:rgba(var(--agy-chat-rgb,24,18,36),0.36)!important;
   scrollbar-width:thin;
   scrollbar-color:rgba(var(--agy-ui-accent-rgb),0.45) transparent;
+ }
+ html.agy-dream-active-v2 :is(#root,#app,[data-agy-dream-root]) :is(${aiRole}):not(:where(${roleExcluded})) .md-table-scroll > :is(.md-table-frame,[data-md-table]) {
+  inline-size:max-content!important;min-inline-size:100%!important;max-inline-size:none!important;
+  margin:0!important;left:auto!important;right:auto!important;transform:none!important;
+  overflow:visible!important;border:0!important;border-radius:0!important;
+  background-color:transparent!important;box-shadow:none!important;
  }
  html.agy-dream-active-v2 :is(#root,#app,[data-agy-dream-root]) :is(${aiRole}):not(:where(${roleExcluded})) > table {
   display:block!important;max-inline-size:100%!important;min-inline-size:0!important;
@@ -630,9 +646,10 @@ async function installTheme(config){
   for(const tbl of area.scope.querySelectorAll("table")){
    const article=tbl.closest(".scroll-mt-4,[role=article],.prose,.markdown-body,[data-markdown-root],.leading-relaxed.select-text");
    if(!article||tbl.closest("pre,.monaco-editor,.cm-editor,.xterm,.integrated-terminal,form,[data-testid='tool-group-collapsible'],[data-testid='worked-for-collapsible'],"+userRole))continue;
+   const mdScroll=tbl.closest(".md-table-scroll");
    const p=tbl.parentElement;
    const isWrapper=p&&p!==article&&!p.matches(aiRole)&&(p.tagName==="DIV"||p.tagName==="FIGURE")&&![...p.children].some(c=>c.matches("p,h1,h2,h3,ul,ol"));
-   const scrollHost=isWrapper?p:tbl;
+   const scrollHost=(mdScroll&&article.contains(mdScroll))?mdScroll:(isWrapper?p:tbl);
    const overflowing=scrollHost.scrollWidth>scrollHost.clientWidth+2;
    if(overflowing){
     mark(scrollHost,"data-agy-table-scroll");
@@ -641,6 +658,14 @@ async function installTheme(config){
    }else if(scrollHost.hasAttribute("data-agy-table-scroll")){
     scrollHost.removeAttribute("data-agy-table-scroll");
    }
+  }
+  for(const frost of area.scope.querySelectorAll('.surface-composer [data-testid="holiday-frost-overlay"]')){
+   const comp=frost.closest(".surface-composer");
+   const card=frost.parentElement;
+   if(!comp||!card)continue;
+   const offset=Math.max(0,Math.round(card.getBoundingClientRect().top-comp.getBoundingClientRect().top));
+   const targetVal=offset>4?(-offset+"px"):"0px";
+   if(frost.style.getPropertyValue("--agy-frost-top")!==targetVal)variable(frost,"--agy-frost-top",targetVal);
   }
   const overlaySelector='[role=dialog],[role=menu],[role=listbox],[data-radix-popper-content-wrapper],[data-agy-dream-surface]';
   for(const composer of area.scope.querySelectorAll(".surface-composer,form")){

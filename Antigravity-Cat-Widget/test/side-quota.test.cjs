@@ -333,3 +333,53 @@ test('resolveGaugeAppearance supports named presets, custom hex gradients, style
   assert.equal(minimalSunset.opacity, 100);
   assert.equal(minimalSunset.vars['--sq-glass-border'], 'rgba(255, 255, 255, 0.14)');
 });
+
+test('severity boundaries include zero and use remaining percent in either display mode', () => {
+  for (const [remaining, severity] of [[31, 'normal'], [30, 'low'], [16, 'low'], [15, 'critical'], [0, 'critical'], [null, 'unknown']]) {
+    for (const sideQuotaMode of ['remaining', 'used']) {
+      const metrics = resolveSideQuotaMetrics({
+        settings: { sideQuotaSource: 'agy', sideQuotaMode },
+        quotaWindows: { online: true, fiveHour: remaining, weekly: null }
+      });
+      assert.equal(metrics.fiveHour, remaining);
+      assert.equal(worstLevel(metrics.fiveHour, metrics.weekly), severity);
+      assert.equal(toDisplayPercent(metrics.fiveHour, metrics.metricMode),
+        remaining !== null && sideQuotaMode === 'used' ? 100 - remaining : remaining);
+    }
+  }
+});
+
+test('cached, unavailable and expired AGY periods never become quota warnings', () => {
+  const now = Date.parse('2026-12-04T06:00:00Z');
+  const settings = { sideQuotaSource: 'agy' };
+  const live = { online: true, fiveHour: 0, weekly: 14 };
+  for (const status of [{ cached: true }, { stale: true }, { online: false }]) {
+    const expired = resolveSideQuotaMetrics({ settings, quotaWindows: { ...live, ...status } }, now);
+    assert.deepEqual([expired.fiveHour, expired.weekly], [null, null]);
+  }
+  const boundary = resolveSideQuotaMetrics({
+    settings, quotaWindows: { ...live, fiveHourReset: new Date(now).toISOString(), weeklyReset: now + 60_000 }
+  }, now);
+  assert.equal(boundary.fiveHour, null);
+  assert.equal(boundary.weekly, 14);
+  assert.equal(worstLevel(boundary.fiveHour, boundary.weekly), 'critical');
+  const recovered = resolveSideQuotaMetrics({ settings, quotaWindows: { ...live, fiveHour: 87, weekly: 91 } }, now);
+  assert.equal(worstLevel(recovered.fiveHour, recovered.weekly), 'normal');
+});
+
+test('Web disconnect or older daily-only payload produces unknown rather than a low weekly quota', () => {
+  const settings = { sideQuotaSource: 'web', sideQuotaMode: 'used' };
+  const quota = { fiveHourUsedPct: 100, dailyRemainingPct: 0 };
+  const live = resolveSideQuotaMetrics({ settings, webCompanion: { online: true, quota } });
+  assert.equal(live.fiveHour, 0);
+  assert.equal(live.weekly, null);
+  const offline = resolveSideQuotaMetrics({ settings, webCompanion: { online: false, quota } });
+  assert.deepEqual([offline.fiveHour, offline.weekly], [null, null]);
+  const fallback = resolveSideQuotaMetrics({
+    quotaWindows: { online: true, cached: true, fiveHour: 0 },
+    webCompanion: { online: true, quota: { fiveHourRemainingPct: 72 } }
+  });
+  assert.equal(fallback.source, 'web');
+  assert.equal(fallback.fiveHour, 72);
+});
+

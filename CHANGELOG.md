@@ -2,6 +2,25 @@
 
 > 桌面端独立更新记录（`0.x.y`）。浏览器伴侣扩展（`1.x.y`）更新记录见 `Catstella-web/CHANGELOG.md`。
 
+## 0.7.4 · 台词引擎 v2 + 反重力 v2.38 表格/冰霜/汉化适配 + 耐力条流光与防粘滞 + Windows 一键自动更新 / 2026-12-04
+
+### ✨ 核心升级与修复
+
+- **Antigravity v2.38+ 梦境皮肤两大 UI 修复 & 6,130 条全量汉化（`theme.cjs` `2026-12-04-agy-wall-v12`）**
+  - **宽 Markdown 表格越界与侧栏/概览展开背板错位修复**：识别反重力三层嵌套 `.md-table-host > .md-table-scroll > .md-table-frame > table`，消除 `.md-table-host` 越界偏移，统一收束至 `.md-table-scroll` 内横向滚动。
+  - **v2.38 冬季积雪 / 冰霜对齐**：实测「新建对话」顶部环境/项目/分支栏高度偏移并通过 `--agy-frost-top` 将 `[data-testid="holiday-frost-overlay"]` 向上贴齐外层卡片顶部，消除半腰切缝。
+  - **汉化词库升级至 6,130 条**：合并开源 MIT 上游 `Antigravity-Chinese-Localization v2.38.0` 新增 712 条词条（覆盖隐藏雪花、隐藏姓名邮箱、Chrome Cookie 导入与最新权限提示，保留 `Orchestrator` 原文）。
+- **台词引擎 v2（形态限定 + 洗牌袋 + 低噪事件导演 + 分时段碎碎念）**
+  - 移除 110 条与 `talkGroups` 重复的影子 `idle` 副本，合并工作台审定稿与扩展台词，精炼为 **195 条零重复真台词**；新增 `[violet]` / `[pink]` / `[neon]` / `[rainbow]` 语义形态限定（自动映射 `gemini-star-v1` / `lin-cat`）与 Shuffle-Bag 洗牌袋防复读算法。
+  - 默认 `clickCatAction === "talk"` 修复为**单点桌宠直出喵言喵语 / 摸头回应**（设置页保留「额度弹窗 / 切页」备选）；新增拖动中实时碎碎念、分时段自动碎碎念（5 个时段各 4 句）、长思考轻闪、以及低打扰事件调度（仅在需要审批 `model-waiting` / 报错 `model-error` 时强提醒，整轮完成 5h 额度实耗 `≥ 1%` 时轻汇报）；移除「最近模型步骤」页非 API 场景下的 `· 费用 —（无价格来源）`。
+- **独立耐力条与气泡体验升级**
+  - 为弧形 / 双环 / 竖条耐力计与悬停明细条新增星光动态流光动效（遵守减少动态效果）；根治指针从 trigger 向上移入 tooltip 再移出窗口时的浮窗粘滞 Bug；修复 0% 告警轨道可见性、Web 断线旧值误报，以及「仅在 Antigravity 内显示 + 退守桌面」场景下关闭宿主后原生置顶标记丢失问题。
+  - 放大气泡右上角关闭按钮（`28×28` 圆形带底色）与底部 `< / >` 翻页按钮（`34×26`）点击热区与悬停反馈。
+- **Windows SHA-256 校验一键自动更新**
+  - Rust `online.rs` 新增 `prepare-update` / `apply-update`：严格从官方 `lynnfei/Catstella` HTTPS Release 拉取 `SHA256SUMS.txt` 与安装包，完成 PE 头与完整 SHA-256 校验后以 Inno `/SILENT /SP- /CLOSEAPPLICATIONS /RESTARTAPPLICATIONS` 静默原位升级重启；设置中心通知横幅接入「一键自动更新」交互。
+- **CI 修复 & 搭载瘦身版 Web 扩展 v1.5.3 + 本地开发工作台**
+  - 修复 CI `web-v*` 发布假报错 `HTTP 422`，本次发行包直接搭载体积暴瘦 94%（~1.61 MiB）且根治 Firefox 卡顿的 `v1.5.3` 浏览器扩展；仓库内收编纯本地 Node 开发工作台（`tools/workbench/` + `start-workbench.bat`，支持 Eagle/Chrome 风格 Ctrl 多选标签、修改/待移除标记、备注、上游未跟进划掉卡片与商店粗略效果舞台，不编入桌面二进制）。
+
 ## 0.7.3 · macOS 实机显示器定位、原生拖动与 Antigravity 前台显隐 / 2026-11-29
 
 ### 🍎 macOS 实机体验与跨平台修复（合入 PR #2，感谢 [@gfdtgfgfgd-coder](https://github.com/gfdtgfgfgd-coder)）

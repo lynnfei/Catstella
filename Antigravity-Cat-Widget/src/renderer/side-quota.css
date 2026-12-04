@@ -218,12 +218,34 @@ body[data-theme="onyx"] {
   transition: transform 85ms ease-out;
 }
 
+.gauge-root[data-level="low"] { --sq-status-color: var(--sq-tier-low-2); }
+.gauge-root[data-level="critical"] { --sq-status-color: var(--sq-tier-crit-2); }
+
+.gauge-root:is([data-level="low"], [data-level="critical"]) .gauge-critical-halo {
+  stroke: var(--sq-status-color);
+  opacity: 0.72;
+}
+
 @media (prefers-reduced-motion: no-preference) {
   body:not([data-reduced-motion="true"]) .gauge-root[data-critical="true"] .gauge-critical-halo {
     animation: sq-alert-breathe 2.4s ease-in-out infinite;
   }
   body:not([data-reduced-motion="true"]) .gauge-root[data-normal="true"] .gauge-star-gem {
     animation: sq-gem-gleam 5.2s ease-in-out infinite;
+  }
+  body:not([data-reduced-motion="true"]) .gauge-root:not([data-level="unknown"]) :is(.gauge-arc-fill, .gauge-ring-fill, .gauge-bar-fill) {
+    animation: sq-gauge-sheen 3.4s ease-in-out infinite;
+  }
+  body:not([data-reduced-motion="true"]) .quota-tooltip__row:not([data-level="unknown"]) .quota-tooltip__fill::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(105deg, transparent 20%, rgba(255, 255, 255, 0.58) 48%, transparent 75%);
+    transform: translateX(-120%);
+    animation: sq-quota-flow 3.6s ease-in-out infinite;
+  }
+  body:not([data-reduced-motion="true"]) #sq-tip-row-week .quota-tooltip__fill::after {
+    animation-delay: 1.2s;
   }
 }
 
@@ -241,6 +263,16 @@ body[data-theme="onyx"] {
 @keyframes sq-gem-gleam {
   0%, 100% { opacity: 1; }
   50% { opacity: 0.86; }
+}
+
+@keyframes sq-gauge-sheen {
+  0%, 100% { filter: brightness(1) drop-shadow(0 0 0px transparent); }
+  50% { filter: brightness(1.18) drop-shadow(0 0 4px var(--sq-glow)); }
+}
+
+@keyframes sq-quota-flow {
+  0%, 20% { transform: translateX(-120%); }
+  80%, 100% { transform: translateX(120%); }
 }
 
 /* Hover / Focus Detail Tooltip (WCAG 1.4.13) */
@@ -382,6 +414,8 @@ body[data-theme="onyx"] {
 }
 
 .quota-tooltip__fill {
+  position: relative;
+  overflow: hidden;
   display: block;
   height: 100%;
   border-radius: inherit;

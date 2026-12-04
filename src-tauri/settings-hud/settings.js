@@ -31,6 +31,9 @@
   let newCatalogIds = new Set();
   let storeNoticeDismissed = false;
   let updateNotice = null;
+  let updateAutoState = "idle"; // idle | downloading | ready | error
+  let updateAutoVer = "";
+  let updateAutoMsg = "";
   let themePreviewCache = new Map();
   let hdPreviewCache = new Map();
   let hdPreviewPending = new Set();
@@ -796,17 +799,28 @@
     if ($("#dot-store")) $("#dot-store").hidden = newCatalogIds.size === 0;
     if (!bar) return;
 
-    const sig = JSON.stringify([showUpdate ? updateNotice.latest : "", newCount]);
+    const sig = JSON.stringify([showUpdate ? updateNotice.latest : "", newCount, updateAutoState, updateAutoVer, updateAutoMsg]);
     if (bar.dataset.sig === sig) return;
     bar.dataset.sig = sig;
 
     const pieces = [];
     if (showUpdate) {
+      const autoReady = updateAutoState === "ready" && updateAutoVer === updateNotice.latest;
+      const autoBusy = updateAutoState === "downloading";
+      const autoLabel = autoBusy
+        ? "正在下载校验…"
+        : autoReady
+          ? `立即重启安装 v${esc(updateNotice.latest)}`
+          : "一键自动更新";
+      const subText = updateAutoMsg
+        ? esc(updateAutoMsg)
+        : `当前运行 v${esc(updateNotice.current || "")}`;
       pieces.push(`
         <div class="hud-notice-item">
-          <div><strong>✨ 发现新版本 v${esc(updateNotice.latest)}</strong><span>当前运行 v${esc(updateNotice.current || "")}</span></div>
+          <div><strong>✨ 发现新版本 v${esc(updateNotice.latest)}</strong><span>${subText}</span></div>
           <div class="pillrow">
-            <button type="button" class="pill on" data-notice-download>前往下载 ↗</button>
+            <button type="button" class="pill on" data-notice-auto-update ${autoBusy ? "disabled" : ""}>${autoLabel}</button>
+            <button type="button" class="pill" data-notice-download>Release 页面 ↗</button>
             <button type="button" class="pill" data-notice-dismiss-upd>忽略此版</button>
           </div>
         </div>`);
@@ -824,6 +838,43 @@
     bar.innerHTML = pieces.join("");
     bar.hidden = pieces.length === 0;
 
+    bar.querySelector("[data-notice-auto-update]")?.addEventListener("click", async () => {
+      const ver = updateNotice?.latest;
+      if (!ver || updateAutoState === "downloading") return;
+      if (updateAutoState === "ready" && updateAutoVer === ver) {
+        updateAutoState = "downloading";
+        updateAutoMsg = "正在启动已校验安装器并退出旧版…";
+        renderNoticeBar();
+        const applied = await api.online("apply-update", ver).catch(() => null);
+        if (applied?.ok && applied.launching) {
+          say(`正在升级至 v${ver}…`);
+          setTimeout(() => void api.command("quit"), 300);
+        } else {
+          updateAutoState = "error";
+          updateAutoMsg = "启动安装器失败，可点右侧 Release 页面手动下载";
+          renderNoticeBar();
+        }
+        return;
+      }
+      updateAutoState = "downloading";
+      updateAutoMsg = "正在从 GitHub 下载安装包并校验 SHA-256…";
+      renderNoticeBar();
+      const prep = await api.online("prepare-update").catch(() => null);
+      if (prep?.ok && prep.status === "ready") {
+        updateAutoState = "ready";
+        updateAutoVer = prep.version || ver;
+        updateAutoMsg = `v${updateAutoVer} SHA-256 校验通过，点击即可静默升级`;
+      } else {
+        updateAutoState = "error";
+        const errMap = {
+          "unsupported-platform": "当前平台请点右侧 Release 页面手动下载",
+          "sha256-mismatch": "SHA-256 校验未通过，已自动丢弃缓存",
+          "connection": "下载超时或网络异常，请稍后重试"
+        };
+        updateAutoMsg = errMap[prep?.reason] || "自动准备失败，可点右侧手动下载";
+      }
+      renderNoticeBar();
+    });
     bar.querySelector("[data-notice-download]")?.addEventListener("click", () => {
       void api.online("release");
     });
@@ -1611,6 +1662,10 @@
     $("#btnCheckUpdate")?.addEventListener("click", async () => {
       if ($("#update-status")) $("#update-status").textContent = "正在检查 GitHub 发行版…";
       const res = await api.online("check", true);
+      if (res?.status === "available" && res.latest) {
+        updateNotice = res;
+        renderNoticeBar();
+      }
       if ($("#update-status")) {
         const msgMap = {
           available: res?.latest ? `发现新版本 v${res.latest}（当前 v${res.current}）` : "发现新版本",

@@ -1,30 +1,75 @@
 (function (root) {
+  const retryDelay = 60_000;
+
   class AmbientChatter {
-    constructor({ allowed, speak, pick, delay = () => (12 + Math.random() * 13) * 60_000 }) {
-      Object.assign(this, { allowed, speak, pick, delay, enabled: false, revision: 0, lastLine: null });
+    constructor({ allowed, speak, pick, delay = () => (12 + Math.random() * 13) * 60_000, clock = Date.now }) {
+      Object.assign(this, { allowed, speak, pick, delay, clock });
+      this.enabled = false;
+      this.paused = false;
+      this.revision = 0;
+      this.dueAt = 0;
+      this.cooldownUntil = 0;
+      this.lastLine = null;
     }
     configure(enabled) {
       if (this.enabled === enabled) return;
       this.enabled = enabled;
       this.reset();
     }
-    reset(wait) {
+    setPaused(paused) {
+      if (this.paused === paused) return;
+      this.paused = paused;
+      if (paused) {
+        this.cancel();
+      } else {
+        const remaining = this.dueAt - this.clock();
+        this.reset(remaining > 0 ? remaining : undefined);
+      }
+    }
+    cancel() {
       clearTimeout(this.timer);
-      const revision = ++this.revision;
-      if (!this.enabled) return;
-      this.timer = setTimeout(async () => {
-        let allowed = false;
-        try { allowed = await this.allowed(); } catch {}
-        if (revision !== this.revision) return;
-        if (allowed) {
-          const picked = AmbientChatter.pickLine !== defaultPickLine
-            ? AmbientChatter.pickLine(this.lastLine)
-            : (typeof this.pick === 'function' ? this.pick(this.lastLine) : defaultPickLine(this.lastLine));
-          this.lastLine = typeof picked === 'object' && picked ? picked.text : picked;
-          this.speak(picked);
-        }
-        this.reset(allowed ? undefined : 60_000);
-      }, wait ?? this.delay());
+      this.revision++;
+    }
+    reset(wait) {
+      this.cancel();
+      if (!this.enabled) {
+        this.dueAt = 0;
+        return;
+      }
+      if (this.paused) return;
+      const now = this.clock();
+      const delay = Math.max(wait ?? this.delay(), this.cooldownUntil - now);
+      const revision = this.revision;
+      this.dueAt = now + delay;
+      this.timer = setTimeout(() => this.trySpeak(revision), delay);
+    }
+    expired() {
+      return this.clock() - this.dueAt >= retryDelay;
+    }
+    async trySpeak(revision) {
+      if (revision !== this.revision) return;
+      // A suspended webview can deliver an expired timeout on wake.
+      if (this.expired()) {
+        this.reset();
+        return;
+      }
+      let allowed = false;
+      try { allowed = await this.allowed(); } catch {}
+      if (revision !== this.revision) return;
+      if (this.expired()) {
+        this.reset();
+        return;
+      }
+      if (!allowed) {
+        this.reset(retryDelay);
+        return;
+      }
+      const picked = this.pick?.(this.lastLine) ?? AmbientChatter.pickLine(this.lastLine);
+      this.lastLine = typeof picked === 'object' && picked ? picked.text : picked;
+      const cooldown = this.delay();
+      this.cooldownUntil = this.clock() + cooldown;
+      this.reset(cooldown);
+      this.speak(picked);
     }
   }
   const lines = [

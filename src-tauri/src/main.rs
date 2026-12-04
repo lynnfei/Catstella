@@ -495,22 +495,11 @@ fn place_window_desktop(app_state: &SharedApp, window: &WebviewWindow, previous_
 }
 
 fn apply_standalone_topmost(app_state: &SharedApp, force: bool) {
-    let (want_top, host_only) = {
-        let rt = app_state.runtime.lock().unwrap();
-        (
-            rt.settings
-                .get("alwaysOnTop")
-                .and_then(|v| v.as_bool())
-                .unwrap_or(true),
-            rt.settings
-                .get("hostWindowOnly")
-                .and_then(|v| v.as_bool())
-                .unwrap_or(false),
-        )
-    };
-    if host_only {
-        return;
-    }
+    let want_top = app_state.runtime.lock().unwrap()
+        .settings
+        .get("alwaysOnTop")
+        .and_then(|v| v.as_bool())
+        .unwrap_or(true);
     let hwnd = app_state.pet_hwnd.load(Ordering::Relaxed);
     foreground::set_topmost(hwnd, want_top, force);
 }
@@ -597,19 +586,22 @@ fn sync_visibility(app_state: &SharedApp, window: &WebviewWindow) {
     }
 
     let Some(h_phys) = host_phys else {
-        let was_following = app_state.runtime.lock().unwrap().host_area.is_some();
         #[cfg(target_os = "macos")]
         let allow_fallback = false;
         #[cfg(not(target_os = "macos"))]
         let allow_fallback = standalone_fallback;
         if allow_fallback {
-            if was_following || !app_state.runtime.lock().unwrap().window_visible {
+            let (was_following, was_visible) = {
+                let rt = app_state.runtime.lock().unwrap();
+                (rt.host_area.is_some(), rt.window_visible)
+            };
+            if was_following || !was_visible {
                 place_window_desktop(app_state, window, None);
                 foreground::apply_tool_window_style(hwnd);
                 let _ = window.show();
-                apply_standalone_topmost(app_state, true);
                 app_state.runtime.lock().unwrap().window_visible = true;
             }
+            apply_standalone_topmost(app_state, !was_visible);
         } else {
             let _ = window.hide();
             let mut rt = app_state.runtime.lock().unwrap();

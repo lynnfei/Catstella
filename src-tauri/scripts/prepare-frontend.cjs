@@ -226,18 +226,6 @@ function patchStagedPetScripts() {
    const b=snapshot.byok||{},ap=b.activeProvider,choices=Array.isArray(b.enabledModelChoices)?b.enabledModelChoices:[];`,
     "renderer.cjs claudeGpt render"
   );
-  renderer = replaceRequired(
-    renderer,
-`  if((nextClicks===2||nextClicks===3)&&snapshot?.byok?.available&&selected!=="claudeGpt"&&selected!=="talk")return false;`,
-`  if((nextClicks===2||nextClicks===3)&&(hasClaudeGptQuota()||snapshot?.byok?.available)&&selected!=="claudeGpt"&&selected!=="talk")return false;`,
-    "renderer.cjs willLandOnTalk claudeGpt"
-  );
-  renderer = replaceRequired(
-    renderer,
-`  } else if ((consecutiveClicks === 2 || consecutiveClicks === 3) && snapshot?.byok?.available && selected !== "claudeGpt" && selected !== "talk") {`,
-`  } else if ((consecutiveClicks === 2 || consecutiveClicks === 3) && (hasClaudeGptQuota() || snapshot?.byok?.available) && selected !== "claudeGpt" && selected !== "talk") {`,
-    "renderer.cjs activate claudeGpt"
-  );
   fs.writeFileSync(rendererPath, renderer, "utf8");
 }
 

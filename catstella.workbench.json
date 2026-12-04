@@ -1,0 +1,80 @@
+{
+  "schemaVersion": 1,
+  "sources": {
+    "upstreams": [
+      "Antigravity-Cat-Widget/assets/audio/codex-maid-widget/upstream/NOTICE",
+      "NOTICE.md",
+      "docs/REFERENCES.md",
+      "docs/ROADMAP.md",
+      "shared/vendor/ws/package.json",
+      "src-tauri/Cargo.lock"
+    ],
+    "dialogue": [
+      "Antigravity-Cat-Widget/assets/dialogue/zh-CN.json"
+    ],
+    "catalog": "online-assets/catalog.json"
+  },
+  "upstream": {
+    "plans": {},
+    "cache": {
+      "tauri": {
+        "latest": {
+          "tag": "tauri-v2.13.0",
+          "kind": "release",
+          "publishedAt": "2026-11-28T13:31:09.000Z"
+        },
+        "checkedAt": "2026-12-04T11:39:58.742Z",
+        "failedAt": null
+      },
+      "ws": {
+        "latest": {
+          "tag": "8.23.1",
+          "kind": "release",
+          "publishedAt": "2026-11-27T18:12:20.000Z"
+        },
+        "checkedAt": "2026-12-04T11:39:58.742Z",
+        "failedAt": null
+      },
+      "localization": {
+        "latest": {
+          "tag": "v2.38.0",
+          "kind": "release",
+          "publishedAt": "2026-12-04T03:37:18.000Z"
+        },
+        "checkedAt": "2026-12-04T11:39:58.742Z",
+        "failedAt": null
+      },
+      "star-suite": {
+        "latest": {
+          "tag": "v0.2.16",
+          "kind": "release",
+          "publishedAt": "2026-12-01T13:11:42.000Z"
+        },
+        "checkedAt": "2026-12-04T11:39:58.742Z",
+        "failedAt": null
+      },
+      "codex-maid": {
+        "latest": {
+          "tag": "v0.5.14",
+          "kind": "release",
+          "publishedAt": "2026-10-28T22:24:32.000Z"
+        },
+        "checkedAt": "2026-12-04T11:39:58.742Z",
+        "failedAt": null
+      },
+      "agy-hub": {
+        "latest": {
+          "tag": "v1.5.1",
+          "kind": "release",
+          "publishedAt": "2026-11-28T12:04:10.000Z"
+        },
+        "checkedAt": "2026-12-04T11:39:58.742Z",
+        "failedAt": null
+      }
+    }
+  },
+  "changes": {
+    "dialogue": {},
+    "store": {}
+  }
+}

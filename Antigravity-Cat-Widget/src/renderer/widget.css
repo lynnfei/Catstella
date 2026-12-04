@@ -10,13 +10,18 @@ html,body{margin:0;width:100%;height:100%;overflow:hidden;background:transparent
 .agy-art .agy-bubble__title{font-size:clamp(15px,4.4vw,17.5px)}.agy-art .agy-bubble__meta{font-size:10px;line-height:1.4;margin:4px 0}
 .agy-art .agy-bubble__title{position:static;flex:none;margin-top:-2px;margin-bottom:2px}
 .agy-art .agy-bubble__title #title{display:block;max-width:min(100%,220px);margin-inline:auto;text-align:center;line-height:1.25;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.agy-art .agy-bubble__title #close{position:absolute;left:auto;right:11px;top:50%;transform:translateY(-50%);min-width:22px;min-height:22px;font-size:13px;color:#725598;z-index:1}
+.agy-art .agy-bubble__title #close{position:absolute;left:auto;right:10px;top:10px;transform:none;width:28px;height:28px;min-width:28px;min-height:28px;display:inline-flex;align-items:center;justify-content:center;border-radius:999px;border:1px solid #d7c5ef;background:#f9f2ffdd;font-size:15px;line-height:1;color:#6c4c96;cursor:pointer;z-index:3;transition:background-color 140ms ease,border-color 140ms ease,color 140ms ease,transform 120ms ease}
+.agy-art .agy-bubble__title #close:hover{background:#ece0ff;border-color:#9e78d9;color:#4f2e82;transform:scale(1.06)}
+.agy-art .agy-bubble__title #close:active{transform:scale(.95)}
 .agy-bubble__body{min-height:0;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:#bda7e7 transparent}
 .agy-bubble__body:focus-visible{outline:2px solid #a490ec;outline-offset:-2px;border-radius:8px}
 .agy-art .agy-bubble__value{font-size:38px}.agy-art #detail{font-size:12px;color:#697bac;margin-top:4px}
 .agy-art .agy-phrase{font-size:24px}
-.bubble-nav{display:flex;flex:none;justify-content:center;align-items:center;gap:8px;height:22px;margin-top:3px}
-.agy-art .bubble-nav button{padding:0 8px;background:#f1eef9;border:1px solid #e0dbef;line-height:20px;font-size:17px;border-radius:5px}.bubble-nav span{font-size:9px;color:#8d8aa5}
+.bubble-nav{display:flex;flex:none;justify-content:center;align-items:center;gap:10px;height:28px;margin-top:6px}
+.agy-art .bubble-nav button{min-width:34px;height:26px;padding:0 10px;display:inline-flex;align-items:center;justify-content:center;background:#f5ecffdd;border:1px solid #d9c5f0;line-height:1;font-size:16px;border-radius:8px;cursor:pointer;transition:background-color 140ms ease,border-color 140ms ease,color 140ms ease,transform 120ms ease}
+.agy-art .bubble-nav button:hover{background:#e9d7ff;border-color:#9f78db;color:#54308a;transform:translateY(-1px)}
+.agy-art .bubble-nav button:active{transform:translateY(0) scale(.96)}
+.bubble-nav span{font-size:11px;min-width:38px;text-align:center;color:#7e699f;font-weight:600}
 .widget-tools{position:absolute;right:-19px;top:11%;display:flex;flex-direction:column;gap:6px;opacity:0;transition:opacity 150ms}
 .agy-art:hover .widget-tools,.widget-tools:focus-within{opacity:1}
 .widget-tools button{width:26px;height:26px;border:1px solid #aaa8d7;border-radius:7px;background:#fff;color:#4f5a93;font-size:13px;cursor:pointer}

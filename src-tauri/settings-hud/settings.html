@@ -150,8 +150,8 @@
                 <div class="row">
                   <span>点击猫猫</span>
                   <div class="pillrow" data-group="click">
-                    <button type="button" class="pill" data-val="talk">对话</button>
-                    <button type="button" class="pill" data-val="cyclePages">切换额度页</button>
+                    <button type="button" class="pill" data-val="talk">喵言喵语（默认）</button>
+                    <button type="button" class="pill" data-val="cyclePages">额度弹窗 / 切页</button>
                   </div>
                 </div>
                 <label class="row"><span>启用互动表情彩蛋</span><input class="sw" id="easterEggs" type="checkbox" switch></label>
@@ -173,9 +173,9 @@
               <div class="card">
                 <span class="ico" aria-hidden="true">♪</span>
                 <h3>气泡与音效</h3>
-                <p class="desc">碎碎念、花费提示与真实 .wav 试听</p>
+                <p class="desc" id="ambient-note">空闲时，桌宠会按本地时段换句碎碎念。</p>
                 <label class="row"><span>显示气泡</span><input class="sw" id="bubbleOn" type="checkbox" switch></label>
-                <label class="row"><span>空闲自动碎碎念</span><input class="sw" id="ambientChatter" type="checkbox" switch></label>
+                <label class="row"><span>空闲自动碎碎念</span><input class="sw" id="ambientChatter" type="checkbox" switch aria-describedby="ambient-note"></label>
                 <div class="row">
                   <span>单轮花费提示</span>
                   <div class="pillrow" data-group="dur">
@@ -483,7 +483,7 @@
               <div class="card card-full">
                 <span class="ico" aria-hidden="true">★</span>
                 <h3>关于 Catstella 与基线恢复</h3>
-                <p class="desc" id="about-ver">Catstella v0.7.3 · 作者 lynnfei · 原作 Monokumakuki (Antigravity Star Suite)</p>
+                <p class="desc" id="about-ver">Catstella v0.7.4 · 作者 lynnfei · 原作 Monokumakuki (Antigravity Star Suite)</p>
                 <div class="row">
                   <label class="inline-sw"><span>自动检查更新</span><input class="sw" id="autoUpdateCheck" type="checkbox" switch></label>
                   <div class="pillrow">

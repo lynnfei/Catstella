@@ -74,11 +74,25 @@
 - [x] **重做商店详情窗格与高清预览链路。** 详情弹窗改版双栏分栏并新增 `/companion/online-preview` 按需拉取缓存高清原图，已安装壁纸直取本地原图，彻底解决沉浸预览发糊问题。
 - [x] **Rust 宿主窗口层级与拖动跟随优化（借鉴上游 v0.2.14）。** 在 `src-tauri/src/foreground.rs` 接入 `DWMWA_CLOAKED` 虚拟桌面隐藏判定、`GW_HWNDPREV` + `SWP_NOOWNERZORDER` 普通层贴合宿主插层（`stack_with_host`）、`EVENT_OBJECT_REORDER` 守层与拖动期动态 `timeBeginPeriod(1)` 补帧。
 - [x] **Windows 安装器瘦身：按需从 GitHub 在线下载浏览器扩展。** 借助 Inno Setup 7 原生 `CreateDownloadPage`，将安装器从 ~78 MiB 压减至 ~19 MiB，安装时按勾选浏览器（Chrome / Edge、Firefox）直连 GitHub Release 按需拉取，失败时温和跳过。
-- [ ] **macOS 宿主窗口零权限跟随（借鉴 PR #1）。** 参考 `ForegroundHost-mac.swift` 的 `CGWindowListCopyWindowInfo` + `NSWorkspace` 零辅助功能权限方案，补齐 `src-tauri/src/foreground.rs` 的 macOS 端宿主探测。
+- [x] **macOS 宿主窗口零权限跟随（v0.7.3 / PR #2）。** 已合入 `@gfdtgfgfgd-coder` 基于 `CGWindowListCopyWindowInfo` 的零辅助功能权限方案，补齐 `src-tauri/src/foreground.rs` 与 `mouse_routing.rs` 的 macOS 显示器定位、原生拖动、透明穿透与 Antigravity 前台显隐。
+- [x] **Antigravity v2.38+ 冬季积雪 / 冰霜对话框适配。** 已在 `theme.cjs` (`v12`) 测量 `.surface-composer-card` 与外层 `.surface-composer` 的顶部偏移（`--agy-frost-top`）并向上贴合 `[data-testid="holiday-frost-overlay"]` 及其 `<canvas>`，消除「新建对话」界面因顶部环境/项目/分支栏导致的冰霜切缝错位。
+- [x] **Antigravity 宽表格溢出与侧栏/概览面板展开时正文背板错位修复。** 已在 `theme.cjs` (`v12`) 识别 Antigravity 三层嵌套表格宿主 `.md-table-host > .md-table-scroll > .md-table-frame > table`，彻底清除 `.md-table-host` 的 `margin-left: 50%` + `translateX(-50%)` 越界位移，统一收束到 `.md-table-scroll` 内横向滚动，展开侧栏/概览面板时不再与正文背板错位。
 
 ### 喵言喵语强化（规划中）
 
-- [ ] **分时段自动碎碎念。** 依据本地时间段（如清晨问候、午间吃饭、下午犯困/提神、傍晚收工、深夜熬夜提醒等）自动触发契合当下时段的闲置碎碎念台词，并兼顾防刷屏冷却与免打扰约束。
+- [x] **分时段自动碎碎念。** 已从 `Catstella-idle-chatter` 验收并合入主仓（5 个时段各 2 句短台词、本地时钟选词、全局冷却与免打扰退让，`ambient.test.cjs` 与 `verify-ambient-browser.cjs` 通过）。
+- [ ] **低打扰通知降噪（参考 dsh-pet 思路适配订阅制）。** ① **执行步骤期间**：默认静默不报碎步，仅在**需要用户审批 / 等待确认（`model-waiting`）**时弹窗提醒；② **整轮回复完成时**：对比本轮前后的 5h 额度差值，若实际消耗 `≥ 1%` 则用喵言喵语播报本轮消耗百分比与当前余量（`0%` 微小改动或额度未刷新时避免硬报“用了 0%”）；③ 同步梳理精简 Web 端顺路播报的桌面运行状态台词。
+- [ ] **版本 & 内容商店上新改走喵言喵语气泡播报。** 检测到桌宠本体新版本或内容商店新素材时，通过桌宠气泡用喵言喵语轻提醒（按版本号 / 目录修订号记录，每个版本或每次内容更新仅提示一次）。
+- [ ] **英文版碎碎念与海外极客社区推广。** 补齐 `en-US.json` 英文版碎碎念与互动台词（适配海外极客语感而非生硬直译），成熟后可投递至 Reddit / Discord 等极客宅社区征集多语言适配与功能建议，兼顾国内外双语社区。
+
+### Antigravity Omnitrix 轮盘指令菜单 & 提示词管理器（规划中）
+
+> 交互架构参考本地 `D:\vitaloom`（`src/pieMenu.ts`、`src/pie-layout.ts`、`FIXED-PIE-BUBBLE-HANDOFF.md`）：指针中心固定 320px 连续 SVG 圆环 + 中性圆心死区（~38px）+ 外侧边界自适应子面板；按住快捷键唤出、松手仅对具体叶子项提交，Esc/右键/失焦取消，避开输入法 `composing` 与按键自动重复。通过 Catstella 现有 CDP 独立 Shadow DOM 注入，零改写官方安装包。
+
+- [ ] **Omnitrix / Pie Menu 轮盘内核与防冲突快捷键。** 适配 Antigravity 场景的自定义快捷键（如 `Alt+Q` / `Alt+Space` / 鼠标侧键，避免与编辑器 `Tab` 冲突），支持按住划选松手触发、数字键/滚轮翻页与外侧子面板视口防裁切。
+- [ ] **模型与思考强度智能快切。** 支持三种切换策略：① 组合一步直达（模型 + 思考强度）；② 仅切换模型并保持当前思考强度（自动映射至目标模型支持的最接近档位）；③ 切换模型并按本地记录（`lastThinkingByModel`）自动恢复该模型上次使用的思考强度。
+- [ ] **快捷 Skill 调用与常用指令直达。** 扫描可用 Skill / Slash 指令与用户收藏，一键向输入框填入（可选自动发送），并纳入 Antigravity 帮助界面、快捷键面板、Catstella 设置与换肤快切等高频入口。
+- [ ] **提示词优化与管理器（与轮盘合流）。** 统一承载 Antigravity 前置提示词 / 规则预设（如 `AGENTS.md` 片段与场景模板）的快速查看、切换与编辑，并提供当前输入框草稿一键结构化优化入口。
 
 ## 中长期与探索
 
@@ -94,4 +108,6 @@
 - **双端记忆与人格同步。** 在 Memosyne 项目里研究 DSH 社区的记忆实现与 Memmy，再定义双端接入。
 - **浏览器扩展瘦身与商店分发（AMO 签名 / Edge Add-ons / Chrome Web Store）。** 先压缩扩展内壁纸资源（如 WebP）减小体积，优先通过 Mozilla AMO 获取官方签名 `.xpi`（可先走 Unlisted 签名）与上架 Edge Add-ons，再补齐非官方标识与零上传隐私声明后视情况提交 Chrome Web Store。
 - **闲置双形态与角色动画。** 探索闲置时概率变身，以及类似 dsh-pet 的角色动作，先评估立绘和播放成本。 [dsh-pet](https://github.com/zhu1090093659/dsh-pet)
+- **启动画面（Splash Screen）选择与内容商店适配（长期）。** 支持自由切换应用启动画面，并在内容商店新增启动画面分类与预览；同时确立**内容商店安全双审红线**——所有上架条目均须人工严格审核（防类似 Wallpaper Engine 创意工坊的投毒、恶意脚本与注入攻击），严格限制仅收录经白名单与 SHA-256 校验的静态媒体与纯声明式元数据，严禁执行任何远程未审脚本。
+- **AGY Hub / Skills 管理器（待议，可选插件形态）。** 猫星主定位仍是轻量化桌宠陪伴与梦境换肤，且许多用户已有自己的 Skill/插件管理器；若后续需要，仅考虑作为猫星可选功能插件而非内置常驻模块。
 - **架空界面和 Windows 客户端。** Google MD1 或 2008 年风格只保留概念。Gemini Windows 客户端适配暂不排期，等有 Catstella 特有需求再评估。 [Gemini Quota Widget](https://github.com/smiththomson580-star/gemini-quota-widget)

@@ -47,6 +47,33 @@ async function main() {
               width: calc(100% + 320px);
               margin-inline: -160px;
             }
+            /* Simulate AGY v2.38 3-level table breakout (.md-table-host > .md-table-scroll > .md-table-frame > table) */
+            .md-table-host {
+              position: relative;
+              width: 865px;
+              max-width: 1410px;
+              margin-left: 50%;
+              transform: translateX(-50%);
+            }
+            .surface-composer {
+              position: relative;
+              display: flex;
+              flex-direction: column;
+              width: 720px;
+              margin-top: 24px;
+            }
+            .composer-header {
+              height: 40px;
+            }
+            .surface-composer-card {
+              position: relative;
+              height: 80px;
+            }
+            [data-testid="holiday-frost-overlay"] {
+              position: absolute;
+              inset: 0;
+              overflow: hidden;
+            }
           </style>
         </head>
         <body>
@@ -81,7 +108,28 @@ async function main() {
                         ${rowHtml('Tauri (default)', ['100% PNG', '21.31 MB', '7', '83.23 MB', '155.21 MB', '473.86 MB', '229.26 MB', 'PASS', 'PASS'])}
                       </tbody>
                     </table>
+                    <div class="group/md-table relative my-4 md-table-host" id="agy3-host" data-width-mode="column">
+                      <div class="w-full overflow-x-auto overflow-y-hidden md-table-scroll" id="agy3-scroll">
+                        <div class="agy-md-table relative w-fit min-w-full rounded-lg overflow-hidden border md-table-frame" id="agy3-frame" data-md-table=":r1:">
+                          <table class="md-table-el min-w-full" id="agy3-table">
+                            <thead><tr>${headerHtml}</tr></thead>
+                            <tbody>
+                              ${rowHtml('AGY 3-level host', ['100% PNG', '19 MB', '2', '4.00 MB', '80 MB', '120 MB', '140 MB', 'PASS', 'PASS'])}
+                            </tbody>
+                          </table>
+                        </div>
+                      </div>
+                    </div>
+
                     <p>核心结论总结段。</p>
+                  </div>
+                </div>
+                <div class="surface-composer" id="new-chat-composer">
+                  <div class="composer-header">此计算机 / Aica / 本地检出</div>
+                  <div class="surface-composer-card" id="new-chat-composer-card">
+                    <div data-testid="holiday-frost-overlay" id="frost-overlay">
+                      <canvas id="frost-canvas" style="width:720px;height:80px"></canvas>
+                    </div>
                   </div>
                 </div>
               </div>
@@ -193,6 +241,53 @@ async function main() {
     assert(bareCheck.bareRight <= bareCheck.cardRight + 1, `bare table right escaped card: ${JSON.stringify(bareCheck)}`);
     assert.equal(bareCheck.overflowX, 'auto');
     assert.equal(bareCheck.hasScrollAttr, true);
+
+    // 3b. AGY 3-level .md-table-host > .md-table-scroll > .md-table-frame > table containment
+    const agy3Check = await page.evaluate(() => {
+      const card = document.getElementById('ai-card');
+      const host = document.getElementById('agy3-host');
+      const scroll = document.getElementById('agy3-scroll');
+      const cardRect = card.getBoundingClientRect();
+      const hostRect = host.getBoundingClientRect();
+      const scrollRect = scroll.getBoundingClientRect();
+      return {
+        cardLeft: cardRect.left,
+        cardRight: cardRect.right,
+        hostLeft: hostRect.left,
+        hostRight: hostRect.right,
+        hostTransform: getComputedStyle(host).transform,
+        scrollLeft: scrollRect.left,
+        scrollRight: scrollRect.right,
+        scrollWidth: scroll.scrollWidth,
+        clientWidth: scroll.clientWidth,
+        hasScrollAttr: scroll.hasAttribute('data-agy-table-scroll')
+      };
+    });
+    assert(agy3Check.hostLeft >= agy3Check.cardLeft - 1, `3-level md-table-host left escaped card: ${JSON.stringify(agy3Check)}`);
+    assert(agy3Check.hostRight <= agy3Check.cardRight + 1, `3-level md-table-host right escaped card: ${JSON.stringify(agy3Check)}`);
+    assert.equal(agy3Check.hostTransform, 'none');
+    assert.equal(agy3Check.hasScrollAttr, true);
+    assert(agy3Check.scrollWidth > agy3Check.clientWidth + 20, `3-level md-table-scroll should scroll horizontally: ${JSON.stringify(agy3Check)}`);
+
+    // 3c. AGY v2.38+ seasonal frost overlay aligns with outer .surface-composer top edge
+    const frostCheck = await page.evaluate(() => {
+      const comp = document.getElementById('new-chat-composer');
+      const frost = document.getElementById('frost-overlay');
+      const canvas = document.getElementById('frost-canvas');
+      const cr = comp.getBoundingClientRect();
+      const fr = frost.getBoundingClientRect();
+      const cvr = canvas.getBoundingClientRect();
+      return {
+        compTop: Math.round(cr.top),
+        frostTop: Math.round(fr.top),
+        compBottom: Math.round(cr.bottom),
+        frostBottom: Math.round(fr.bottom),
+        canvasHeight: Math.round(cvr.height),
+        frostHeight: Math.round(fr.height)
+      };
+    });
+    assert(Math.abs(frostCheck.frostTop - frostCheck.compTop) <= 2, `frost overlay should align with outer composer top: ${JSON.stringify(frostCheck)}`);
+    assert(Math.abs(frostCheck.canvasHeight - frostCheck.frostHeight) <= 2, `frost canvas should fill aligned frost overlay: ${JSON.stringify(frostCheck)}`);
 
     // 4. destroy() cleanup
     await page.evaluate(() => window.__agyDreamSkinV2.destroy());

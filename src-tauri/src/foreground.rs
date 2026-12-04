@@ -584,7 +584,7 @@ mod win {
     }
 
     unsafe fn stack_with_host(pet: HWND, host: HWND) {
-        if pet.is_null() || IsWindow(pet) == 0 {
+        if pet.is_null() || IsWindow(pet) == 0 || !is_window_available(host) {
             return;
         }
         // Keep the pet in the normal Z-band right above the host rather than toggling WS_EX_TOPMOST.
@@ -598,9 +598,6 @@ mod win {
                 0,
                 SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER,
             );
-        }
-        if !is_window_available(host) {
-            return;
         }
         let mut above = GetWindow(host, GW_HWNDPREV);
         if above == pet {

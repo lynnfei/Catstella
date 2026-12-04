@@ -174,7 +174,11 @@ test('five-hour and weekly manual quotas persist independently; fifty new quips 
  s.update({manualQuota:true,manualPercent:0,manualWeeklyPercent:68});const restored=new SettingsManager(file);
  assert.equal(restored.get('manualPercent'),0);assert.equal(restored.get('manualWeeklyPercent'),68);
  s.update({manualWeeklyPercent:101});assert.equal(s.get('manualWeeklyPercent'),100);assert.equal(s.get('manualPercent'),0);
- const lines=require('../assets/dialogue/zh-CN.json').lines.idle;assert(lines.length>=64);assert.equal(new Set(lines).size,lines.length);
+ const rawDialogue=require('../assets/dialogue/zh-CN.json');
+ const {normalizeEntry}=require('../src/renderer/personality.js');
+ const allGroupTexts=Object.values(rawDialogue.lines.talkGroups).flatMap(g=>g.lines.map(item=>normalizeEntry(item).text));
+ assert(allGroupTexts.length>=64);assert.equal(new Set(allGroupTexts).size,allGroupTexts.length);
+ assert.equal(rawDialogue.lines.idle,undefined,'redundant shadow lines.idle should not duplicate talkGroups');
 });
 
 test('native quota cache reads Gemini windows only, preserves zero and rejects invalid fractions',()=>{
@@ -251,14 +255,26 @@ test('categorized idle chatter supports explicit topic filtering, anti-repeat gr
  for(const item of groups){
   const group=dialogue.lines.talkGroups[item.id];
   assert.ok(group&&Array.isArray(group.lines)&&group.lines.length>=12,`${item.id} should have >=12 lines`);
-  for(const line of group.lines)assert.ok(dialogue.lines.idle.includes(line),`idle must include ${item.id} line`);
  }
  const p=new Personality(dialogue.lines,()=>0.25,dialogue.expressionTags);
  for(const item of groups){
-  const picked=p.sayWithMeta('idle',{category:item.id});
+  const picked=p.sayWithMeta('idle',{category:item.id,form:'gemini-star-v1'});
   assert.equal(picked.categoryKey,item.id);
-  assert.ok(dialogue.lines.talkGroups[item.id].lines.includes(picked.text));
+  const groupTexts=dialogue.lines.talkGroups[item.id].lines.map(l=>typeof l==='string'?l:l.text);
+  assert.ok(groupTexts.includes(picked.text));
  }
+ // Form-exclusive filtering: [pink] lines must never leak to gemini-star-v1 (violet)
+ const pinkOnlyTexts=dialogue.lines.talkGroups.cosmos.lines.filter(l=>l&&typeof l==='object'&&Array.isArray(l.forms)&&l.forms.includes('pink')).map(l=>l.text);
+ assert.ok(pinkOnlyTexts.length>=2,'cosmos should have >=2 [pink] exclusive lines');
+ const purpleP=new Personality(dialogue.lines,Math.random,dialogue.expressionTags);
+ for(let i=0;i<60;i++){
+  const res=purpleP.sayWithMeta('idle',{category:'cosmos',form:'gemini-star-v1'});
+  assert.ok(!pinkOnlyTexts.includes(res.text),'[pink] exclusive line leaked to gemini-star-v1 (violet): '+res.text);
+ }
+ // Shuffle-bag guarantees full coverage before repeating
+ const bagP=new Personality({thinking:['A','B','C','D']},()=>0.5);
+ const firstRound=new Set([bagP.say('thinking'),bagP.say('thinking'),bagP.say('thinking'),bagP.say('thinking')]);
+ assert.equal(firstRound.size,4,'shuffle-bag must visit every line once before repeating');
  const allA=p.sayWithMeta('idle',{category:'all',now:new Date(2026,10,16,14,0)});
  const allB=p.sayWithMeta('idle',{category:'all',now:new Date(2026,10,16,14,5)});
  assert.notEqual(allA.categoryKey,allB.categoryKey,'auto category mode should not repeat the same group twice in a row');

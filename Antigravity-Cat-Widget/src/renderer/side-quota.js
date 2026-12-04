@@ -235,7 +235,13 @@
     return fallback;
   }
 
-  function resolveSideQuotaMetrics(snapshot = {}) {
+  function resetDeadlinePassed(resetAt, now) {
+    const deadline = typeof resetAt === "number" ? resetAt
+      : typeof resetAt === "string" && /^[0-9]{4}-[0-9]{2}-[0-9]{2}[T ]/.test(resetAt) ? Date.parse(resetAt) : NaN;
+    return Number.isFinite(deadline) && deadline <= now;
+  }
+
+  function resolveSideQuotaMetrics(snapshot = {}, now = Date.now()) {
     const s = snapshot.settings || {};
     const q = snapshot.quotaWindows || {};
     const gData = q.gemini || q;
@@ -254,14 +260,14 @@
 
     const wc = snapshot.webCompanion || {};
     const wq = wc.quota || null;
-    const webFive = wq
-      ? (finitePct(wq.fiveHourRemainingPct) ?? (finitePct(wq.fiveHourUsedPct) !== null ? 100 - finitePct(wq.fiveHourUsedPct) : null))
-      : null;
-    const webWeek = wq
-      ? (finitePct(wq.weeklyRemainingPct) ?? (finitePct(wq.weeklyUsedPct) !== null ? 100 - finitePct(wq.weeklyUsedPct) : null) ?? finitePct(wq.dailyRemainingPct))
-      : null;
+    const liveWebQuota = wc.online === true ? wq : null;
+    const webFive = finitePct(liveWebQuota?.fiveHourRemainingPct) ?? toDisplayPercent(liveWebQuota?.fiveHourUsedPct, "used");
+    const webWeek = finitePct(liveWebQuota?.weeklyRemainingPct) ?? toDisplayPercent(liveWebQuota?.weeklyUsedPct, "used");
 
-    const hasAgy = agyFive !== null || agyWeek !== null || manual;
+    const liveAgyQuota = q.online !== false && q.stale !== true && q.cached !== true;
+    const fiveRemaining = manual || (liveAgyQuota && !resetDeadlinePassed(agyResets, now)) ? agyFive : null;
+    const weekRemaining = manual || (liveAgyQuota && !resetDeadlinePassed(agyWeekResets, now)) ? agyWeek : null;
+    const hasAgy = fiveRemaining !== null || weekRemaining !== null || manual;
     const hasWeb = webFive !== null || webWeek !== null;
     const pref = ["auto", "agy", "web"].includes(s.sideQuotaSource) ? s.sideQuotaSource : "auto";
     const rawFg = snapshot.visibility?.effectiveForeground || snapshot.visibility?.foregroundKind || "unknown";
@@ -294,8 +300,8 @@
         modelLabel: wq?.displaySource === "official" ? `${modelLabel} · 官方` : modelLabel,
         fiveHour: webFive,
         weekly: webWeek,
-        fiveHourReset: wq?.resetHint || (wc.online ? "实时同步" : "等待同步"),
-        weeklyReset: wq?.weeklyResetHint || (wq?.dailyTotal ? `今日 ${wq.dailyTotal} 次` : (wq?.resetHint || "等待同步")),
+        fiveHourReset: liveWebQuota?.resetHint || (wc.online ? "实时同步" : "等待同步"),
+        weeklyReset: liveWebQuota?.weeklyResetHint || (liveWebQuota?.dailyTotal ? `今日 ${liveWebQuota.dailyTotal} 次` : (liveWebQuota?.resetHint || "等待同步")),
         metricMode: mode,
         orchestrator: false,
         modelOrchestrator: false
@@ -319,12 +325,12 @@
       source: "agy",
       sourceBadge: manual
         ? (isUsedMode(mode) ? "手动 · 已用" : "手动 · 剩余")
-        : (q.online ? (isUsedMode(mode) ? "AGY · 已用" : "AGY · 剩余") : "本机读取"),
+        : (q.stale || q.cached ? "本机缓存" : q.online ? (isUsedMode(mode) ? "AGY · 已用" : "AGY · 剩余") : "本机读取"),
       modelLabel: `${agyModel}${thinking}`,
-      fiveHour: agyFive,
-      weekly: agyWeek,
-      fiveHourReset: manual ? "手动额度兜底" : formatResetLabel(agyResets, agyFive === null ? "尚未读取真实额度" : "本机实时窗口"),
-      weeklyReset: manual ? "手动额度兜底" : formatResetLabel(agyWeekResets, agyWeek === null ? "尚未读取周周期" : "本机周窗口"),
+      fiveHour: fiveRemaining,
+      weekly: weekRemaining,
+      fiveHourReset: manual ? "手动额度兜底" : !liveAgyQuota ? "等待刷新" : formatResetLabel(agyResets, fiveRemaining === null ? "尚未读取真实额度" : "本机实时窗口"),
+      weeklyReset: manual ? "手动额度兜底" : !liveAgyQuota ? "等待刷新" : formatResetLabel(agyWeekResets, weekRemaining === null ? "尚未读取周周期" : "本机周窗口"),
       metricMode: mode,
       orchestrator,
       modelOrchestrator
@@ -483,8 +489,8 @@
               <g class="orch-body" transform="translate(32 32)">${createOrchestratorDialInner()}</g>
             </g>
             <g class="gauge-status-pip" opacity="0">
-              <rect x="44" y="4" width="16" height="14" rx="7" fill="#23183d" stroke="#ffd88d" stroke-width="1.1"/>
-              <text class="gauge-status-glyph" x="52" y="13.8" text-anchor="middle" font-size="9.5" font-weight="800" fill="#ffe9ad">!</text>
+              <rect x="44" y="4" width="16" height="14" rx="7" fill="#23183d" stroke="var(--sq-status-color, var(--sq-accent-soft))" stroke-width="1.1"/>
+              <text class="gauge-status-glyph" x="52" y="13.8" text-anchor="middle" font-size="9.5" font-weight="800" fill="var(--sq-status-color, var(--sq-accent-soft))">!</text>
             </g>
           </svg>
         </div>`;
@@ -524,8 +530,8 @@
             </g>
             <path d="M2.6 27.5H3.7M2.6 49H3.7M2.6 70.5H3.7M18 27.5H19.2M18 49H19.2M18 70.5H19.2" stroke="var(--sq-accent-soft)" stroke-opacity="0.6" stroke-width="0.6" stroke-linecap="round"/>
             <g class="gauge-status-pip" opacity="0">
-              <rect x="3" y="84" width="16" height="13" rx="6.5" fill="#23183d" stroke="#ffd88d" stroke-width="1.1"/>
-              <text class="gauge-status-glyph" x="11" y="93.3" text-anchor="middle" font-size="9" font-weight="800" fill="#ffe9ad">!</text>
+              <rect x="3" y="84" width="16" height="13" rx="6.5" fill="#23183d" stroke="var(--sq-status-color, var(--sq-accent-soft))" stroke-width="1.1"/>
+              <text class="gauge-status-glyph" x="11" y="93.3" text-anchor="middle" font-size="9" font-weight="800" fill="var(--sq-status-color, var(--sq-accent-soft))">!</text>
             </g>
           </svg>
         </div>`;
@@ -565,8 +571,8 @@
             </g>
           </g>
           <g class="gauge-status-pip" opacity="0">
-            <rect x="14" y="84" width="16" height="14" rx="7" fill="#23183d" stroke="#ffd88d" stroke-width="1.1"/>
-            <text class="gauge-status-glyph" x="22" y="93.8" text-anchor="middle" font-size="9.5" font-weight="800" fill="#ffe9ad">!</text>
+            <rect x="14" y="84" width="16" height="14" rx="7" fill="#23183d" stroke="var(--sq-status-color, var(--sq-accent-soft))" stroke-width="1.1"/>
+            <text class="gauge-status-glyph" x="22" y="93.8" text-anchor="middle" font-size="9.5" font-weight="800" fill="var(--sq-status-color, var(--sq-accent-soft))">!</text>
           </g>
         </svg>
       </div>`;
@@ -616,15 +622,12 @@
     const pip = rootEl.querySelector(".gauge-status-pip");
     const glyph = rootEl.querySelector(".gauge-status-glyph");
     if (pip && glyph) {
-      if (l5 === "unknown") {
+      if (worst === "critical" || worst === "low") {
+        pip.setAttribute("opacity", "1");
+        glyph.textContent = !isUsedMode(quotaMode) && (fiveHour === 0 || weekly === 0) ? "0" : "!";
+      } else if (l5 === "unknown") {
         pip.setAttribute("opacity", "1");
         glyph.textContent = "—";
-      } else if (worst === "critical") {
-        pip.setAttribute("opacity", "1");
-        glyph.textContent = !isUsedMode(quotaMode) && fiveHour === 0 ? "0" : "!";
-      } else if (worst === "low") {
-        pip.setAttribute("opacity", "1");
-        glyph.textContent = "!";
       } else {
         pip.setAttribute("opacity", "0");
       }
@@ -829,7 +832,10 @@
 
     handleExternalLeave(immediate = false) {
       if (this.trigger) this.trigger.dataset.hovered = "false";
-      if (!this.tipHoverTrigger && !this.tipHoverBox) return;
+      if (this.tipFocused && this.trigger && !this.trigger.matches(":focus-visible")) {
+        this.tipFocused = false;
+      }
+      if (!this.tipHoverTrigger && !this.tipHoverBox && !this.tipOpen) return;
       if (immediate) {
         clearTimeout(this.tipLeaveTimer);
         this.tipLeaveTimer = 0;
@@ -847,7 +853,12 @@
       const el = document.elementFromPoint(x, y);
       const overTrigger = Boolean(el && this.trigger.contains(el));
       const overBox = Boolean(el && this.tooltip.contains(el));
-      if (!overTrigger && !overBox) return;
+      if (!overTrigger && !overBox) {
+        if (this.tipHoverTrigger || this.tipHoverBox || this.tipOpen) {
+          this.handleExternalLeave(false);
+        }
+        return;
+      }
       clearTimeout(this.tipLeaveTimer);
       this.tipLeaveTimer = 0;
       this.tipHoverTrigger = overTrigger;
@@ -865,6 +876,7 @@
         clearTimeout(this.tipLeaveTimer);
         this.tipLeaveTimer = 0;
         this.tipHoverTrigger = true;
+        this.tipHoverBox = false;
         this.tipSuppressedByEsc = false;
         this._syncHoverVisual();
         this.syncTooltipVisibility();
@@ -876,6 +888,7 @@
         clearTimeout(this.tipLeaveTimer);
         this.tipLeaveTimer = 0;
         this.tipHoverTrigger = true;
+        this.tipHoverBox = false;
         this.tipSuppressedByEsc = false;
         this._syncHoverVisual();
         this.syncTooltipVisibility();
@@ -886,18 +899,22 @@
       this.tooltip.addEventListener("pointerenter", () => {
         clearTimeout(this.tipLeaveTimer);
         this.tipLeaveTimer = 0;
+        this.tipHoverTrigger = false;
         this.tipHoverBox = true;
+        this._syncHoverVisual();
         this.syncTooltipVisibility();
       });
       this.tooltip.addEventListener("pointermove", () => {
         if (this.tipHoverBox || !this.tipOpen) return;
         clearTimeout(this.tipLeaveTimer);
         this.tipLeaveTimer = 0;
+        this.tipHoverTrigger = false;
         this.tipHoverBox = true;
+        this._syncHoverVisual();
         this.syncTooltipVisibility();
       });
       this.tooltip.addEventListener("pointerleave", () => {
-        this._scheduleTooltipLeave("box");
+        this._scheduleTooltipLeave("both");
       });
       document.addEventListener("pointermove", (event) => {
         if (!this.tipHoverTrigger && !this.tipHoverBox) return;
@@ -1162,6 +1179,7 @@
       const metrics = resolveSideQuotaMetrics(snapshot);
       const sourceKey = `${metrics.source}:${quotaMode}`;
       if (this.prevSourceKey !== sourceKey) {
+        clearTimeout(this.ghostTimer);
         this.prevSourceKey = sourceKey;
         this.prevFiveHour = metrics.fiveHour;
         this.ghost5h = metrics.fiveHour;
@@ -1181,14 +1199,18 @@
             this.refreshLayout();
           }, 420);
         } else {
+          clearTimeout(this.ghostTimer);
           this.ghost5h = metrics.fiveHour;
           this.draining = false;
           this.surging = false;
         }
         this.prevFiveHour = metrics.fiveHour;
       } else {
+        clearTimeout(this.ghostTimer);
         this.prevFiveHour = metrics.fiveHour;
         this.ghost5h = metrics.fiveHour;
+        this.draining = false;
+        this.surging = false;
       }
 
       this.slot.hidden = !enabled || !artReady;
