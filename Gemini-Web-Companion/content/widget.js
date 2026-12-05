@@ -59,15 +59,15 @@
     ],
     "model-running": [
       "{user}，AGY 正在处理模型步骤 #{step} 喵。",
-      "AGY 正在处理模型步骤 #{step}，本喵替 {user} 看着呢。"
+      "AGY 正在处理模型步骤 #{step}，本喵替{user}看着呢。"
     ],
     "model-done": [
       "{user}，AGY 的模型步骤 #{step} 完成了喵～",
-      "AGY 的模型步骤 #{step} 完成啦，{user} 要不要来看看？"
+      "AGY 的模型步骤 #{step} 完成啦，{user}要不要来看看？"
     ],
     "model-error": [
       "{user}，AGY 的模型步骤 #{step} 遇到错误了。",
-      "AGY 的模型步骤 #{step} 遇到错误了，{user} 可以看看日志喵。"
+      "AGY 的模型步骤 #{step} 遇到错误了，{user}可以看看日志喵。"
     ],
     "model-waiting": [
       "{user}，AGY 在步骤 #{step} 有话要问你，快去确认喵！",
@@ -75,22 +75,22 @@
     ],
     webGenerating: [
       "{user}，Gemini 正在生成这一轮回复喵。",
-      "Gemini 正在生成回复，{user} 稍等一下喵～"
+      "Gemini 正在生成回复，{user}稍等一下喵～"
     ],
     webCompleted: [
       "{user}，Gemini 这一轮回复完成了喵～",
-      "Gemini 回复完啦，{user} 可以来看结果了。"
+      "Gemini 回复完啦，{user}可以来看结果了。"
     ],
     webInterrupted: [
       "{user}，Gemini 这一轮回复中断了。"
     ],
     fiveReset: [
       "{user}，网页 5 小时额度已进入新周期喵～",
-      "新一轮 5 小时额度到了，{user} 可以继续聊啦。"
+      "新一轮 5 小时额度到了，{user}可以继续聊啦。"
     ],
     weeklyReset: [
       "{user}，网页每周额度已进入新周期喵～",
-      "网页周额度重置啦，{user} 快来看看。"
+      "网页周额度重置啦，{user}快来看看。"
     ],
     exhausted: [
       "{user}，当前额度见底了喵！"
@@ -1625,8 +1625,14 @@
       const desktop = syncInteraction ? bridgeState?.desktop?.honorific : null;
       const preference = honorificMode === 'desktop' ? desktop : { mode: honorificMode, name: honorificName };
       const address = preference?.mode === 'custom' ? readHonorificName(preference.name) : '';
-      dialogueEl.textContent = line.template.replace(/\{user(?::([^{}]+))?\}|\{(count|today|step)\}/g, (token, fallback, key) =>
+      let formatted = line.template.replace(/\{user(?::([^{}]+))?\}|\{(count|today|step)\}/g, (token, fallback, key) =>
         key ? (line.fields?.[key] ?? token) : (address || fallback || '人类'));
+      const resolvedHonorific = address || '';
+      if (!resolvedHonorific || /[\u4e00-\u9fff]/.test(resolvedHonorific)) {
+        formatted = formatted.replace(/([\u4e00-\u9fff，。！？、：；…]) +([\u4e00-\u9fff])/g, (m, a, b) =>
+          (m.includes('人类') || (resolvedHonorific && m.includes(resolvedHonorific))) ? a + b : m);
+      }
+      dialogueEl.textContent = formatted;
     }
     paintDialogue();
     const btnToggleBubble = wrapper.querySelector('.btn-toggle-bubble');
@@ -1991,8 +1997,10 @@
     function syncAgyTalk() {
       const activity = bridgeState?.online ? bridgeState.desktop?.modelActivity : null;
       const { kind, stepIndex, expiresAt } = activity || {};
-      const ongoing = kind === 'model-running' || kind === 'model-waiting';
-      const terminal = ['model-done', 'model-error'].includes(kind) && Number.isFinite(expiresAt) && expiresAt > Date.now();
+      // Align with desktop v0.7.4+ low-noise director: suppress noisy per-step running/done chatter;
+      // only surface critical interruptions (model-waiting / model-error).
+      const ongoing = kind === 'model-waiting';
+      const terminal = kind === 'model-error' && Number.isFinite(expiresAt) && expiresAt > Date.now();
       if (!Number.isSafeInteger(stepIndex) || (!ongoing && !terminal)) {
         if (statusSource === 'agy') clearStatusLine();
         lastAgyTalkKey = null;

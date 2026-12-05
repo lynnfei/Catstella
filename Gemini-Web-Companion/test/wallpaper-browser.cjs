@@ -319,7 +319,7 @@ async function main() {
     assert.equal(await dialogue.locator('*').count(), 0, 'the honorific remains plain text');
     await gallery.evaluate(() => {
       write({ userHonorificMode: 'desktop', agyBridgeState: { online: true, desktop: {
-        honorific: { mode: 'custom', name: '指挥官' }, modelActivity: { kind: 'model-running', stepIndex: 4 }
+        honorific: { mode: 'custom', name: '指挥官' }, modelActivity: { kind: 'model-waiting', stepIndex: 4 }
       } } });
     });
     assert.match(await dialogue.innerText(), /Gemini.*生成/);
@@ -328,10 +328,10 @@ async function main() {
     assert.match(await dialogue.innerText(), /回复中断/);
     await gallery.waitForFunction(() => {
       const root = document.getElementById('kimino-companion-root').shadowRoot;
-      return root.querySelector('.kimino-dialogue').textContent.includes('模型步骤 #4');
+      return root.querySelector('.kimino-dialogue').textContent.includes('步骤 #4');
     });
     await gallery.evaluate(() => write({ agyBridgeState: { ...state.agyBridgeState, online: false } }));
-    assert.doesNotMatch(await dialogue.innerText(), /模型步骤 #4/);
+    assert.doesNotMatch(await dialogue.innerText(), /步骤 #4/);
     await gallery.locator('.btn-open-settings').click();
     await gallery.locator('.kg-tab-btn[data-tab="wallpaper"]').click();
     await gallery.evaluate(() => {
