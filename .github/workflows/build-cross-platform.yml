@@ -190,19 +190,52 @@ jobs:
           sha256sum --check "${files[0]}.sha256"
           sha256sum "${files[@]}" > SHA256SUMS.txt
           sha256sum --check SHA256SUMS.txt
-          cat > notes.md <<'EOF'
-          - **Antigravity v2.38+ 梦境皮肤两大 UI 修复 + 6,130 条全量汉化**：识别反重力三层嵌套表格 `.md-table-host > .md-table-scroll > .md-table-frame > table`，根治宽表格越界与展开侧栏/概览面板背板错位；对齐新版冬季积雪/冰霜叠层（`--agy-frost-top`）；合入上游 `v2.38.0` 新增 712 条 MIT 汉化词条（总计 6,130 条）。
-          - **台词引擎 v2 & 喵言喵语重构**：消除 110 条重复影子台词（精炼 195 条真台词），支持 `[violet]` / `[pink]` / `[neon]` / `[rainbow]` 语义形态限定与 Shuffle-Bag 洗牌袋防复读；单点桌宠默认直出喵言喵语，新增拖动中实时碎碎念、分时段自动碎碎念与低噪事件调度（审批强提醒 + 整轮 5h 额度消耗 `≥ 1%` 汇报）；移除非 API 场景下的「费用 —（无价格来源）」提示。
-          - **独立耐力条 & 气泡体验升级**：补齐耐力条动态星光流光与悬停明细扫光，修复鼠标向上移出浮窗时悬停粘滞不消失的 Bug，修复 0% 告警与宿主退出退守桌面置顶丢失；放大气泡右上角关闭钮与底部翻页钮点击热区。
-          - **Windows SHA-256 校验一键自动更新**：设置中心发现新版本后可直接点击「一键自动更新」，自动拉取 `SHA256SUMS.txt` 与安装包完成校验后静默原位升级重启。
-          - **搭载瘦身版 Web 扩展 v1.5.3**：扩展包体积压缩 94%（~1.61 MiB），内置 Firefox Gecko 卡顿根治、主页去黑雾与 `@` 菜单定位修复。
-          - **说明**：Firefox XPI 未签名，macOS `.dmg` 未公证；Linux（`.AppImage` / `.deb`）为 Tauri 云端构建实验包。使用 `SHA256SUMS.txt` 校验下载文件。
-          EOF
+          python3 - "$GITHUB_WORKSPACE" "$version" "$webversion" <<'PY'
+          import sys
+          from pathlib import Path
+
+          ws, ver, webver = sys.argv[1], sys.argv[2], sys.argv[3]
+
+          def extract(md_path: Path, target_ver: str, footer: str) -> str:
+              lines = md_path.read_text(encoding="utf-8").splitlines() if md_path.is_file() else []
+              out, inside = [], False
+              prefix = f"## {target_ver}"
+              for line in lines:
+                  if line.startswith("## "):
+                      if inside:
+                          break
+                      if line == prefix or line.startswith(prefix + " ") or line.startswith(prefix + " ·"):
+                          inside = True
+                          continue
+                  elif inside:
+                      if line.startswith("### "):
+                          continue
+                      out.append(line)
+              body = "\n".join(out).strip() or f"- Catstella {target_ver} 版本更新。"
+              return f"{body}\n\n{footer}\n"
+
+          Path("notes.md").write_text(
+              extract(
+                  Path(ws) / "CHANGELOG.md",
+                  ver,
+                  "> 校验哈希见 `SHA256SUMS.txt`；macOS / Linux 为云端实验构建，Firefox `.xpi` 为未签名包。",
+              ),
+              encoding="utf-8",
+          )
+          Path("web-notes.md").write_text(
+              extract(
+                  Path(ws) / "web-source" / "CHANGELOG.md",
+                  webver,
+                  "> 校验哈希见 `WEB-SHA256SUMS.txt`；Firefox `.xpi` 为未签名包。",
+              ),
+              encoding="utf-8",
+          )
+          PY
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag \
             --title "Catstella $version" --notes-file notes.md --latest "${files[@]}" SHA256SUMS.txt
           if ! gh release view "web-v$webversion" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             sha256sum "${webfiles[@]}" > WEB-SHA256SUMS.txt
             web_target_sha=$(git -C ../web-source rev-parse HEAD)
             gh release create "web-v$webversion" --repo "$GITHUB_REPOSITORY" --target "$web_target_sha" \
-              --title "Catstella Web $webversion" --notes-file notes.md --latest=false "${webfiles[@]}" WEB-SHA256SUMS.txt
+              --title "Catstella Web $webversion" --notes-file web-notes.md --latest=false "${webfiles[@]}" WEB-SHA256SUMS.txt
           fi

@@ -2,29 +2,17 @@
 
 > 桌面端独立更新记录（`0.x.y`）。浏览器伴侣扩展（`1.x.y`）更新记录见 `Catstella-web/CHANGELOG.md`。
 
-## 0.7.6 · 修复联网自动更新 302 校验与 12h 缓存粘滞 + 静默升级自动重启 / 2026-12-05
+## 0.7.6 · 修复自动更新与静默重启 / 2026-12-05
 
-### 🐛 关键修复
+- **修复联网一键更新失败**：补齐 HTTPS `302` 重定向跟随与空包拦截，解决拉取 `SHA256SUMS.txt` 时校验中断的问题；`/SILENT` 自动升级完成后可自动拉起新版 `Catstella`。
+- **修复检查更新响应迟钝**：将后台检查缓存从 `12 小时` 改为 `15 分钟`（离线/未发布 `3 分钟`），重新打开设置窗或切页时会自动补查新版本。
 
-- **修复 Windows 联网一键自动更新 `prepare-update` 必定失败的问题（`src-tauri/src/online.rs`、`catstella.iss`）**
-  - 为 `http_get_bytes` 的 `curl.exe` 调用补上 `--location`、`--max-redirs 5`、`--proto-redir =https` 与空响应体拦截：此前拉取 GitHub `SHA256SUMS.txt` 时遇到 `HTTP 302 Found`（无 `--location` 且 `--fail` 不将 302 判错）会误返回 `Ok([])` 导致 `checksum-missing`；同时清理重复兜底分支并在 `settings.js` 明确展示失败原因码。
-  - 移除 `src-tauri/installer/catstella.iss` 主程序 `[Run]` 条目上的 `skipifsilent`，使 `/SILENT` 自动升级安装完成后能自动重新启动新版 `Catstella.exe`。
-- **修复「设置页自动检查更新无反应、需点手动检查才出现」**
-  - 将 `online.rs` `UPDATE_CACHE` 自动检查缓存时间由 `12 小时` 缩短为 `15 分钟`（`offline` / `unpublished` 为 `3 分钟`），并在设置窗口 `visibilitychange` 切回前台与页签导航时自动触发低开销静默复查。
+## 0.7.5 · 更新弹窗回归 + 上新轻提醒 + 双端台词对齐 / 2026-12-05
 
-## 0.7.5 · 更新说明弹窗回归 + 上新气泡播报 + 双端低噪/排版对齐 / 2026-12-05
-
-### ✨ 关键修复与优化
-
-- **恢复首次进入设置页更新说明弹窗（`src-tauri/settings-hud/`、`src-tauri/src/online.rs`、`release-notes.json`）**
-  - 重新接通 `widget_release_notes` / `widget_release_notes_seen` 前后端链路，并新增原生 Bento `<dialog id="releaseNotesDlg">` 弹窗；版本升级后首次打开设置面板自动展示当前版本改动清单（记录 `seenReleaseNotes` 仅弹一次），「连接 → 关于」内保留「本版更新内容」按钮随时重温。
-- **本体新版本与内容商店上新改走喵言喵语气泡播报（`src-tauri/src/main.rs`、`state.rs`、`renderer.cjs`）**
-  - 应用启动后延迟静默复查官方 Release 与在线目录，检测到未提醒过的新版本或未看过的商店上新素材时，通过桌宠气泡用 `update-notice` 专属台词轻提醒，并持久化 `notifiedUpdateVersion` / `notifiedStoreSignature` 保证每个版本或每次上新仅提醒一次。
-- **台词称呼 `{user}` 多余空格清理 & 双端低噪对齐**
-  - 清理桌面 `zh-CN.json` 与 Web 伴侣内置台词中 `{user}` 占位符周围多余的 ASCII 空格，并在 `formatLine` / `paintDialogue` 增加中文称呼相邻空格保护，彻底消除类似「等 人类 拿主意 / 有话要问 人类 你」的排版空隙。
-  - 同步搭载 **Web Companion v1.5.4**：精简 Web 端 `syncAgyTalk()` 的零碎步骤播报，统一与桌面 `v0.7.4+` 对齐，仅保留 `model-waiting`（等待审批）与 `model-error`（模型报错）强提醒。
-- **仓库与本地研发工具隔离（`.gitignore`）**
-  - 将自用开发控制台（`tools/workbench/`、`start-workbench.bat`、`catstella.workbench.json`、`prototypes/settings-*`）彻底移出公开 Git 追踪，保持发布仓纯净与轻量化。
+- **首次打开设置弹出更新清单**：升级后首次进入设置中心会自动展示本版更新内容（每版只弹一次，「连接 → 关于」里也可随时重看）。
+- **新版本 & 商店上新走气泡轻提醒**：后台发现桌面新版或商店新素材时，会在桌宠空闲时用气泡温和提醒一次。
+- **台词排版与 Web 低噪对齐**：清理桌面与网页台词里 `{user}` 称呼前后的多余空格；附带 **Web 扩展 v1.5.4**，去掉 AGY 每步运行/完成的碎步转播，只保留等待确认与报错提醒。
+- **清理仓库追踪**：将本地自用调试工具移出 Git 追踪。
 
 ## 0.7.4 · 台词引擎 v2 + 反重力 v2.38 表格/冰霜/汉化适配 + 耐力条流光与防粘滞 + Windows 一键自动更新 / 2026-12-04
 

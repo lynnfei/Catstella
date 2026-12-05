@@ -84,6 +84,14 @@
 - [x] **开发版猫星（本地自用 DCC 工作台 `tools/workbench/`，已移出公开追踪）。** 已完成 Softimage XSI × Ableton Live 风格固定视口工作台（含完整桌面 HUD / Web 弹窗 / 内容商店融合与右键上下文面板、模拟桌面 `1220×800` 默认比例展开、视口锁定耐力条及上游未同步提交自动爬取），并已通过 `.gitignore` 彻底保留于本地。
 - [x] **版本 & 内容商店上新改走喵言喵语气泡播报 + `{user}` 空格修复 + Web v1.5.4 低噪对齐。** 启动后温和检测新版本与商店新素材并分模板走气泡轻提醒一次（持久化去重 `notifiedUpdateVersion` / `notifiedStoreSignature`）；修复桌面与网页台词 `{user}` 前后空格，Web 端同步精简 `syncAgyTalk` 只保留等待与报错提醒。
 
+### 下轮功能更新待办（0.7.6 实机记录）
+
+- [ ] **Claude / GPT 模型切换时耐力条联动与模型名后缀清洗。** 补全 `renderer.cjs` 与 `side-quota.js` 对 `quotaWindows.claudeGpt` 的分支切换（当前仅识别 `argon` 与默认 Gemini 池）；同步在 `host-quota.cjs` `extractModelInfo` 剥离新版 AGY 按钮文本中的 `. Applies to /btw and messages sent after this turn` 提示后缀。
+- [ ] **更新内容弹窗 Banner 与动效升级。** 为 `releaseNotesDlg` 增加 Material Design 风格 Hero Banner 与进出场/列表微动效：有重点内容更新（如新壁纸、重要外观）时直出重点视觉图，常规修复版本则采用科幻 × 梦幻主题矢量纹样底纹填充。
+- [ ] **本地壁纸图库按系列成组显示。** 在 `settings.js` 的本地 `#walls` 图库恢复读取 `pack` 字段进行系列成组折叠/展开渲染（当前 Rust `assets.rs` 已透传 `pack` 元数据，前端仍按平铺列表展示）。
+- [ ] **Antigravity 窗口激活时自动置顶（Z 轴插层）时序修复。** 排查切回宿主时 `window.show()` 与 `foreground.rs` `stack_with_host` / `EVENT_SYSTEM_FOREGROUND` 抢序或遗漏补栈，确保宿主恢复前台时桌宠稳定落于宿主之上。
+- [ ] **增量/差分更新机制评估。** 评估在现有 Inno Setup 全量覆写安装包之外引入轻量替换或差分更新，减少小版本升级耗时。
+
 ### 喵言喵语强化（规划中）
 
 - [x] **分时段自动碎碎念。** 已从 `Catstella-idle-chatter` 验收并合入主仓（5 个时段各 4 句、本地时钟选词、全局冷却与免打扰退让，`ambient.test.cjs` 与 `verify-ambient-browser.cjs` 通过）。
