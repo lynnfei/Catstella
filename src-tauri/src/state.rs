@@ -80,6 +80,8 @@ pub const ALLOWED_SETTINGS_KEYS: &[&str] = &[
     "seenReleaseNotes",
     "seenCatalogIds",
     "dismissedUpdateVersion",
+    "notifiedUpdateVersion",
+    "notifiedStoreSignature",
     "x",
     "y",
     "desktopArtShiftX",
@@ -254,6 +256,8 @@ pub fn default_settings() -> Map<String, Value> {
         "seenReleaseNotes": [],
         "seenCatalogIds": [],
         "dismissedUpdateVersion": "",
+        "notifiedUpdateVersion": "",
+        "notifiedStoreSignature": "",
         "bubbleTint": "",
         "bubbleOpacity": 98,
         "headPatTotal": 0,
@@ -517,6 +521,18 @@ pub fn sanitize_settings(input: &Map<String, Value>) -> Map<String, Value> {
         .map(|st| st.trim().chars().take(32).collect::<String>())
         .unwrap_or_default();
     s.insert("dismissedUpdateVersion".into(), json!(dismissed_ver));
+    let notified_ver = s
+        .get("notifiedUpdateVersion")
+        .and_then(|v| v.as_str())
+        .map(|st| st.trim().chars().take(32).collect::<String>())
+        .unwrap_or_default();
+    s.insert("notifiedUpdateVersion".into(), json!(notified_ver));
+    let notified_sig = s
+        .get("notifiedStoreSignature")
+        .and_then(|v| v.as_str())
+        .map(|st| st.trim().chars().take(128).collect::<String>())
+        .unwrap_or_default();
+    s.insert("notifiedStoreSignature".into(), json!(notified_sig));
 
     let tint = match s.get("bubbleTint").and_then(|v| v.as_str()) {
         Some(c) if is_hex_color(c) => c.to_ascii_lowercase(),

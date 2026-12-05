@@ -339,3 +339,21 @@ test('settings sanitization validates side quota widget and strips legacy talkCa
   fs.rmSync(tmpDir,{recursive:true,force:true});
  }
 });
+
+test('formatted Chinese dialogue has no extraneous spaces around resolved {user} honorifics',()=>{
+ const dialogue=require('../assets/dialogue/zh-CN.json');
+ const {formatLine,normalizeEntry}=require('../src/renderer/personality.js');
+ const buckets=[];
+ for(const [k,v] of Object.entries(dialogue.lines)){
+  if(k==='talkGroups')for(const g of Object.values(v))for(const item of g.lines)buckets.push(normalizeEntry(item).text);
+  else if(k==='ambient')for(const arr of Object.values(v))for(const item of arr)buckets.push(normalizeEntry(item).text);
+  else if(Array.isArray(v))for(const item of v)buckets.push(normalizeEntry(item).text);
+ }
+ for(const raw of buckets){
+  assert.doesNotMatch(raw,/ \{user|\{user[^}]*\} /,'source line has space around {user}: '+raw);
+  const outDefault=formatLine(raw,{mode:'none'},{step:7,tools:'read_file',today:1,count:1,delta:2,remaining:80,version:'v0.7.5'});
+  assert.doesNotMatch(outDefault,/人类 | 人类/,'unexpected space around default 人类 in: '+outDefault);
+  const outZayu=formatLine(raw,{mode:'zayu'},{step:7,tools:'read_file',today:1,count:1,delta:2,remaining:80,version:'v0.7.5'});
+  assert.doesNotMatch(outZayu,/杂鱼君 | 杂鱼君/,'unexpected space around 杂鱼君 in: '+outZayu);
+ }
+});

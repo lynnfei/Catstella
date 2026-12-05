@@ -13,3 +13,10 @@ scratch/
 *.key
 Thumbs.db
 .DS_Store
+# In-house developer workbench & scratch prototypes (keep local only, never push)
+tools/workbench/
+catstella.workbench.json
+catstella.upstream-crawl.json
+start-workbench.bat
+prototypes/settings-hud/
+prototypes/settings-prism-y2k/

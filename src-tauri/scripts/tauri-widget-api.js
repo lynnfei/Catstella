@@ -76,7 +76,7 @@
     byok: unsupported("byok"),
     online: (action, value) => invoke("widget_online", { action, value: value === undefined ? null : value }),
     host: (action, payload) => invoke("widget_host", { action, payload: payload === undefined ? null : payload }),
-    releaseNotes: () => invoke("widget_release_notes"),
+    releaseNotes: (includeSeen = false) => invoke("widget_release_notes", { includeSeen: Boolean(includeSeen) }),
     markReleaseNotesSeen: (version) => invoke("widget_release_notes_seen", { version }),
     canChatter: () => invoke("widget_can_chatter"),
     command: (action) => invoke("widget_command", { action }).catch(() => {}),
@@ -93,6 +93,7 @@
     onReaction: (cb) => subscribeEvent("widget://reaction", cb),
     onNavigate: (cb) => subscribeEvent("widget://navigate", cb),
     onRefresh: (cb) => subscribeEvent("widget://refresh", cb),
+    onUpdateNotice: (cb) => subscribeEvent("widget://update-notice", cb),
     onForceRepaint: (cb) => subscribeEvent("widget://force-repaint", cb),
     onMouseLeft: (cb) => subscribeEvent("widget://mouse-left", cb),
     onMouseEntered: (cb) => subscribeEvent("widget://mouse-entered", cb)

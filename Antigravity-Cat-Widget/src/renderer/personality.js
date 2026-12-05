@@ -12,8 +12,16 @@
  const formatLine=(line,{mode,name}={},values={})=>{
   const custom=mode==="custom"&&typeof name==="string"?name.trim().slice(0,16):"";
   const address=mode==="zayu"?"杂鱼君":custom;
-  return (line||"").replace(/\{user(?::([^{}]+))?\}|\{(count|today|step|tools|delta|remaining|version)\}/g,(token,fallback,key)=>
+  let out=(line||"").replace(/\{user(?::([^{}]+))?\}|\{(count|today|step|tools|delta|remaining|version)\}/g,(token,fallback,key)=>
    key?(values[key]??token):(address||fallback||"人类"));
+  const resolved=address||"人类";
+  if(/[\u4e00-\u9fff]/.test(resolved)){
+   out=out.replace(/([\u4e00-\u9fff，。！？、：；…]) +([\u4e00-\u9fff])|([\u4e00-\u9fff]) +([\u4e00-\u9fff])/g,(m,a,b,c,d)=>{
+    const left=a||c,right=b||d;
+    return (left.includes(resolved.slice(-1))||right.includes(resolved[0])||m.includes(resolved))?left+right:m;
+   });
+  }
+  return out;
  };
  const normalizeEntry=raw=>{
   if(typeof raw==="string"){

@@ -603,6 +603,29 @@
   });
  api.onStep(step=>{if(!closed&&snapshot?.settings.turnCostOn){message("模型步骤完成",format(step.tokens.total)+" tokens","输入 "+format(step.tokens.input)+" · 输出 "+format(step.tokens.output),snapshot.settings.turnCostDurationMs,"真实本机记录 · 非整轮计费");play("release");}});
  let quotaBounce;
+ let pendingUpdateNotice=null;
+ function showUpdateNoticeBubble(payload){
+  if(!payload||!personality||!snapshot?.settings?.bubbleOn)return false;
+  if(pointer||temporary||["warning","error"].includes(snapshot.state)||snapshot.visibility?.visible===false){
+   pendingUpdateNotice=payload;
+   return false;
+  }
+  const pool=Array.isArray(snapshot.dialogue?.lines?.["update-notice"])?snapshot.dialogue.lines["update-notice"].map(e=>typeof e==="string"?e:e?.text).filter(Boolean):[];
+  if(payload.kind==="app"&&payload.version){
+   const tpl=pool.find(t=>t.includes("{version}"))||personality.say("update-notice",talkCtx());
+   message("新版本来啦喵",formatTalk(tpl,{version:"v"+String(payload.version).replace(/^v/i,"")}),"可在设置「连接 → 检查更新」查看详情",7200,"Catstella 版本提醒","talk");
+   pendingUpdateNotice=null;
+   return true;
+  }
+  if(payload.kind==="store"&&payload.count>0){
+   const tpl=pool.find(t=>t.includes("{count}"))||personality.say("update-notice",talkCtx());
+   message("商店上新啦喵",formatTalk(tpl,{count:payload.count}),"打开设置「商店」逛一逛新素材吧",7200,"内容商店上新","talk");
+   pendingUpdateNotice=null;
+   return true;
+  }
+  return false;
+ }
+ api.onUpdateNotice?.(payload=>{void showUpdateNoticeBubble(payload);});
  api.onReaction(payload=>{
   if(payload?.source==="quota-refresh"){
    if(pet.show("proud","system")&&snapshot&&!snapshot.settings.reducedMotion&&!window.matchMedia("(prefers-reduced-motion: reduce)").matches){
@@ -675,6 +698,7 @@
   if(snapshot&&(!data.settings.sound||data.settings.soundSet!==snapshot.settings.soundSet||data.settings.volume!==snapshot.settings.volume))stopSound();
   snapshot=data;
   if(!personality)return;
+  if(pendingUpdateNotice)showUpdateNoticeBubble(pendingUpdateNotice);
   scheduleModelTalk();syncDialogueDirector();syncChatter();render();
  });
  const initial=await api.get();

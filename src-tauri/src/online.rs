@@ -53,7 +53,7 @@ pub fn current_app_version() -> String {
         .unwrap_or_else(|| "0.7.0".to_string())
 }
 
-pub fn get_unseen_release_notes(settings: &Map<String, Value>) -> Value {
+pub fn get_release_notes(settings: &Map<String, Value>, include_seen: bool) -> Value {
     let current = current_app_version();
     let Ok(notes) = serde_json::from_str::<Value>(RELEASE_NOTES_JSON) else {
         return Value::Null;
@@ -61,6 +61,9 @@ pub fn get_unseen_release_notes(settings: &Map<String, Value>) -> Value {
     let notes_ver = notes.get("version").and_then(|v| v.as_str()).unwrap_or("");
     if notes_ver != current {
         return Value::Null;
+    }
+    if include_seen {
+        return notes;
     }
     let seen = settings
         .get("seenReleaseNotes")

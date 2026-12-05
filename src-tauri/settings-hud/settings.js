@@ -1658,6 +1658,12 @@
 
     $("#btnOpenRepo")?.addEventListener("click", () => void api.command("open-project-repo"));
     $("#btnOpenUpstream")?.addEventListener("click", () => void api.command("open-upstream-repo"));
+    $("#btnReleaseNotes")?.addEventListener("click", () => {
+      void api.releaseNotes?.(true).then((notes) => {
+        if (notes?.items?.length) openReleaseNotesDialog(notes, false);
+        else say("暂无当前版本的更新日志");
+      }).catch(() => {});
+    });
     $("#btnRestartSuite")?.addEventListener("click", () => void api.command("restart"));
     $("#btnCheckUpdate")?.addEventListener("click", async () => {
       if ($("#update-status")) $("#update-status").textContent = "正在检查 GitHub 发行版…";
@@ -1845,10 +1851,40 @@
   });
   api.onNavigate((page) => showPage(page));
 
+  function openReleaseNotesDialog(notes, markSeen = false) {
+    const dlg = $("#releaseNotesDlg");
+    if (!dlg || !notes || !Array.isArray(notes.items) || !notes.items.length) return;
+    if ($("#rnVerBadge")) $("#rnVerBadge").textContent = "v" + String(notes.version || "");
+    if ($("#rnTitle")) $("#rnTitle").textContent = String(notes.title || `Catstella ${notes.version || ""} 更新内容`);
+    const list = $("#rnList");
+    if (list) {
+      list.innerHTML = notes.items.map((item) => `<li>${esc(String(item || ""))}</li>`).join("");
+    }
+    const dismiss = () => {
+      if (dlg.open) dlg.close();
+      if (markSeen && notes.version) {
+        void api.markReleaseNotesSeen?.(String(notes.version)).catch(() => {});
+      }
+    };
+    if ($("#rnClose")) $("#rnClose").onclick = dismiss;
+    if ($("#rnConfirm")) $("#rnConfirm").onclick = dismiss;
+    dlg.oncancel = () => {
+      if (markSeen && notes.version) {
+        void api.markReleaseNotesSeen?.(String(notes.version)).catch(() => {});
+      }
+    };
+    if (!dlg.open) dlg.showModal();
+  }
+
   // Reveal painted window immediately, then stagger background IPC cleanly.
   requestAnimationFrame(() => {
     void api.command("settings-ready");
     setTimeout(() => {
+      void api.releaseNotes?.(false).then((notes) => {
+        if (notes?.items?.length) {
+          openReleaseNotesDialog(notes, true);
+        }
+      }).catch(() => {});
       void loadCatalog();
       void api.host("diagnose").then((res) => {
         if (res?.diagnostic) {

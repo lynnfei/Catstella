@@ -1473,12 +1473,16 @@ async fn widget_host(
 fn widget_release_notes(
     window: WebviewWindow,
     state: State<'_, Arc<SharedApp>>,
+    include_seen: Option<bool>,
 ) -> Result<Value, String> {
     if window.label() != "settings" {
         return Err("forbidden window".into());
     }
     let rt = state.runtime.lock().unwrap();
-    Ok(online::get_unseen_release_notes(&rt.settings))
+    Ok(online::get_release_notes(
+        &rt.settings,
+        include_seen.unwrap_or(false),
+    ))
 }
 
 #[tauri::command]
@@ -2650,6 +2654,111 @@ fn main() {
             schedule_slideshow(app.handle(), &app_state);
 
             mouse_routing::spawn_mouse_routing(Arc::clone(&app_state), pet.clone());
+
+            {
+                let upd_app = app.handle().clone();
+                let upd_state = Arc::clone(&app_state);
+                thread::spawn(move || {
+                    for _ in 0..9 {
+                        if upd_state.quitting.load(Ordering::Relaxed) {
+                            return;
+                        }
+                        thread::sleep(Duration::from_secs(1));
+                    }
+                    let (auto_check, dismissed_ver, notified_ver, seen_catalog, notified_store) = {
+                        let rt = upd_state.runtime.lock().unwrap();
+                        (
+                            rt.settings
+                                .get("autoUpdateCheck")
+                                .and_then(|v| v.as_bool())
+                                .unwrap_or(true),
+                            rt.settings
+                                .get("dismissedUpdateVersion")
+                                .and_then(|v| v.as_str())
+                                .unwrap_or("")
+                                .to_string(),
+                            rt.settings
+                                .get("notifiedUpdateVersion")
+                                .and_then(|v| v.as_str())
+                                .unwrap_or("")
+                                .to_string(),
+                            rt.settings
+                                .get("seenCatalogIds")
+                                .and_then(|v| v.as_array())
+                                .map(|arr| {
+                                    arr.iter()
+                                        .filter_map(|x| x.as_str().map(|s| s.to_string()))
+                                        .collect::<Vec<_>>()
+                                })
+                                .unwrap_or_default(),
+                            rt.settings
+                                .get("notifiedStoreSignature")
+                                .and_then(|v| v.as_str())
+                                .unwrap_or("")
+                                .to_string(),
+                        )
+                    };
+                    if !auto_check || upd_state.quitting.load(Ordering::Relaxed) {
+                        return;
+                    }
+                    let (check_val, _) =
+                        online::handle_online_action(&upd_state, "check", Some(&json!(false)));
+                    let mut emitted_app = false;
+                    if check_val.get("status").and_then(|v| v.as_str()) == Some("available") {
+                        if let Some(latest) = check_val.get("latest").and_then(|v| v.as_str()) {
+                            if !latest.is_empty()
+                                && latest != dismissed_ver
+                                && latest != notified_ver
+                            {
+                                let mut patch = Map::new();
+                                patch.insert("notifiedUpdateVersion".into(), json!(latest));
+                                let _ = upd_state.update_settings_transactional(&patch, false);
+                                if let Some(pet_win) = upd_app.get_webview_window("pet") {
+                                    let _ = pet_win.emit(
+                                        "widget://update-notice",
+                                        json!({ "kind": "app", "version": latest }),
+                                    );
+                                    emitted_app = true;
+                                }
+                            }
+                        }
+                    }
+                    if seen_catalog.is_empty() || upd_state.quitting.load(Ordering::Relaxed) {
+                        return;
+                    }
+                    if emitted_app {
+                        for _ in 0..8 {
+                            if upd_state.quitting.load(Ordering::Relaxed) {
+                                return;
+                            }
+                            thread::sleep(Duration::from_secs(1));
+                        }
+                    }
+                    let (cat_val, _) =
+                        online::handle_online_action(&upd_state, "catalog", Some(&json!(false)));
+                    if let Some(items) = cat_val.get("items").and_then(|v| v.as_array()) {
+                        let new_ids: Vec<&str> = items
+                            .iter()
+                            .filter_map(|i| i.get("id").and_then(|v| v.as_str()))
+                            .filter(|id| !seen_catalog.iter().any(|s| s == id))
+                            .collect();
+                        if !new_ids.is_empty() {
+                            let sig = format!("{}:{}", new_ids.len(), new_ids[0]);
+                            if sig != notified_store {
+                                let mut patch = Map::new();
+                                patch.insert("notifiedStoreSignature".into(), json!(sig));
+                                let _ = upd_state.update_settings_transactional(&patch, false);
+                                if let Some(pet_win) = upd_app.get_webview_window("pet") {
+                                    let _ = pet_win.emit(
+                                        "widget://update-notice",
+                                        json!({ "kind": "store", "count": new_ids.len() }),
+                                    );
+                                }
+                            }
+                        }
+                    }
+                });
+            }
 
             if is_single_instance_mode {
                 let ipc_stop = Arc::clone(&app_state);

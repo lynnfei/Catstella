@@ -2,6 +2,20 @@
 
 > 桌面端独立更新记录（`0.x.y`）。浏览器伴侣扩展（`1.x.y`）更新记录见 `Catstella-web/CHANGELOG.md`。
 
+## 0.7.5 · 更新说明弹窗回归 + 上新气泡播报 + 双端低噪/排版对齐 / 2026-12-05
+
+### ✨ 关键修复与优化
+
+- **恢复首次进入设置页更新说明弹窗（`src-tauri/settings-hud/`、`src-tauri/src/online.rs`、`release-notes.json`）**
+  - 重新接通 `widget_release_notes` / `widget_release_notes_seen` 前后端链路，并新增原生 Bento `<dialog id="releaseNotesDlg">` 弹窗；版本升级后首次打开设置面板自动展示当前版本改动清单（记录 `seenReleaseNotes` 仅弹一次），「连接 → 关于」内保留「本版更新内容」按钮随时重温。
+- **本体新版本与内容商店上新改走喵言喵语气泡播报（`src-tauri/src/main.rs`、`state.rs`、`renderer.cjs`）**
+  - 应用启动后延迟静默复查官方 Release 与在线目录，检测到未提醒过的新版本或未看过的商店上新素材时，通过桌宠气泡用 `update-notice` 专属台词轻提醒，并持久化 `notifiedUpdateVersion` / `notifiedStoreSignature` 保证每个版本或每次上新仅提醒一次。
+- **台词称呼 `{user}` 多余空格清理 & 双端低噪对齐**
+  - 清理桌面 `zh-CN.json` 与 Web 伴侣内置台词中 `{user}` 占位符周围多余的 ASCII 空格，并在 `formatLine` / `paintDialogue` 增加中文称呼相邻空格保护，彻底消除类似「等 人类 拿主意 / 有话要问 人类 你」的排版空隙。
+  - 同步搭载 **Web Companion v1.5.4**：精简 Web 端 `syncAgyTalk()` 的零碎步骤播报，统一与桌面 `v0.7.4+` 对齐，仅保留 `model-waiting`（等待审批）与 `model-error`（模型报错）强提醒。
+- **仓库与本地研发工具隔离（`.gitignore`）**
+  - 将自用开发控制台（`tools/workbench/`、`start-workbench.bat`、`catstella.workbench.json`、`prototypes/settings-*`）彻底移出公开 Git 追踪，保持发布仓纯净与轻量化。
+
 ## 0.7.4 · 台词引擎 v2 + 反重力 v2.38 表格/冰霜/汉化适配 + 耐力条流光与防粘滞 + Windows 一键自动更新 / 2026-12-04
 
 ### ✨ 核心升级与修复

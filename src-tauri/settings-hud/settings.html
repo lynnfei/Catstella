@@ -483,12 +483,13 @@
               <div class="card card-full">
                 <span class="ico" aria-hidden="true">★</span>
                 <h3>关于 Catstella 与基线恢复</h3>
-                <p class="desc" id="about-ver">Catstella v0.7.4 · 作者 lynnfei · 原作 Monokumakuki (Antigravity Star Suite)</p>
+                <p class="desc" id="about-ver">Catstella v0.7.5 · 作者 lynnfei · 原作 Monokumakuki (Antigravity Star Suite)</p>
                 <div class="row">
                   <label class="inline-sw"><span>自动检查更新</span><input class="sw" id="autoUpdateCheck" type="checkbox" switch></label>
                   <div class="pillrow">
                     <button type="button" class="pill" id="btnOpenRepo">GitHub 仓库</button>
                     <button type="button" class="pill" id="btnOpenUpstream">原作项目</button>
+                    <button type="button" class="pill" id="btnReleaseNotes">本版更新内容</button>
                     <button type="button" class="pill" id="btnCheckUpdate">检查更新</button>
                     <button type="button" class="pill" id="btnRestartSuite">重启套件</button>
                     <button type="button" class="pill" data-action="reset-open">恢复默认配置…</button>
@@ -633,6 +634,21 @@
       </div>
       <button type="button" class="store-cta" id="immApply">✦ 立即应用</button>
     </footer>
+  </dialog>
+
+  <dialog id="releaseNotesDlg" class="hud-dialog rn-dialog" closedby="any" aria-labelledby="rnTitle">
+    <div class="dlg-head">
+      <div>
+        <span class="store-badge" id="rnVerBadge">WHAT'S NEW</span>
+        <h3 id="rnTitle">更新内容</h3>
+      </div>
+      <button type="button" class="close small" id="rnClose" aria-label="关闭更新说明">✕</button>
+    </div>
+    <ul class="rn-list" id="rnList"></ul>
+    <div class="dlg-foot">
+      <span class="dlg-foot-note">仅在版本升级后首次打开设置时自动弹出</span>
+      <button type="button" class="store-cta" id="rnConfirm">知道了喵 ✨</button>
+    </div>
   </dialog>
 
   <script src="tauri-widget-api.js"></script>

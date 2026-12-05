@@ -78,11 +78,17 @@
 - [x] **Antigravity v2.38+ 冬季积雪 / 冰霜对话框适配。** 已在 `theme.cjs` (`v12`) 测量 `.surface-composer-card` 与外层 `.surface-composer` 的顶部偏移（`--agy-frost-top`）并向上贴合 `[data-testid="holiday-frost-overlay"]` 及其 `<canvas>`，消除「新建对话」界面因顶部环境/项目/分支栏导致的冰霜切缝错位。
 - [x] **Antigravity 宽表格溢出与侧栏/概览面板展开时正文背板错位修复。** 已在 `theme.cjs` (`v12`) 识别 Antigravity 三层嵌套表格宿主 `.md-table-host > .md-table-scroll > .md-table-frame > table`，彻底清除 `.md-table-host` 的 `margin-left: 50%` + `translateX(-50%)` 越界位移，统一收束到 `.md-table-scroll` 内横向滚动，展开侧栏/概览面板时不再与正文背板错位。
 
+### 0.7.5 已完成迭代
+
+- [x] **恢复并接通首次进入设置页更新说明弹窗。** 在 Bento HUD `settings.js` 接通 `<dialog id="releaseNotesDlg">`、`api.releaseNotes()` 与 `api.markReleaseNotesSeen(version)`，更新 `Antigravity-Cat-Widget/assets/release-notes.json` 至当前版本，并在「关于」保留重看入口。
+- [x] **开发版猫星（本地自用 DCC 工作台 `tools/workbench/`，已移出公开追踪）。** 已完成 Softimage XSI × Ableton Live 风格固定视口工作台（含完整桌面 HUD / Web 弹窗 / 内容商店融合与右键上下文面板、模拟桌面 `1220×800` 默认比例展开、视口锁定耐力条及上游未同步提交自动爬取），并已通过 `.gitignore` 彻底保留于本地。
+- [x] **版本 & 内容商店上新改走喵言喵语气泡播报 + `{user}` 空格修复 + Web v1.5.4 低噪对齐。** 启动后温和检测新版本与商店新素材并分模板走气泡轻提醒一次（持久化去重 `notifiedUpdateVersion` / `notifiedStoreSignature`）；修复桌面与网页台词 `{user}` 前后空格，Web 端同步精简 `syncAgyTalk` 只保留等待与报错提醒。
+
 ### 喵言喵语强化（规划中）
 
-- [x] **分时段自动碎碎念。** 已从 `Catstella-idle-chatter` 验收并合入主仓（5 个时段各 2 句短台词、本地时钟选词、全局冷却与免打扰退让，`ambient.test.cjs` 与 `verify-ambient-browser.cjs` 通过）。
-- [ ] **低打扰通知降噪（参考 dsh-pet 思路适配订阅制）。** ① **执行步骤期间**：默认静默不报碎步，仅在**需要用户审批 / 等待确认（`model-waiting`）**时弹窗提醒；② **整轮回复完成时**：对比本轮前后的 5h 额度差值，若实际消耗 `≥ 1%` 则用喵言喵语播报本轮消耗百分比与当前余量（`0%` 微小改动或额度未刷新时避免硬报“用了 0%”）；③ 同步梳理精简 Web 端顺路播报的桌面运行状态台词。
-- [ ] **版本 & 内容商店上新改走喵言喵语气泡播报。** 检测到桌宠本体新版本或内容商店新素材时，通过桌宠气泡用喵言喵语轻提醒（按版本号 / 目录修订号记录，每个版本或每次内容更新仅提示一次）。
+- [x] **分时段自动碎碎念。** 已从 `Catstella-idle-chatter` 验收并合入主仓（5 个时段各 4 句、本地时钟选词、全局冷却与免打扰退让，`ambient.test.cjs` 与 `verify-ambient-browser.cjs` 通过）。
+- [x] **低打扰通知降噪（参考 dsh-pet 思路适配订阅制）。** 已于 `v0.7.4` / `v0.7.5` 完成双端上线与对齐：桌面与 Web 伴侣均静默碎步，仅在 `model-waiting` / `model-error` 时强提醒，整轮 `model-done` 实耗 `≥ 1%` 5h 额度时轻汇报。
+- [x] **版本 & 内容商店上新改走喵言喵语气泡播报。** 已于 `v0.7.5` 上线：按版本号与目录签名持久化去重，每版或每次上新趁空闲气泡轻提醒一次。
 - [ ] **英文版碎碎念与海外极客社区推广。** 补齐 `en-US.json` 英文版碎碎念与互动台词（适配海外极客语感而非生硬直译），成熟后可投递至 Reddit / Discord 等极客宅社区征集多语言适配与功能建议，兼顾国内外双语社区。
 
 ### Antigravity Omnitrix 轮盘指令菜单 & 提示词管理器（规划中）
