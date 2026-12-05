@@ -64,7 +64,7 @@ Name: "{autoprograms}\Catstella\设置中心"; Filename: "{app}\{#AppExe}"; Para
 Name: "{autoprograms}\Catstella\卸载"; Filename: "{uninstallexe}"; IconFilename: "{app}\icons\uninstall.ico"; Components: core
 
 [Run]
-Filename: "{app}\{#AppExe}"; Description: "立即启动 Catstella"; Flags: postinstall nowait skipifsilent skipifdoesntexist; Check: CoreSelected
+Filename: "{app}\{#AppExe}"; Description: "立即启动 Catstella"; Flags: postinstall nowait skipifdoesntexist; Check: CoreSelected
 Filename: "{app}\web-extension\web-plugin-guide.html"; Description: "查看 Web 插件安装指引"; Flags: postinstall shellexec skipifsilent skipifdoesntexist unchecked; Check: WebExtSelected
 
 [Code]

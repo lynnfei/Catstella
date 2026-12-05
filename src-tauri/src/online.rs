@@ -271,11 +271,16 @@ fn http_get_bytes(url: &str, max_bytes: usize, extra_headers: &[&str]) -> Result
         "--silent",
         "--show-error",
         "--fail",
+        "--location",
+        "--max-redirs",
+        "5",
         "--proto",
+        "=https",
+        "--proto-redir",
         "=https",
         "--tlsv1.2",
         "--max-time",
-        "15",
+        "20",
         "--max-filesize",
         &max_bytes.to_string(),
         "-H",
@@ -290,7 +295,7 @@ fn http_get_bytes(url: &str, max_bytes: usize, extra_headers: &[&str]) -> Result
     if !out.status.success() {
         return Err("connection");
     }
-    if out.stdout.len() > max_bytes {
+    if out.stdout.is_empty() || out.stdout.len() > max_bytes {
         return Err("failed");
     }
     Ok(out.stdout)
@@ -673,11 +678,11 @@ pub fn handle_online_action(
                     if ver == &version {
                         let status = cached.get("status").and_then(|v| v.as_str()).unwrap_or("");
                         let interval = if force {
-                            30_000
-                        } else if status == "offline" {
-                            30 * 60_000
+                            15_000
+                        } else if status == "offline" || status == "unpublished" {
+                            3 * 60_000
                         } else {
-                            12 * 60 * 60_000
+                            15 * 60_000
                         };
                         if now.saturating_sub(checked_at) < interval {
                             let mut out = cached.clone();
@@ -774,112 +779,14 @@ pub fn handle_online_action(
             }
             let asset_name = format!("Catstella-Setup-{latest}-x64.exe");
             let sums_url = format!("{RELEASES_URL}/download/{tag}/SHA256SUMS.txt");
-            let Ok(sums_raw) = http_get_bytes(&sums_url, 128 * 1024, &[]) else {
-                // Follow redirect via curl -L for GitHub release asset download
-                let tmp_dir = state
-                    .runtime
-                    .lock()
-                    .unwrap()
-                    .settings_path
-                    .parent()
-                    .map(|p| p.join("updates"))
-                    .unwrap_or_else(std::env::temp_dir);
-                let _ = fs::create_dir_all(&tmp_dir);
-                let sums_file = tmp_dir.join(format!("SHA256SUMS-{latest}.txt"));
-                let bin = if cfg!(windows) { "curl.exe" } else { "curl" };
-                let mut cmd = Command::new(bin);
-                #[cfg(windows)]
-                {
-                    use std::os::windows::process::CommandExt;
-                    cmd.creation_flags(0x08000000);
-                }
-                let ok = cmd
-                    .args([
-                        "--silent",
-                        "--fail",
-                        "--location",
-                        "--max-redirs",
-                        "5",
-                        "--proto",
-                        "=https",
-                        "--proto-redir",
-                        "=https",
-                        "--tlsv1.2",
-                        "--max-time",
-                        "20",
-                        "-H",
-                        "User-Agent: Catstella",
-                        "-o",
-                    ])
-                    .arg(&sums_file)
-                    .arg(&sums_url)
-                    .status()
-                    .map(|s| s.success())
-                    .unwrap_or(false);
-                if !ok {
+            let sums_raw = match http_get_bytes(&sums_url, 128 * 1024, &[]) {
+                Ok(raw) => raw,
+                Err(_) => {
                     return (
                         json!({ "ok": false, "reason": "checksum-unavailable" }),
                         OnlineMutation::None,
                     );
                 }
-                let raw = match fs::read(&sums_file) {
-                    Ok(b) => b,
-                    Err(_) => {
-                        return (
-                            json!({ "ok": false, "reason": "checksum-unavailable" }),
-                            OnlineMutation::None,
-                        )
-                    }
-                };
-                let Some(expected_sha) = parse_sha256sums(&raw, &asset_name) else {
-                    return (
-                        json!({ "ok": false, "reason": "checksum-missing" }),
-                        OnlineMutation::None,
-                    );
-                };
-                let dest = tmp_dir.join(&asset_name);
-                if dest.is_file() {
-                    if let Ok(existing) = fs::read(&dest) {
-                        if existing.get(0..2) == Some(b"MZ") && sha256_hex(&existing) == expected_sha {
-                            return (
-                                json!({
-                                    "ok": true,
-                                    "status": "ready",
-                                    "version": latest,
-                                    "tag": tag,
-                                    "sha256": expected_sha,
-                                    "cached": true
-                                }),
-                                OnlineMutation::None,
-                            );
-                        }
-                    }
-                }
-                let pkg_url = format!("{RELEASES_URL}/download/{tag}/{asset_name}");
-                let actual_sha = match http_download_to_file(&pkg_url, &dest, 150 * 1024 * 1024) {
-                    Ok(s) => s,
-                    Err(reason) => {
-                        return (json!({ "ok": false, "reason": reason }), OnlineMutation::None)
-                    }
-                };
-                if actual_sha != expected_sha {
-                    let _ = fs::remove_file(&dest);
-                    return (
-                        json!({ "ok": false, "reason": "sha256-mismatch" }),
-                        OnlineMutation::None,
-                    );
-                }
-                return (
-                    json!({
-                        "ok": true,
-                        "status": "ready",
-                        "version": latest,
-                        "tag": tag,
-                        "sha256": expected_sha,
-                        "cached": false
-                    }),
-                    OnlineMutation::None,
-                );
             };
             let Some(expected_sha) = parse_sha256sums(&sums_raw, &asset_name) else {
                 return (

@@ -2,6 +2,16 @@
 
 > 桌面端独立更新记录（`0.x.y`）。浏览器伴侣扩展（`1.x.y`）更新记录见 `Catstella-web/CHANGELOG.md`。
 
+## 0.7.6 · 修复联网自动更新 302 校验与 12h 缓存粘滞 + 静默升级自动重启 / 2026-12-05
+
+### 🐛 关键修复
+
+- **修复 Windows 联网一键自动更新 `prepare-update` 必定失败的问题（`src-tauri/src/online.rs`、`catstella.iss`）**
+  - 为 `http_get_bytes` 的 `curl.exe` 调用补上 `--location`、`--max-redirs 5`、`--proto-redir =https` 与空响应体拦截：此前拉取 GitHub `SHA256SUMS.txt` 时遇到 `HTTP 302 Found`（无 `--location` 且 `--fail` 不将 302 判错）会误返回 `Ok([])` 导致 `checksum-missing`；同时清理重复兜底分支并在 `settings.js` 明确展示失败原因码。
+  - 移除 `src-tauri/installer/catstella.iss` 主程序 `[Run]` 条目上的 `skipifsilent`，使 `/SILENT` 自动升级安装完成后能自动重新启动新版 `Catstella.exe`。
+- **修复「设置页自动检查更新无反应、需点手动检查才出现」**
+  - 将 `online.rs` `UPDATE_CACHE` 自动检查缓存时间由 `12 小时` 缩短为 `15 分钟`（`offline` / `unpublished` 为 `3 分钟`），并在设置窗口 `visibilitychange` 切回前台与页签导航时自动触发低开销静默复查。
+
 ## 0.7.5 · 更新说明弹窗回归 + 上新气泡播报 + 双端低噪/排版对齐 / 2026-12-05
 
 ### ✨ 关键修复与优化

@@ -869,9 +869,13 @@
         const errMap = {
           "unsupported-platform": "当前平台请点右侧 Release 页面手动下载",
           "sha256-mismatch": "SHA-256 校验未通过，已自动丢弃缓存",
-          "connection": "下载超时或网络异常，请稍后重试"
+          "connection": "下载超时或网络异常，请稍后重试",
+          "checksum-unavailable": "校验清单下载失败（请检查网络/代理）",
+          "checksum-missing": "校验清单中未匹配到安装包哈希",
+          "up-to-date": "当前已是最新版本，无需升级",
+          "failed": "安装包写入或 PE 头校验失败"
         };
-        updateAutoMsg = errMap[prep?.reason] || "自动准备失败，可点右侧手动下载";
+        updateAutoMsg = errMap[prep?.reason] || `自动准备失败 (${prep?.reason || "unknown"})，可点右侧手动下载`;
       }
       renderNoticeBar();
     });
@@ -1844,12 +1848,28 @@
   }
   render();
 
+  function refreshAutoUpdateCheck() {
+    if (data.settings?.autoUpdateCheck === false) return;
+    void api.online("check", false).then((res) => {
+      if (res?.status === "available" && res.latest) {
+        updateNotice = res;
+        renderNoticeBar();
+      }
+    }).catch(() => {});
+  }
+
   api.subscribe((next) => {
     if (!next) return;
     data = next;
     render();
   });
-  api.onNavigate((page) => showPage(page));
+  api.onNavigate((page) => {
+    showPage(page);
+    refreshAutoUpdateCheck();
+  });
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible") refreshAutoUpdateCheck();
+  });
 
   function openReleaseNotesDialog(notes, markSeen = false) {
     const dlg = $("#releaseNotesDlg");
@@ -1898,16 +1918,7 @@
           if (activePage === "link") renderLinkPage();
         }
       }).catch(() => {});
-      if (data.settings?.autoUpdateCheck !== false) {
-        setTimeout(() => {
-          void api.online("check", false).then((res) => {
-            if (res?.status === "available" && res.latest) {
-              updateNotice = res;
-              renderNoticeBar();
-            }
-          }).catch(() => {});
-        }, 250);
-      }
+      setTimeout(refreshAutoUpdateCheck, 250);
     }, 0);
   });
 })();
