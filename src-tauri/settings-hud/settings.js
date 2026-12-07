@@ -661,6 +661,7 @@
   }
 
   function renderLinkPage() {
+    renderPieSettings();
     const s = data.settings || {};
     const ds = data.dreamSkin || {};
     const diag = data.hostDiagnostic || {};
@@ -1612,7 +1613,103 @@
     };
   }
 
+  let pieEdited = null;
+  let pieListSignature = "";
+  const pieMessage = (text) => { $("#pieStatus").textContent = text; };
+
+  function resetPieEditor() {
+    pieEdited = null;
+    $("#piePresetForm").reset();
+    $("#piePresetSave").textContent = "添加预设";
+    $("#piePresetCancel").hidden = true;
+  }
+
+  function renderPieSettings() {
+    const s = data.settings || {};
+    syncSwitchState($("#pieEnabled"), s.pieMenuEnabled === true);
+    syncSwitchState($("#pieAutoSend"), s.pieAutoSend === true);
+    $("#pieShortcut").value = s.pieMenuShortcut || "KeyQ";
+    $("#pieStrategy").value = s.pieModelStrategy || "restore";
+    const slash = $("#pieSlash");
+    if (document.activeElement !== slash && !slash.dataset.dirty) slash.value = (s.pieSlashCommands || []).join("\n");
+    const all = s.piePromptPresets || [];
+    $("#piePresetCount").textContent = all.length + "/24";
+    const signature = JSON.stringify(all);
+    if (signature === pieListSignature) return;
+    pieListSignature = signature;
+    const addAction = (label, fn) => {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "pill";
+      button.textContent = label;
+      button.onclick = fn;
+      return button;
+    };
+    $("#piePresetList").replaceChildren(...all.map((preset,index) => {
+      const row = document.createElement("article");
+      const title = document.createElement("b");
+      title.textContent = preset.title;
+      row.append(title,addAction("编辑",() => {
+        pieEdited = preset;
+        $("#piePresetTitle").value = preset.title;
+        $("#piePresetBody").value = preset.body;
+        $("#piePresetSave").textContent = "保存修改";
+        $("#piePresetCancel").hidden = false;
+        $("#piePresetTitle").focus();
+      }),addAction("删除",async () => {
+        if (await save({piePromptPresets:all.filter((_,i) => i !== index)})) {
+          if (pieEdited?.title === preset.title && pieEdited?.body === preset.body) resetPieEditor();
+          pieMessage("已删除预设");
+        }
+      }));
+      return row;
+    }));
+  }
+
+  function bindPieSettings() {
+    $("#pieEnabled").onchange = event => { void save({pieMenuEnabled:event.target.checked}); };
+    $("#pieShortcut").onchange = event => { void save({pieMenuShortcut:event.target.value}); };
+    $("#pieStrategy").onchange = event => { void save({pieModelStrategy:event.target.value}); };
+    $("#pieAutoSend").onchange = event => { void save({pieAutoSend:event.target.checked}); };
+    $("#pieSlash").oninput = event => { event.target.dataset.dirty = "true"; };
+    $("#pieSlashSave").onclick = async () => {
+      const input = $("#pieSlash");
+      const lines = input.value.split(/\r?\n/).map(line => line.trim()).filter(Boolean);
+      if (lines.length > 16 || lines.some(line => line.length > 160 || !/^\/[a-z][a-z0-9-]*(?: |$)/.test(line))) {
+        pieMessage("最多 16 条，每条以 /指令 开头，限 160 字符");
+        return;
+      }
+      const result = await save({pieSlashCommands:lines});
+      if (result) {
+        delete input.dataset.dirty;
+        input.value = (result.settings.pieSlashCommands || []).join("\n");
+        pieMessage("已保存自定义指令");
+      }
+    };
+    $("#piePresetCancel").onclick = resetPieEditor;
+    $("#piePresetForm").onsubmit = async event => {
+      event.preventDefault();
+      const title = $("#piePresetTitle").value.trim();
+      const body = $("#piePresetBody").value;
+      if (!title || !body.trim()) { pieMessage("请输入名称与提示词"); return; }
+      const all = (data.settings.piePromptPresets || []).slice();
+      if (pieEdited) {
+        const index = all.findIndex(item => item.title === pieEdited.title && item.body === pieEdited.body);
+        if (index < 0) { pieMessage("原预设已变更，请重新选择"); return; }
+        all[index] = {title,body};
+      } else {
+        if (all.length >= 24) { pieMessage("已达到 24 条预设上限"); return; }
+        all.push({title,body});
+      }
+      if (await save({piePromptPresets:all})) {
+        resetPieEditor();
+        pieMessage("已保存提示词预设");
+      }
+    };
+  }
+
   function bindAll() {
+    bindPieSettings();
     bindLocalThemes();
     initSwitchFallback();
     attachDialogLightDismiss($("#storeDlg"));

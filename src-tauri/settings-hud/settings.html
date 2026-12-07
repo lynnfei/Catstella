@@ -470,6 +470,36 @@
 
           <!-- 4. 连接频道（Antigravity 通道 / 自启联动 / Web 桥接 / 关于重置） -->
           <section class="page" data-p="link" aria-label="宿主连接与档案">
+            <section class="card pie-settings" aria-labelledby="pieTitle">
+              <h3 id="pieTitle">Omnitrix 轮盘</h3>
+              <p class="desc">在 Antigravity 内按住快捷键划选，松手确认。Esc 或右键取消。</p>
+              <label class="row"><span>启用轮盘</span><input class="sw" id="pieEnabled" type="checkbox" switch></label>
+              <label class="row"><span>快捷键</span><select id="pieShortcut">
+                <option value="KeyQ">Alt + Q</option><option value="Space">Alt + Space</option><option value="KeyG">Alt + G</option>
+              </select></label>
+              <label class="row"><span>模型切换策略</span><select id="pieStrategy">
+                <option value="pair">一步选择模型和思考强度</option>
+                <option value="keep">保持并映射当前思考强度</option>
+                <option value="restore">恢复目标模型上次使用的强度</option>
+              </select></label>
+              <label class="row"><span>空草稿填入后自动发送</span><input class="sw" id="pieAutoSend" type="checkbox" switch></label>
+              <p class="desc">已有正文时只填入并聚焦。轮盘会保留原有内容。</p>
+              <label class="pie-field">自定义 Slash / Skill，每行一条<textarea id="pieSlash" rows="3" maxlength="2576" placeholder="/my-skill"></textarea></label>
+              <button class="pill" type="button" id="pieSlashSave">保存自定义指令</button>
+
+              <h3>提示词预设 <small class="count-chip" id="piePresetCount"></small></h3>
+              <div id="piePresetList" class="pie-presets"></div>
+              <form id="piePresetForm" class="pie-preset-form">
+                <label class="pie-field">名称<input id="piePresetTitle" type="text" maxlength="48" required></label>
+                <label class="pie-field">提示词<textarea id="piePresetBody" rows="3" maxlength="6000" required></textarea></label>
+                <div class="pillrow">
+                  <button class="pill on" type="submit" id="piePresetSave">添加预设</button>
+                  <button class="pill" type="button" id="piePresetCancel" hidden>取消编辑</button>
+                </div>
+              </form>
+              <output id="pieStatus" aria-live="polite"></output>
+            </section>
+
             <div class="grid">
               <div class="card">
                 <span class="ico" aria-hidden="true">⌁</span>

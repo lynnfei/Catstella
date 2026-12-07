@@ -226,6 +226,26 @@ const shared = path.join(root, 'Antigravity-Cat-Widget/src/renderer');
     await page.locator('[data-notice-dismiss-store]').click();
     assert.equal(await page.locator('#hudNoticeBar').isVisible(), false);
 
+    await page.locator('#side-nav [data-p="link"]').click();
+    await page.locator('#pieEnabled').check();
+    await page.locator('#pieShortcut').selectOption('KeyG');
+    await page.locator('#pieStrategy').selectOption('pair');
+    await page.waitForFunction(()=>fixture.settings.pieMenuShortcut==='KeyG' && fixture.settings.pieModelStrategy==='pair');
+    assert.equal(await page.evaluate(()=>fixture.settings.pieMenuEnabled),true);
+    assert.equal(await page.locator('#pieAutoSend').isChecked(),false);
+    await page.locator('#pieSlash').fill('/my-skill');
+    await page.locator('#pieSlashSave').click();
+    assert.deepEqual(await page.evaluate(()=>fixture.settings.pieSlashCommands),['/my-skill']);
+    await page.locator('#piePresetTitle').fill('我的提示词');
+    await page.locator('#piePresetBody').fill('保留\n两行');
+    await page.locator('#piePresetSave').click();
+    await page.locator('#piePresetList article').waitFor();
+    await page.locator('#piePresetList').getByRole('button',{name:'编辑'}).click();
+    await page.locator('#piePresetTitle').fill('已编辑');
+    await page.locator('#piePresetSave').click();
+    assert.equal(await page.locator('#piePresetList b').textContent(),'已编辑');
+    await page.locator('#piePresetList').getByRole('button',{name:'删除'}).click();
+    await page.locator('#piePresetList article').waitFor({state:'detached'});
     await page.locator('#side-nav [data-p="skin"]').click();
     await page.evaluate(() => publish({
       dreamSkin: { ...fixture.dreamSkin, wallpaperId: 'pack-wall-2' },
@@ -394,6 +414,7 @@ const shared = path.join(root, 'Antigravity-Cat-Widget/src/renderer');
     assert.equal(await visual.locator('style').count(),0);
     assert.equal(await visual.evaluate(() => '__catstellaLocalVisualTheme' in window),false);
     await visual.close();
-    console.log('PASS: 100 quota snapshots preserve card identity, focus and scroll; install/use labels update in place; catalog refresh, search, immersive preview, credits, stamina styling and notices work. Local wallpaper groups, custom characters, release heroes, reduced motion and staged pet quota verified.');
+    await require('./verify-pie-menu.cjs')(browser);
+    console.log('PASS: 100 quota snapshots preserve card identity, focus and scroll; install/use labels update in place; catalog refresh, search, immersive preview, credits, stamina styling and notices work. Local wallpaper groups, custom characters, release heroes, reduced motion and staged pet quota verified. Omnitrix settings and isolated host gestures passed.');
   } finally { await browser.close(); }
 })().catch(error=>{console.error(error);process.exitCode=1;});

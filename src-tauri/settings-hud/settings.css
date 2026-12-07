@@ -2153,3 +2153,23 @@ code { font-family: "Cascadia Mono", "Consolas", monospace; }
   border-radius: 999px;
   font-size: 10px;
 }
+
+.pie-settings { margin-bottom: 12px; }
+.pie-settings select, .pie-settings textarea, .pie-settings input[type="text"] {
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 6px 8px;
+  background: var(--card-2);
+  color: var(--ink);
+  font: inherit;
+}
+.pie-settings select { max-width: 64%; }
+.pie-settings textarea { width: 100%; resize: vertical; }
+.pie-field, .pie-preset-form { display: grid; gap: 5px; }
+.pie-field { margin-bottom: 6px; }
+.pie-settings h3:not(:first-child) { margin-top: 14px; }
+.pie-preset-form, .pie-presets { margin-top: 8px; }
+.pie-presets article { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; padding: 5px 0; border-bottom: 1px solid var(--line); }
+.pie-presets article b { flex: 1; min-width: 100px; overflow-wrap: anywhere; }
+.pie-settings output { display: block; color: var(--soft); margin-top: 5px; }
