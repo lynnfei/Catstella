@@ -91,6 +91,9 @@
 - [ ] **本地壁纸图库按系列成组显示。** 在 `settings.js` 的本地 `#walls` 图库恢复读取 `pack` 字段进行系列成组折叠/展开渲染（当前 Rust `assets.rs` 已透传 `pack` 元数据，前端仍按平铺列表展示）。
 - [ ] **Antigravity 窗口激活时自动置顶（Z 轴插层）时序修复。** 排查切回宿主时 `window.show()` 与 `foreground.rs` `stack_with_host` / `EVENT_SYSTEM_FOREGROUND` 抢序或遗漏补栈，确保宿主恢复前台时桌宠稳定落于宿主之上。
 - [ ] **增量/差分更新机制评估。** 评估在现有 Inno Setup 全量覆写安装包之外引入轻量替换或差分更新，减少小版本升级耗时。
+- [ ] **官中落地前的汉化退场准备与功能开关预留。** Google 官方 developer 已确认 Antigravity 官中即将上线：未来数周做好将内置 `Antigravity-Dream-Skin/assets/localization/zh-CN.json`（衍生自 `Antigravity-Chinese-Localization`）从核心注入解耦、按需精简或移除的准备，避免与官中双重翻译冲突；同时在设置与配置结构中保留宿主汉化切换开关，并为尚未实装的 **Omnitrix / Pie Menu 轮盘** 提前预留功能开关槽位。
+- [ ] **增强的第三方/本地主题管理、内容商店 Tag 升级与跨版本保活（路线敲定）。** 严格隔离「官方双审静态内容商店」与「用户自导入第三方主题管理」双通道：后者允许在 Chromium 渲染层通过 CDP 注入完整视觉样式与前端动效脚本（CSS / Token / `<canvas>` / 交互开关）以保留原味并实现跨 Antigravity / 猫星更新保活，不代执行 `.bat` / `.py` / `app.asar` 等系统级改包脚本（改用能力 Tag 提示由用户自行管理外置扩展），并同步升级本地管理器与内容商店的 Tag 显示；记录上游源与校验和做更新检查，首次启用第三方主题管理时强制弹出外部来源风险免责声明。
+- [ ] **额度预测与燃速看板（Clean-Room MIT 实现）。** 参考 `XziXmn/antigravity-theme`（GPL-3.0）的 UX 思路（5h / 7 天双窗口燃速估算、耗尽时间预测、趋势 KPI 与时段活跃热力图），坚持保持 Catstella **MIT** 协议与上游互操作性，由本仓独立（Clean-Room）重写实现，绝不混入 GPL 源码。
 
 ### 喵言喵语强化（规划中）
 
