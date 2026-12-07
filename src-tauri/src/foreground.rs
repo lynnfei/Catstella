@@ -38,7 +38,7 @@ mod win {
         GetWindowThreadProcessId, IsIconic, IsWindow, IsWindowVisible, MsgWaitForMultipleObjectsEx,
         PeekMessageW, SendMessageTimeoutW, SetWindowLongPtrW, SetWindowPos, TranslateMessage,
         EVENT_OBJECT_LOCATIONCHANGE, EVENT_SYSTEM_FOREGROUND, GA_ROOTOWNER, GWL_EXSTYLE,
-        GW_HWNDNEXT, GW_OWNER, HWND_BOTTOM, HWND_NOTOPMOST, HWND_TOPMOST, MONITORINFOF_PRIMARY,
+        GW_OWNER, HWND_NOTOPMOST, HWND_TOPMOST, MONITORINFOF_PRIMARY,
         MSG, PM_REMOVE, QS_ALLINPUT, SMTO_ABORTIFHUNG, SWP_ASYNCWINDOWPOS, SWP_NOACTIVATE,
         SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, WINEVENT_OUTOFCONTEXT, WM_NULL, WS_EX_APPWINDOW,
         WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
@@ -74,7 +74,57 @@ mod win {
     static DRAGGING_FLAG: AtomicBool = AtomicBool::new(false);
     static HOST_MOVING: AtomicBool = AtomicBool::new(false);
     static LAST_HOST_MOVE_MS: AtomicU64 = AtomicU64::new(0);
-    static WAKE_CHECK: AtomicBool = AtomicBool::new(false);
+    static RESTACK_AFTER_SHOW: AtomicBool = AtomicBool::new(false);
+    static Z_ORDER_EVENT: AtomicBool = AtomicBool::new(false);
+
+    pub fn request_host_restack() {
+        RESTACK_AFTER_SHOW.store(true, Ordering::Relaxed);
+    }
+
+    #[derive(Default)]
+    struct HostRestack {
+        retry: Option<std::time::Instant>,
+    }
+
+    impl HostRestack {
+        fn should_stack(
+            &mut self,
+            now: std::time::Instant,
+            available: bool,
+            activated_or_shown: bool,
+            z_order_event: bool,
+        ) -> bool {
+            if !available {
+                self.retry = None;
+                return false;
+            }
+            if activated_or_shown {
+                self.retry = Some(now + std::time::Duration::from_millis(96));
+                return true;
+            }
+            if self.retry.is_some_and(|due| now >= due) {
+                self.retry = None;
+                return true;
+            }
+            z_order_event
+        }
+    }
+
+    #[cfg(test)]
+    #[test]
+    fn restack_retries_once_after_foreground_or_show_and_cancels_without_host() {
+        let now = std::time::Instant::now();
+        let ms = |n| now + std::time::Duration::from_millis(n);
+        let mut restack = HostRestack::default();
+        assert!(restack.should_stack(now, true, true, false));
+        assert!(!restack.should_stack(ms(30), true, false, false));
+        assert!(restack.should_stack(ms(60), true, false, true));
+        assert!(restack.should_stack(ms(96), true, false, false));
+        assert!(!restack.should_stack(ms(120), true, false, false));
+        assert!(restack.should_stack(ms(130), true, true, false));
+        assert!(!restack.should_stack(ms(150), false, false, true));
+        assert!(!restack.should_stack(ms(230), true, false, false));
+    }
 
     fn now_epoch_ms() -> u64 {
         SystemTime::now()
@@ -584,7 +634,9 @@ mod win {
     }
 
     unsafe fn stack_with_host(pet: HWND, host: HWND) {
-        if pet.is_null() || IsWindow(pet) == 0 || !is_window_available(host) {
+        if pet.is_null() || IsWindow(pet) == 0 || IsWindowVisible(pet) == 0
+            || !is_window_available(host) || is_topmost(host)
+        {
             return;
         }
         // Keep the pet in the normal Z-band right above the host rather than toggling WS_EX_TOPMOST.
@@ -649,18 +701,14 @@ mod win {
         _hook: HWINEVENTHOOK,
         event: u32,
         _window: HWND,
-        _object: i32,
+        object: i32,
         _child: i32,
         _thread: u32,
         _time: u32,
     ) {
-        WAKE_CHECK.store(true, Ordering::Relaxed);
-        if (event == EVENT_SYSTEM_FOREGROUND || event == EVENT_OBJECT_REORDER)
-            && FOLLOW_ACTIVE.load(Ordering::Relaxed)
-        {
-            let pet = FOLLOW_PET.load(Ordering::Relaxed) as HWND;
-            let host = FOLLOW_HOST.load(Ordering::Relaxed) as HWND;
-            stack_with_host(pet, host);
+        // Process Z-order work after the pump has resolved the current host HWND.
+        if event == EVENT_SYSTEM_FOREGROUND || (event == EVENT_OBJECT_REORDER && object == 0) {
+            Z_ORDER_EVENT.store(true, Ordering::Relaxed);
         }
     }
 
@@ -680,6 +728,7 @@ mod win {
             let mut reorder_hook: HWINEVENTHOOK = std::ptr::null_mut();
             let mut precise_timer = false;
             let mut host_was_available = false;
+            let mut restack = HostRestack::default();
             let mut restore_generation = 0u32;
             let mut foreground_kind = "unknown".to_string();
             let mut last_validation = std::time::Instant::now()
@@ -720,6 +769,7 @@ mod win {
                     FOLLOW_PET.store(0, Ordering::Relaxed);
                     FOLLOW_HOST.store(0, Ordering::Relaxed);
                     tracked_host = std::ptr::null_mut();
+                    restack = HostRestack::default();
                     thread::sleep(std::time::Duration::from_millis(180));
                     continue;
                 }
@@ -754,15 +804,14 @@ mod win {
                 }
                 let fg_changed = fg_win != previous_foreground;
                 if fg_changed || foreground_kind == "unknown" {
-                    if fg_changed {
-                        WAKE_CHECK.store(true, Ordering::Relaxed);
-                    }
                     foreground_kind =
                         classify_foreground(fg_win, fg_pid, self_pid, &host_class, &host_proc);
                 }
-                if fg_changed {
+                let mut host_activated = false;
+                if fg_changed && !fg_win.is_null() {
                     let fg_host = GetAncestor(fg_win, GA_ROOTOWNER);
                     if is_host_window(fg_host, &host_class, &host_proc) {
+                        host_activated = true;
                         last_host = fg_host;
                     }
                 }
@@ -783,12 +832,15 @@ mod win {
                     std::ptr::null_mut()
                 };
 
+                let shown = RESTACK_AFTER_SHOW.swap(false, Ordering::Relaxed);
+                let z_order_event = Z_ORDER_EVENT.swap(false, Ordering::Relaxed);
                 if !pet_hwnd.is_null() && IsWindow(pet_hwnd) != 0 {
                     FOLLOW_PET.store(pet_hwnd as isize, Ordering::Relaxed);
                     FOLLOW_HOST.store(last_host as isize, Ordering::Relaxed);
                     FOLLOW_ACTIVE.store(!last_host.is_null(), Ordering::Relaxed);
 
-                    if tracked_host != last_host {
+                    let host_changed = tracked_host != last_host;
+                    if host_changed {
                         if !location_hook.is_null() {
                             UnhookWinEvent(location_hook);
                             location_hook = std::ptr::null_mut();
@@ -835,7 +887,8 @@ mod win {
                     if !available {
                         HOST_MOVING.store(false, Ordering::Relaxed);
                     }
-                    if available && !host_was_available {
+                    let host_restored = available && !host_was_available;
+                    if host_restored {
                         FOLLOW_LAST.store(i64::MAX, Ordering::Relaxed);
                         restore_generation = restore_generation.wrapping_add(1);
                     }
@@ -843,8 +896,14 @@ mod win {
                     if available {
                         follow_tick();
                     }
-                    stack_with_host(pet_hwnd, last_host);
-                    let _ = WAKE_CHECK.swap(false, Ordering::Relaxed);
+                    if restack.should_stack(
+                        std::time::Instant::now(),
+                        available && IsWindowVisible(pet_hwnd) != 0,
+                        host_activated || host_changed || host_restored || shown,
+                        z_order_event,
+                    ) {
+                        stack_with_host(pet_hwnd, last_host);
+                    }
                     let bounds = if available {
                         client_bounds_phys(last_host)
                     } else {
@@ -877,6 +936,7 @@ mod win {
                     FOLLOW_PET.store(0, Ordering::Relaxed);
                     FOLLOW_HOST.store(0, Ordering::Relaxed);
                     host_was_available = false;
+                    restack = HostRestack::default();
                     previous_foreground = fg_win;
 
                     let available = is_window_available(last_host);

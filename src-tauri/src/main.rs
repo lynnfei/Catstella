@@ -674,8 +674,11 @@ fn sync_visibility(app_state: &SharedApp, window: &WebviewWindow) {
         foreground::apply_tool_window_style(hwnd);
         #[cfg(target_os = "macos")]
         foreground::set_topmost(hwnd, true, false);
-        let _ = window.show();
-        app_state.runtime.lock().unwrap().window_visible = true;
+        if window.show().is_ok() {
+            app_state.runtime.lock().unwrap().window_visible = true;
+            #[cfg(windows)]
+            foreground::request_host_restack();
+        }
     }
 }
 
