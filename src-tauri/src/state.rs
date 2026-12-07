@@ -67,6 +67,7 @@ pub const ALLOWED_SETTINGS_KEYS: &[&str] = &[
     "sideQuotaOpacity",
     "easterEggs",
     "ambientChatter",
+    "pieMenuEnabled",
     "autoUpdateCheck",
     "syncCharacter",
     "syncWallpaper",
@@ -228,6 +229,7 @@ pub fn default_settings() -> Map<String, Value> {
         "hostDock": "",
         "easterEggs": true,
         "ambientChatter": false,
+        "pieMenuEnabled": false,
         "autoUpdateCheck": true,
         "clickCatAction": "talk",
         "sideQuotaEnabled": true,
@@ -418,6 +420,7 @@ pub fn sanitize_settings(input: &Map<String, Value>) -> Map<String, Value> {
         "standaloneDesktopMode",
         "easterEggs",
         "ambientChatter",
+        "pieMenuEnabled",
         "autoUpdateCheck",
         "syncCharacter",
         "syncWallpaper",
@@ -1580,9 +1583,15 @@ mod tests {
         );
 
         let mut p1 = Map::new();
+        assert_eq!(app.build_snapshot()["settings"]["pieMenuEnabled"], false);
         p1.insert("scale".into(), json!(260));
+        p1.insert("pieMenuEnabled".into(), json!(true));
         let ok = app.update_settings_transactional(&p1, false).unwrap();
         assert_eq!(ok.get("scale").unwrap().as_i64().unwrap(), 260);
+
+        assert_eq!(load_or_seed_settings(&dir.join("settings.json"), false, true)["pieMenuEnabled"], true);
+        let invalid = json!({"pieMenuEnabled": "true"});
+        assert_eq!(sanitize_settings(invalid.as_object().unwrap())["pieMenuEnabled"], false);
 
         // Make settings.json a directory so rename fails on write.
         let settings_path = dir.join("settings.json");

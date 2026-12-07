@@ -41,8 +41,7 @@ const INSPECT_SKIN_JS: &str = r#"(() => {
 
 pub const THEME_JS_RAW: &str = include_str!("../../Antigravity-Dream-Skin/src/host/theme.cjs");
 pub const LOCALIZE_JS_RAW: &str = include_str!("../../Antigravity-Dream-Skin/src/host/localize.cjs");
-pub const ZH_CN_DICT_RAW: &str =
-    include_str!("../../Antigravity-Dream-Skin/assets/localization/zh-CN.json");
+pub const ZH_CN_DICT_RAW: &str = include_str!(concat!(env!("OUT_DIR"), "/host-zh-CN.json"));
 
 const APPEARANCE_KEYS: &[&str] = &[
     "chatTint",
@@ -1280,7 +1279,7 @@ fn spawn_localization_worker<F: Fn() + Send + Sync + 'static>(
     thread::spawn(move || {
         let dict = filter_localization_dict(ZH_CN_DICT_RAW);
         let dict_count = dict.len();
-        let install_expr = build_localization_install_expression(&dict);
+        let install_expr = (!dict.is_empty()).then(|| build_localization_install_expression(&dict));
 
         let mut wake_seq = wake.current();
         let mut primary_url: Option<String> = None;
@@ -1300,9 +1299,7 @@ fn spawn_localization_worker<F: Fn() + Send + Sync + 'static>(
                     .unwrap_or("en")
                     .to_string()
             };
-            let enabled = ui_lang == "zh-CN";
-
-            if !enabled {
+            if ui_lang != "zh-CN" || install_expr.is_none() {
                 if let Some(mut c) = client.take() {
                     if let Some(ref u) = primary_url {
                         destroy_loc_in_client(&mut c, u, &mut doc_script_ids);
@@ -1315,19 +1312,21 @@ fn spawn_localization_worker<F: Fn() + Send + Sync + 'static>(
                     destroy_loc_in_client(&mut ec, &u, &mut doc_script_ids);
                     ec.close();
                 }
-                if sig_state.is_some() {
-                    sig_state = None;
+                let unavailable = ui_lang == "zh-CN";
+                let next_sig = if unavailable { "dictionary-unavailable" } else { "disabled" };
+                if sig_state.as_deref() != Some(next_sig) {
+                    sig_state = Some(next_sig.to_string());
                     set_localization_status(
                         &state,
                         on_update.as_ref(),
                         json!({
                             "applied": false,
                             "reason": Value::Null,
-                            "message": "翻译层未启用"
+                            "message": if unavailable { "沿用宿主界面语言" } else { "翻译层未启用" }
                         }),
                     );
                 }
-            } else {
+            } else if let Some(install_expr) = install_expr.as_ref() {
                 let mut found_targets = Vec::new();
                 if client.as_ref().is_none_or(CdpClient::is_closed) {
                     client = None;
@@ -1389,8 +1388,8 @@ fn spawn_localization_worker<F: Fn() + Send + Sync + 'static>(
                                     }),
                                 );
                             } else if !installed || applied_lang.as_deref() != Some("zh-CN") {
-                                install_loc_preload(c, p_url, &mut doc_script_ids, &install_expr);
-                                match c.evaluate(&install_expr, 15_000) {
+                                install_loc_preload(c, p_url, &mut doc_script_ids, install_expr);
+                                match c.evaluate(install_expr, 15_000) {
                                     Ok(res) => {
                                         applied_lang = Some("zh-CN".into());
                                         sig_state = Some("zh-CN".into());
@@ -1485,9 +1484,9 @@ fn spawn_localization_worker<F: Fn() + Send + Sync + 'static>(
                                             ec,
                                             ws_url,
                                             &mut doc_script_ids,
-                                            &install_expr,
+                                            install_expr,
                                         );
-                                        if ec.evaluate(&install_expr, 15_000).is_ok() {
+                                        if ec.evaluate(install_expr, 15_000).is_ok() {
                                             *sig = Some("zh-CN".into());
                                         }
                                     }
@@ -1563,7 +1562,9 @@ mod tests {
         assert!(!l_stripped.ends_with("module.exports={installLocalization};"));
 
         let dict = filter_localization_dict(ZH_CN_DICT_RAW);
-        assert!(dict.len() > 100);
+        for empty in ["", "{}", r#"{"$metadata":{}}"#] {
+            assert!(filter_localization_dict(empty).is_empty());
+        }
         assert!(!dict.keys().any(|k| k.starts_with('$')));
     }
 
@@ -1784,8 +1785,9 @@ mod tests {
         assert!(ev.contains(&"theme-install".to_string()), "ev={ev:?}");
         assert!(ev.contains(&"theme-appearance".to_string()), "ev={ev:?}");
         assert!(ev.contains(&"theme-destroy".to_string()), "ev={ev:?}");
-        assert!(ev.contains(&"preload-add".to_string()), "ev={ev:?}");
-        assert!(ev.contains(&"loc-install".to_string()), "ev={ev:?}");
-        assert!(ev.contains(&"loc-destroy".to_string()), "ev={ev:?}");
+        let has_dict = !filter_localization_dict(ZH_CN_DICT_RAW).is_empty();
+        for event in ["preload-add", "loc-install", "loc-destroy"] {
+            assert_eq!(ev.iter().any(|actual| actual == event), has_dict, "ev={ev:?}");
+        }
     }
 }
