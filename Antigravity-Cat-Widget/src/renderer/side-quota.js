@@ -241,22 +241,46 @@
     return Number.isFinite(deadline) && deadline <= now;
   }
 
+  const supportArgon = true;
+
+  function resolveHostQuotaPool(quota = {}, { shareArgonFiveHour = false } = {}) {
+    const q = quota || {};
+    const gemini = q.gemini || q;
+    const name = q.modelInfo?.modelName || "";
+    const percent = (value) => Number.isFinite(value) && value >= 0 && value <= 100 ? value : null;
+    const claude = q.claudeGpt;
+    const isArgon = supportArgon && /argon/i.test(name);
+    const isClaudeGpt = !isArgon && /\b(?:claude|opus|sonnet|haiku|gpt)(?=\b|\d)/i.test(name);
+    if (isClaudeGpt && (percent(claude?.fiveHour) !== null || percent(claude?.weekly) !== null)) {
+      return { pool: "claudeGpt", fiveHour: percent(claude.fiveHour), weekly: percent(claude.weekly),
+        fiveHourReset: claude.fiveHourReset || claude.resetsAt || "",
+        weeklyReset: claude.weeklyReset || claude.weeklyResetsAt || "" };
+    }
+
+    const argon = supportArgon ? q.argon : null;
+    const argonFive = isArgon && !shareArgonFiveHour ? percent(argon?.fiveHour) : null;
+    const argonWeek = isArgon ? percent(argon?.weekly) : null;
+    const geminiWeek = percent(gemini.weekly ?? q.weekly);
+    return {
+      pool: isArgon ? "argon" : "gemini",
+      fiveHour: argonFive ?? percent(gemini.fiveHour ?? q.fiveHour),
+      weekly: argonWeek ?? geminiWeek,
+      fiveHourReset: (argonFive !== null && (argon.fiveHourReset || argon.resetsAt)) || gemini.fiveHourReset || q.fiveHourReset || q.resetsAt || "",
+      weeklyReset: argonWeek !== null ? (argon.weeklyReset || argon.weeklyResetsAt || "") : (gemini.weeklyReset || q.weeklyReset || q.weeklyResetsAt || ""),
+      geminiWeek,
+      argonWeek: percent(argon?.weekly),
+    };
+  }
+
   function resolveSideQuotaMetrics(snapshot = {}, now = Date.now()) {
     const s = snapshot.settings || {};
     const q = snapshot.quotaWindows || {};
-    const gData = q.gemini || q;
-    const isArgon = Boolean(q.modelInfo?.modelName?.toLowerCase().includes("argon"));
+    const pool = resolveHostQuotaPool(q);
     const manual = s.manualQuota === true;
-
-    const agyFive = manual
-      ? finitePct(s.manualPercent)
-      : finitePct(isArgon ? (q.argon?.fiveHour ?? gData?.fiveHour ?? q.fiveHour) : (gData?.fiveHour ?? q.fiveHour));
-    const agyWeek = manual
-      ? finitePct(s.manualWeeklyPercent)
-      : finitePct(isArgon ? (q.argon?.weekly ?? gData?.weekly ?? q.weekly) : (gData?.weekly ?? q.weekly));
-
-    const agyResets = isArgon ? (q.argon?.fiveHourReset || gData?.fiveHourReset || q.fiveHourReset || q.argon?.resetsAt || q.resetsAt) : (gData?.fiveHourReset || q.fiveHourReset || q.resetsAt);
-    const agyWeekResets = isArgon ? (q.argon?.weeklyReset || q.argon?.weeklyResetsAt || gData?.weeklyReset || q.weeklyReset || q.weeklyResetsAt) : (gData?.weeklyReset || q.weeklyReset || q.weeklyResetsAt);
+    const agyFive = finitePct(manual ? s.manualPercent : pool.fiveHour);
+    const agyWeek = finitePct(manual ? s.manualWeeklyPercent : pool.weekly);
+    const agyResets = pool.fiveHourReset;
+    const agyWeekResets = pool.weeklyReset;
 
     const wc = snapshot.webCompanion || {};
     const wq = wc.quota || null;
@@ -1271,6 +1295,7 @@
     formatPctText,
     resolveGaugeAppearance,
     applyGaugeAppearance,
+    resolveHostQuotaPool,
     resolveSideQuotaMetrics,
     computeSidePlacement,
     updateGaugeMount,

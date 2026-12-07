@@ -237,7 +237,6 @@
   if(temporary){$("title").textContent=temporary.title;$("value").hidden=false;$("value").textContent=temporary.kind==="talk"?formatTalk(temporary.body):temporary.body;$("detail").hidden=!temporary.detail;$("detail").textContent=temporary.detail||"";$("meta").hidden=!temporary.meta;$("meta").textContent=temporary.meta||"";return;}
   if(selected==="quota"){
    $("quota").hidden=false;
-   $("title").textContent="Gemini Models";
    const q=snapshot.quotaWindows;
    const tag=$("model-tag");
    if(tag){
@@ -275,15 +274,16 @@
      tag.hidden=true;
     }
    }
-   const gData=q?.gemini||q;
-   const isArgon=Boolean(q?.modelInfo?.modelName?.toLowerCase().includes("argon"));
-   const hasArgonQuota=typeof q?.argon?.weekly==="number";
-   const fiveVal=s.manualQuota?s.manualPercent:gData?.fiveHour;
-   const weekVal=s.manualQuota?s.manualWeeklyPercent:(isArgon&&hasArgonQuota?q.argon.weekly:gData?.weekly);
-   const fiveReset=s.manualQuota?"":gData?.fiveHourReset||"";
-   const weekReset=s.manualQuota?"":(isArgon&&hasArgonQuota?(q.argon.weeklyReset||""):gData?.weeklyReset||"");
-   if($("label-5h"))$("label-5h").textContent=isArgon?"5 小时 (共享)":"5 小时";
-   if($("label-week"))$("label-week").textContent=isArgon?"1 周 (Argon WTU)":"1 周";
+   const quota=window.CatstellaSideQuota.resolveHostQuotaPool(q,{shareArgonFiveHour:true});
+   const isArgon=quota.pool==="argon";
+   const isClaudeGpt=quota.pool==="claudeGpt"&&!s.manualQuota;
+   $("title").textContent=isClaudeGpt?"Claude / GPT":"Gemini Models";
+   const fiveVal=s.manualQuota?s.manualPercent:quota.fiveHour;
+   const weekVal=s.manualQuota?s.manualWeeklyPercent:quota.weekly;
+   const fiveReset=s.manualQuota?"":quota.fiveHourReset;
+   const weekReset=s.manualQuota?"":quota.weeklyReset;
+   if($("label-5h"))$("label-5h").textContent=isClaudeGpt?"5 小时 (Claude / GPT)":isArgon?"5 小时 (共享)":"5 小时";
+   if($("label-week"))$("label-week").textContent=isClaudeGpt?"1 周 (Claude / GPT)":isArgon?"1 周 (Argon WTU)":"1 周";
 
    for(const [suffix,value,resetStr] of [["",fiveVal,fiveReset],["-week",weekVal,weekReset]]){
     const known=typeof value==="number";
@@ -298,7 +298,9 @@
    }
    const wc=snapshot.webCompanion;
    const webBrief=wc?.quota?(typeof wc.quota.fiveHourUsedPct==="number"?(" · Web 5h 剩余 "+Math.max(0,100-wc.quota.fiveHourUsedPct)+"%"):(wc.quota.dailyTotal?(" · Web 今日 "+wc.quota.dailyTotal+" 次"):"")):"";
-   let extraHint="";if(isArgon&&typeof gData?.weekly==="number"){extraHint=" · 通用周额度余 "+Math.round(gData.weekly)+"%";}else if(!isArgon&&hasArgonQuota){extraHint=" · 🪐 Argon 余 "+Math.round(q.argon.weekly)+"%";}
+   let extraHint="";
+   if(isArgon&&quota.geminiWeek!=null)extraHint=" · 通用周额度余 "+Math.round(quota.geminiWeek)+"%";
+   else if(!isArgon&&quota.argonWeek!=null)extraHint=" · 🪐 Argon 余 "+Math.round(quota.argonWeek)+"%";
    const mainCaption=s.manualQuota?"手动记录":q?.status==="cdp-disabled"?"未开启 AGY 调试通道 · 请在设置配置后重启 AGY":q?.stale?"上次读取 · 待更新":q?.cached?"上次读取":"";
    $("caption").textContent=mainCaption+extraHint+webBrief;
    $("meta").textContent="";

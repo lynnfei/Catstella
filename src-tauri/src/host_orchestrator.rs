@@ -69,7 +69,8 @@ pub const EXTRACT_MODEL_INFO_JS: &str = r#"function extractModelInfo(doc=documen
  if(!modelBtn)return null;
  const aria=modelBtn.getAttribute('aria-label')||'';
  const currentMatch=aria.match(/(?:current:|当前[：:])\s*(.+)$/i);
- const fullText=(currentMatch?currentMatch[1]:modelBtn.innerText).replace(/\s+/g,' ').trim();
+ const fullText=(currentMatch?.[1]||modelBtn.innerText||'').replace(/\s+/g,' ').trim()
+  .replace(/(?:[.!。]|\s[–—-])?\s+(?:applies to\s+(?:\/btw\b|(?:all |new )?messages?\b)|takes effect (?:after|on)\b).*$/i,'').trim();
  if(!fullText)return null;
  const parenMatch=fullText.match(/\(\s*(Extra\s+High|Very\s+High|XHigh|Extra|High|Medium|Low|Minimal|Max|None|Off|Extended|Auto)(?:\s+thinking)?\s*\)/i);
  const wordMatch=parenMatch?null:fullText.match(/\b(Extra\s+High|Very\s+High|XHigh|Extra|High|Medium|Low|Minimal|Max|None|Off|Extended|Auto)\b/i);
@@ -107,7 +108,8 @@ function extractModelInfo(doc=document){
  if(!modelBtn)return null;
  const aria=modelBtn.getAttribute('aria-label')||'';
  const currentMatch=aria.match(/(?:current:|当前[：:])\s*(.+)$/i);
- const fullText=(currentMatch?currentMatch[1]:modelBtn.innerText).replace(/\s+/g,' ').trim();
+ const fullText=(currentMatch?.[1]||modelBtn.innerText||'').replace(/\s+/g,' ').trim()
+  .replace(/(?:[.!。]|\s[–—-])?\s+(?:applies to\s+(?:\/btw\b|(?:all |new )?messages?\b)|takes effect (?:after|on)\b).*$/i,'').trim();
  if(!fullText)return null;
  const parenMatch=fullText.match(/\(\s*(Extra\s+High|Very\s+High|XHigh|Extra|High|Medium|Low|Minimal|Max|None|Off|Extended|Auto)(?:\s+thinking)?\s*\)/i);
  const wordMatch=parenMatch?null:fullText.match(/\b(Extra\s+High|Very\s+High|XHigh|Extra|High|Medium|Low|Minimal|Max|None|Off|Extended|Auto)\b/i);

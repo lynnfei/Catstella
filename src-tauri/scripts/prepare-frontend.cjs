@@ -118,29 +118,11 @@ function patchStagedPetScripts() {
   );
   fs.writeFileSync(personalityPath, personality, "utf8");
   const sideQuotaPath = path.join(outDir, "src/renderer/side-quota.js");
-  let sideQuota = fs.readFileSync(sideQuotaPath, "utf8").replace(/\r\n/g, "\n");
-  sideQuota = replaceRequired(
-    sideQuota,
-`    const isArgon = Boolean(q.modelInfo?.modelName?.toLowerCase().includes("argon"));
-    const manual = s.manualQuota === true;
-
-    const agyFive = manual
-      ? finitePct(s.manualPercent)
-      : finitePct(isArgon ? (q.argon?.fiveHour ?? gData?.fiveHour ?? q.fiveHour) : (gData?.fiveHour ?? q.fiveHour));
-    const agyWeek = manual
-      ? finitePct(s.manualWeeklyPercent)
-      : finitePct(isArgon ? (q.argon?.weekly ?? gData?.weekly ?? q.weekly) : (gData?.weekly ?? q.weekly));
-
-    const agyResets = isArgon ? (q.argon?.fiveHourReset || gData?.fiveHourReset || q.fiveHourReset || q.argon?.resetsAt || q.resetsAt) : (gData?.fiveHourReset || q.fiveHourReset || q.resetsAt);
-    const agyWeekResets = isArgon ? (q.argon?.weeklyReset || q.argon?.weeklyResetsAt || gData?.weeklyReset || q.weeklyReset || q.weeklyResetsAt) : (gData?.weeklyReset || q.weeklyReset || q.weeklyResetsAt);`,
-`    const manual = s.manualQuota === true;
-
-    const agyFive = manual ? finitePct(s.manualPercent) : finitePct(gData?.fiveHour ?? q.fiveHour);
-    const agyWeek = manual ? finitePct(s.manualWeeklyPercent) : finitePct(gData?.weekly ?? q.weekly);
-
-    const agyResets = gData?.fiveHourReset || q.fiveHourReset || q.resetsAt;
-    const agyWeekResets = gData?.weeklyReset || q.weeklyReset || q.weeklyResetsAt;`,
-    "side-quota.js Argon removal"
+  const sideQuota = replaceRequired(
+    fs.readFileSync(sideQuotaPath, "utf8"),
+    "const supportArgon = true;",
+    "const supportArgon = false;",
+    "side-quota.js Argon availability"
   );
   fs.writeFileSync(sideQuotaPath, sideQuota, "utf8");
 
@@ -169,32 +151,6 @@ function patchStagedPetScripts() {
   return list;
  };`,
     "renderer.cjs getPages claudeGpt"
-  );
-  renderer = replaceRequired(
-    renderer,
-`   const gData=q?.gemini||q;
-   const isArgon=Boolean(q?.modelInfo?.modelName?.toLowerCase().includes("argon"));
-   const hasArgonQuota=typeof q?.argon?.weekly==="number";
-   const fiveVal=s.manualQuota?s.manualPercent:gData?.fiveHour;
-   const weekVal=s.manualQuota?s.manualWeeklyPercent:(isArgon&&hasArgonQuota?q.argon.weekly:gData?.weekly);
-   const fiveReset=s.manualQuota?"":gData?.fiveHourReset||"";
-   const weekReset=s.manualQuota?"":(isArgon&&hasArgonQuota?(q.argon.weeklyReset||""):gData?.weeklyReset||"");
-   if($("label-5h"))$("label-5h").textContent=isArgon?"5 小时 (共享)":"5 小时";
-   if($("label-week"))$("label-week").textContent=isArgon?"1 周 (Argon WTU)":"1 周";`,
-`   const gData=q?.gemini||q;
-   const fiveVal=s.manualQuota?s.manualPercent:gData?.fiveHour;
-   const weekVal=s.manualQuota?s.manualWeeklyPercent:gData?.weekly;
-   const fiveReset=s.manualQuota?"":gData?.fiveHourReset||"";
-   const weekReset=s.manualQuota?"":gData?.weeklyReset||"";
-   if($("label-5h"))$("label-5h").textContent="5 小时";
-   if($("label-week"))$("label-week").textContent="1 周";`,
-    "renderer.cjs quota Argon removal"
-  );
-  renderer = replaceRequired(
-    renderer,
-`   let extraHint="";if(isArgon&&typeof gData?.weekly==="number"){extraHint=" · 通用周额度余 "+Math.round(gData.weekly)+"%";}else if(!isArgon&&hasArgonQuota){extraHint=" · 🪐 Argon 余 "+Math.round(q.argon.weekly)+"%";}`,
-`   const extraHint="";`,
-    "renderer.cjs extraHint Argon removal"
   );
   renderer = replaceRequired(
     renderer,

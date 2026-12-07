@@ -266,3 +266,24 @@ test('extractModelInfo ignores permissions-selector-trigger and HostQuotaAdapter
  assert.equal(b.snapshot.modelInfo.orchestrator, true);
  b.stop();
 });
+
+test('model labels omit accessibility notes before extracting thinking on both desktop adapters', () => {
+  const { readFileSync } = require('node:fs');
+  const { extractModelInfo } = require('../src/adapters/host-quota.cjs');
+  const rustSource = readFileSync(require.resolve('../../src-tauri/src/host_orchestrator.rs'), 'utf8');
+  const rustParsers = Array.from(rustSource.matchAll(/function extractModelInfo\(doc=document\)\{[\s\S]*?\n\}/g),
+    ([source]) => require('node:vm').runInNewContext('(' + source + ')'));
+  assert.equal(rustParsers.length, 2);
+  for (const parse of [extractModelInfo, ...rustParsers]) {
+    for (const [aria, label, model, thinking] of [
+      ['Model, current: Claude Sonnet 4.6 (High). Applies to /btw and messages sent after this turn', '', 'Claude Sonnet 4.6', 'High'],
+      ['', 'GPT-5.2 — Applies to new messages with Max reasoning', 'GPT-5.2', '默认'],
+      ['', 'Orchestrator (Neon)', 'Neon', '默认'],
+    ]) {
+      const selection = { getAttribute: key => key === 'aria-label' ? aria : 'model-selector-trigger', innerText: label };
+      const result = parse({ querySelector: () => selection });
+      assert.equal(result.modelName, model);
+      assert.equal(result.thinking, thinking);
+    }
+  }
+});

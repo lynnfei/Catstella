@@ -383,3 +383,21 @@ test('Web disconnect or older daily-only payload produces unknown rather than a 
   assert.equal(fallback.fiveHour, 72);
 });
 
+
+test('Claude and GPT select their own quota windows including zero and partial samples', () => {
+  const { resolveHostQuotaPool } = require('../src/renderer/side-quota.js');
+  const gemini = { fiveHour: 92, weekly: 96, weeklyReset: 'Gemini week' };
+  const claudeGpt = { fiveHour: 0, fiveHourReset: 'Claude reset', weekly: null };
+  for (const modelName of ['Claude 4', 'Sonnet 4.6', 'Opus', 'Haiku', 'GPT5', 'OpenAI GPT-5']) {
+    const quotaWindows = { gemini, claudeGpt, modelInfo: { modelName } };
+    assert.deepEqual(resolveHostQuotaPool(quotaWindows), {
+      pool: 'claudeGpt', fiveHour: 0, weekly: null, fiveHourReset: 'Claude reset', weeklyReset: '',
+    });
+    const snapshot = { quotaWindows, settings: { sideQuotaSource: 'agy' } };
+    assert.equal(resolveSideQuotaMetrics(snapshot).fiveHour, 0);
+    assert.equal(resolveSideQuotaMetrics(snapshot).weekly, null);
+    assert.equal(resolveSideQuotaMetrics({ ...snapshot, settings: { ...snapshot.settings, manualQuota: true, manualPercent: 72 } }).fiveHour, 72);
+  }
+  assert.equal(resolveHostQuotaPool({ gemini, claudeGpt, modelInfo: { modelName: 'Gemini 4' } }).weekly, 96);
+  assert.equal(resolveHostQuotaPool({ gemini, claudeGpt: { fiveHour: -1 }, modelInfo: { modelName: 'Claude' } }).fiveHour, 92);
+});
