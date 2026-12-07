@@ -357,3 +357,11 @@ test('formatted Chinese dialogue has no extraneous spaces around resolved {user}
   assert.doesNotMatch(outZayu,/杂鱼君 | 杂鱼君/,'unexpected space around 杂鱼君 in: '+outZayu);
  }
 });
+
+test('genai-pink keeps the legacy pink dialogue form', () => {
+ const dialogue=require('../assets/dialogue/zh-CN.json');
+ const read=form=>new Personality(dialogue.lines,()=>0.4,dialogue.expressionTags)
+   .sayWithMeta('idle',{category:'cosmos',form});
+ assert.deepEqual(read('genai-pink'),read('lin-cat'));
+ assert.equal(require('../assets/character-packs/genai-pink/manifest.json').id,'genai-pink');
+});

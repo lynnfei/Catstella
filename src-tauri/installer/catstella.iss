@@ -174,7 +174,7 @@ begin
     FileCopy(Source + '\' + Name, Destination + '\' + Name, True));
 end;
 
-function CopyLegacyLinCat(const Source, Destination: String): Boolean;
+function CopyLegacyPink(const Source, Destination: String): Boolean;
 var
   Extension, Name: String;
   Names: TArrayOfString;
@@ -203,14 +203,14 @@ begin
   Result := True;
 end;
 
-function CreateLinCatStagingDir(const BaseDir: String): String;
+function CreatePinkStagingDir(const BaseDir: String): String;
 var
   I: Integer;
   Candidate: String;
 begin
   Result := '';
   for I := 0 to 31 do begin
-    Candidate := BaseDir + '\.lin-cat-migration-' + IntToStr(I);
+    Candidate := BaseDir + '\.genai-pink-migration-' + IntToStr(I);
     if CreateDir(Candidate) then begin
       Result := Candidate;
       exit;
@@ -218,49 +218,54 @@ begin
   end;
 end;
 
-procedure PreserveLegacyLinCat(const AppDir, LocalAppDataDir, UserHome: String);
+procedure PreserveLegacyPink(const AppDir, LocalAppDataDir, UserHome: String);
 var
   BaseDir, Destination, Source, Staging: String;
   Candidates: TArrayOfString;
-  I: Integer;
+  I, J: Integer;
+  PackId: String;
 begin
   if UserHome = '' then exit;
   BaseDir := UserHome + '\.antigravity-cat-widget\character-packs';
-  Destination := BaseDir + '\lin-cat';
-  if DirExists(Destination) or FileExists(Destination) then exit;
+  Destination := BaseDir + '\genai-pink';
+  if DirExists(Destination) or FileExists(Destination) or
+     DirExists(BaseDir + '\lin-cat') or FileExists(BaseDir + '\lin-cat') then exit;
   SetArrayLength(Candidates, 7);
-  Candidates[0] := AppDir + '\assets\character-packs\lin-cat';
-  Candidates[1] := AppDir + '\character-packs\lin-cat';
-  Candidates[2] := AppDir + '\resources\assets\character-packs\lin-cat';
-  Candidates[3] := AppDir + '\resources\app\Antigravity-Cat-Widget\assets\character-packs\lin-cat';
-  Candidates[4] := AppDir + '\Suite\resources\app\Antigravity-Cat-Widget\assets\character-packs\lin-cat';
-  Candidates[5] := LocalAppDataDir + '\Programs\Catstella-Tauri\assets\character-packs\lin-cat';
-  Candidates[6] := LocalAppDataDir + '\Programs\Catstella\assets\character-packs\lin-cat';
-  for I := 0 to GetArrayLength(Candidates) - 1 do begin
-    Source := Candidates[I];
-    if DirExists(Source) then begin
-      if not ForceDirectories(BaseDir) then begin
-        Log('Could not create the local character directory');
-        exit;
-      end;
-      Staging := CreateLinCatStagingDir(BaseDir);
-      if Staging = '' then begin
-        Log('Could not create a staging directory for lin-cat');
-        exit;
-      end;
-      try
-        if CopyLegacyLinCat(Source, Staging) then begin
-          if RenameFile(Staging, Destination) then begin
-            Log('Archived lin-cat as a local character');
-            exit;
-          end;
+  Candidates[0] := AppDir + '\assets\character-packs';
+  Candidates[1] := AppDir + '\character-packs';
+  Candidates[2] := AppDir + '\resources\assets\character-packs';
+  Candidates[3] := AppDir + '\resources\app\Antigravity-Cat-Widget\assets\character-packs';
+  Candidates[4] := AppDir + '\Suite\resources\app\Antigravity-Cat-Widget\assets\character-packs';
+  Candidates[5] := LocalAppDataDir + '\Programs\Catstella-Tauri\assets\character-packs';
+  Candidates[6] := LocalAppDataDir + '\Programs\Catstella\assets\character-packs';
+  for J := 0 to 1 do begin
+    if J = 0 then PackId := 'genai-pink' else PackId := 'lin-cat';
+    for I := 0 to GetArrayLength(Candidates) - 1 do begin
+      Source := Candidates[I] + '\' + PackId;
+      if DirExists(Source) then begin
+        if not ForceDirectories(BaseDir) then begin
+          Log('Could not create the local character directory');
+          exit;
         end;
-        Log('Could not archive lin-cat from ' + Source);
-      finally
-        if DirExists(Staging) then DelTree(Staging, True, True, True);
+        Staging := CreatePinkStagingDir(BaseDir);
+        if Staging = '' then begin
+          Log('Could not create a staging directory for genai-pink');
+          exit;
+        end;
+        try
+          if CopyLegacyPink(Source, Staging) then begin
+            if RenameFile(Staging, Destination) then begin
+              Log('Archived genai-pink as a local character');
+              exit;
+            end;
+          end;
+          Log('Could not archive pink character from ' + Source);
+        finally
+          if DirExists(Staging) then DelTree(Staging, True, True, True);
+        end;
       end;
     end;
-  end;
+    end;
 end;
 
 procedure CurStepChanged(CurStep: TSetupStep);
@@ -270,7 +275,7 @@ var
 begin
   if CurStep = ssInstall then begin
     try
-      PreserveLegacyLinCat(ExpandConstant('{app}'), ExpandConstant('{localappdata}'), ExpandConstant('{%USERPROFILE|}'));
+      PreserveLegacyPink(ExpandConstant('{app}'), ExpandConstant('{localappdata}'), ExpandConstant('{%USERPROFILE|}'));
     except
       Log('Could not archive lin-cat: ' + GetExceptionMessage);
     end;

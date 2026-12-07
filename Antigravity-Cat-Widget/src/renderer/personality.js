@@ -59,6 +59,7 @@
  const FORM_ALIASES={
   "gemini-star-v1":"violet",
   "lin-cat":"pink",
+  "genai-pink":"pink",
   "neon-cat":"neon",
   "rainbow-cat":"rainbow"
  };

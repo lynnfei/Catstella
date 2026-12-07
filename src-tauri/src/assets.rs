@@ -593,6 +593,17 @@ pub fn wallpaper_to_snapshot_json(pack: &WallpaperPack, bridge_port: Option<u16>
     Value::Object(obj)
 }
 
+pub fn resolve_character_pack_id<'a>(packs: &'a [CharacterPack], requested: &str) -> Option<&'a str> {
+    let alternative = match requested {
+        "lin-cat" => "genai-pink",
+        "genai-pink" => "lin-cat",
+        _ => return packs.iter().find(|pack| pack.id == requested).map(|pack| pack.id.as_str()),
+    };
+    [requested, alternative].into_iter().find_map(|id| {
+        packs.iter().find(|pack| pack.id == id).map(|pack| pack.id.as_str())
+    })
+}
+
 const BUILTIN_CHARACTER: &str = "gemini-star-v1";
 const CHARACTER_FRAMES: &[&str] = &["idle", "blink", "proud", "sad", "shy"];
 
@@ -758,7 +769,8 @@ pub fn resolve_character_frame_file(
     if !is_valid_slug(pack_id) || !CHARACTER_FRAMES.contains(&frame) {
         return None;
     }
-    let pack = packs.iter().find(|p| p.id == pack_id)?;
+    let id = resolve_character_pack_id(packs, pack_id)?;
+    let pack = packs.iter().find(|p| p.id == id)?;
     if pack.dir.as_os_str().is_empty() {
         return None;
     }

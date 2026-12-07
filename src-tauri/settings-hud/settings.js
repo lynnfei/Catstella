@@ -265,7 +265,7 @@
     const ds = data.dreamSkin || {};
     const packs = data.characterPacks || [];
     const activePack = packs.find((p) => p.id === s.characterPack) || packs[0];
-    const isPink = activePack?.id === "lin-cat";
+    const isPink = ["lin-cat", "genai-pink"].includes(activePack?.id);
     document.documentElement.dataset.skin = isPink ? "pink" : "violet";
 
     const skinShort = isPink ? "粉毛基米" : activePack?.id === "gemini-star-v1" || !activePack ? "紫毛基米" : activePack.name;
@@ -321,7 +321,7 @@
       if (switcher.dataset.sig !== sig) {
         switcher.dataset.sig = sig;
         switcher.innerHTML = packs.map((p) => {
-          const shortDesc = p.id === "lin-cat" ? "粉毛基米" : (p.id === "gemini-star-v1" ? "紫毛基米" : "自定义");
+          const shortDesc = ["lin-cat", "genai-pink"].includes(p.id) ? "粉毛基米" : (p.id === "gemini-star-v1" ? "紫毛基米" : "自定义");
           return `<button type="button" class="char" data-c="${esc(p.id)}" aria-pressed="false"><img src="${esc(p.preview)}" alt=""><span><b>${esc(p.name)}</b><small>${esc(shortDesc)}</small></span></button>`;
         }).join("") + '<button type="button" class="char-more" aria-label="自定义角色" title="自定义角色" aria-haspopup="dialog">…</button>';
         switcher.querySelector(".char-more").onclick = () => $("#characterHelpDlg").showModal();

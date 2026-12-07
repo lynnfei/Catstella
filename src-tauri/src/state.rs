@@ -1,6 +1,6 @@
 use crate::assets::{
     character_pack_to_snapshot_json, compute_art_version, discover_repo_root, is_valid_slug,
-    list_character_packs, list_wallpaper_packs, next_wallpaper_id, resolve_character_frame_file,
+    list_character_packs, list_wallpaper_packs, next_wallpaper_id, resolve_character_frame_file, resolve_character_pack_id,
     resolve_wallpaper_file, select_wallpaper, wallpaper_revision, wallpaper_to_snapshot_json,
     CharacterPack, WallpaperPack,
 };
@@ -907,11 +907,11 @@ impl SharedApp {
 
         let wallpapers = list_wallpaper_packs(bundled_wallpapers_dir.as_deref(), &user_wallpapers_dir);
         let character_packs = list_character_packs(bundled_characters_dir.as_deref(), &user_characters_dir);
-        if initial_settings.get("characterPack").and_then(Value::as_str) == Some("lin-cat")
-            && !character_packs.iter().any(|pack| pack.id == "lin-cat")
+        if let Some(requested @ ("lin-cat" | "genai-pink")) =
+            initial_settings.get("characterPack").and_then(Value::as_str)
         {
-            // Preserve the requested ID on disk until the user makes another selection.
-            initial_settings.insert("characterPack".into(), json!("gemini-star-v1"));
+            let selected = resolve_character_pack_id(&character_packs, requested).unwrap_or("gemini-star-v1");
+            initial_settings.insert("characterPack".into(), json!(selected));
         }
         let art_version = compute_art_version(bundled_characters_dir.as_deref(), &user_characters_dir);
 
@@ -1333,8 +1333,10 @@ impl SharedApp {
             .and_then(|v| v.as_str())
             .unwrap_or("gemini-star-v1")
             .to_string();
-        if !rt.character_packs.iter().any(|p| p.id == selected_pack) {
-            rt.settings.insert("characterPack".into(), json!("gemini-star-v1"));
+        let resolved = resolve_character_pack_id(&rt.character_packs, &selected_pack).unwrap_or("gemini-star-v1");
+        if resolved != selected_pack {
+            let selected = json!(resolved);
+            rt.settings.insert("characterPack".into(), selected);
             let _ = atomic_write_json(&rt.settings_path, &rt.settings);
         }
     }
@@ -1406,9 +1408,10 @@ impl SharedApp {
         for (k, v) in patch {
             if k == "characterPack" {
                 if let Some(pack_id) = v.as_str() {
-                    if !rt.character_packs.iter().any(|p| p.id == pack_id) {
-                        continue;
+                    if let Some(id) = resolve_character_pack_id(&rt.character_packs, pack_id) {
+                        candidate.insert(k.clone(), json!(id));
                     }
+                    continue;
                 }
             }
             if allow_all_keys || ALLOWED_SETTINGS_KEYS.contains(&k.as_str()) {
@@ -1628,6 +1631,10 @@ mod tests {
         );
         assert_eq!(boot().build_snapshot()["settings"]["characterPack"], "gemini-star-v1");
         assert_eq!(load_or_seed_settings(&settings_path, false, true)["characterPack"], "lin-cat");
+        let pink = dir.join("character-packs/genai-pink/frames");
+        fs::create_dir_all(&pink).unwrap();
+        fs::write(pink.join("idle.webp"), []).unwrap();
+        assert_eq!(boot().build_snapshot()["settings"]["characterPack"], "genai-pink");
         let local = dir.join("character-packs/lin-cat/frames");
         fs::create_dir_all(&local).unwrap();
         fs::write(local.join("idle.webp"), []).unwrap();
