@@ -636,7 +636,7 @@
     </footer>
   </dialog>
 
-  <dialog id="characterHelpDlg" class="hud-dialog char-help" aria-labelledby="charHelpTitle">
+  <dialog id="characterHelpDlg" class="hud-dialog char-help" closedby="any" aria-labelledby="charHelpTitle">
     <div class="dlg-head">
       <h3 id="charHelpTitle">自定义角色</h3>
       <form method="dialog"><button type="submit" class="close small" aria-label="关闭指引">✕</button></form>
@@ -656,16 +656,40 @@
 
   <dialog id="releaseNotesDlg" class="hud-dialog rn-dialog" closedby="any" aria-labelledby="rnTitle">
     <div class="dlg-head rn-hero" id="rnHero">
-      <svg class="rn-pattern" viewBox="0 0 520 154" preserveAspectRatio="xMaxYMid slice" aria-hidden="true">
+      <svg class="rn-pattern" viewBox="0 0 540 160" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+        <defs>
+          <radialGradient id="rnGlowA" cx="80%" cy="42%" r="48%">
+            <stop offset="0%" stop-color="currentColor" stop-opacity=".42"/>
+            <stop offset="55%" stop-color="currentColor" stop-opacity=".12"/>
+            <stop offset="100%" stop-color="currentColor" stop-opacity="0"/>
+          </radialGradient>
+          <radialGradient id="rnGlowB" cx="18%" cy="15%" r="45%">
+            <stop offset="0%" stop-color="#ffffff" stop-opacity=".22"/>
+            <stop offset="100%" stop-color="#ffffff" stop-opacity="0"/>
+          </radialGradient>
+          <pattern id="rnGrid" width="28" height="28" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+            <path d="M 28 0 L 0 0 0 28" fill="none" stroke="currentColor" stroke-width=".6" stroke-opacity=".16"/>
+          </pattern>
+        </defs>
+        <rect width="540" height="160" fill="url(#rnGrid)"/>
+        <rect width="540" height="160" fill="url(#rnGlowA)"/>
+        <rect width="540" height="160" fill="url(#rnGlowB)"/>
         <g fill="none" stroke="currentColor">
-          <circle cx="421" cy="72" r="43" opacity=".74"/>
-          <circle cx="421" cy="72" r="58" opacity=".30"/>
-          <circle cx="421" cy="72" r="82" stroke-dasharray="2 7" opacity=".46"/>
-          <ellipse cx="421" cy="72" rx="90" ry="22" transform="rotate(-29 421 72)" opacity=".68"/>
-          <path d="M421 46Q425 68 447 72Q425 76 421 98Q417 76 395 72Q417 68 421 46Z" fill="currentColor" opacity=".88"/>
-          <path d="M309 99v16m-8-8h16M348 26v14m-7-7h14M486 23v16m-8-8h16M474 113v10m-5-5h10" opacity=".64"/>
-          <path d="M286 116H324L365 75M454 106L484 136H520M348 33H374L395 13H455" opacity=".38"/>
-          <circle cx="366" cy="103" r="3" fill="currentColor"/><circle cx="489" cy="49" r="2" fill="currentColor"/>
+          <circle cx="432" cy="76" r="38" stroke-width="1.15" opacity=".78"/>
+          <circle cx="432" cy="76" r="56" stroke-width=".9" opacity=".34"/>
+          <circle cx="432" cy="76" r="78" stroke-width="1" stroke-dasharray="2 6" opacity=".52"/>
+          <circle cx="432" cy="76" r="102" stroke-width=".75" stroke-dasharray="1 10" opacity=".28"/>
+          <ellipse cx="432" cy="76" rx="98" ry="23" stroke-width="1.1" transform="rotate(-24 432 76)" opacity=".72"/>
+          <ellipse cx="432" cy="76" rx="74" ry="16" stroke-width=".8" transform="rotate(18 432 76)" opacity=".36"/>
+          <path d="M432 48Q436 72 460 76Q436 80 432 104Q428 80 404 76Q428 72 432 48Z" fill="currentColor" stroke="none" opacity=".92"/>
+          <path d="M322 44Q324 54 334 56Q324 58 322 68Q320 58 310 56Q320 54 322 44Z" fill="#ffffff" stroke="none" opacity=".78"/>
+          <path d="M276 112Q277.5 119 284 120.5Q277.5 122 276 129Q274.5 122 268 120.5Q274.5 119 276 112Z" fill="currentColor" stroke="none" opacity=".75"/>
+          <path d="M498 22Q499.5 29 506 30.5Q499.5 32 498 39Q496.5 32 490 30.5Q496.5 29 498 22Z" fill="#ffffff" stroke="none" opacity=".70"/>
+          <path d="M242 126H298L340 84H368M462 110L496 142H540M338 28H378L402 10H470" stroke-width=".9" opacity=".36"/>
+          <circle cx="340" cy="84" r="2.5" fill="#ffffff" stroke="none" opacity=".82"/>
+          <circle cx="378" cy="28" r="2.2" fill="currentColor" stroke="none" opacity=".75"/>
+          <circle cx="496" cy="142" r="2.2" fill="#ffffff" stroke="none" opacity=".68"/>
+          <circle cx="298" cy="126" r="2" fill="currentColor" stroke="none" opacity=".65"/>
         </g>
       </svg>
       <img id="rnBanner" class="rn-banner" alt="" hidden>

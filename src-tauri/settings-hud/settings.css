@@ -1878,28 +1878,51 @@ code { font-family: "Cascadia Mono", "Consolas", monospace; }
 }
 
 .rn-dialog {
-  width: min(92vw, 540px);
-  max-height: min(84vh, 560px);
-  padding: 20px 22px;
+  width: min(92vw, 560px);
+  max-height: min(86vh, 600px);
+  padding: 18px 20px 20px;
   gap: 14px;
 }
 .rn-list {
   margin: 0;
-  padding: 12px 14px 12px 26px;
+  padding: 6px;
+  list-style: none;
   border-radius: 14px;
   background: var(--card);
   border: 1px solid var(--line);
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  max-height: min(52vh, 360px);
+  gap: 6px;
+  max-height: min(50vh, 340px);
   overflow-y: auto;
   color: var(--ink);
   font-size: 12.5px;
-  line-height: 1.55;
+  line-height: 1.6;
 }
-.rn-list li::marker {
+.rn-list li {
+  position: relative;
+  padding: 9px 12px 9px 26px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--bg) 52%, transparent);
+  border: 1px solid color-mix(in srgb, var(--line) 75%, transparent);
+  transition: border-color 160ms ease, background-color 160ms ease;
+}
+.rn-list li:hover {
+  border-color: color-mix(in srgb, var(--accent) 42%, var(--line));
+  background: color-mix(in srgb, var(--accent) 6%, var(--bg));
+}
+.rn-list li::before {
+  content: "✦";
+  position: absolute;
+  left: 10px;
+  top: 9px;
   color: var(--accent);
+  font-size: 11px;
+  line-height: 1.6;
+}
+.rn-item-lead {
+  color: var(--ink);
+  font-weight: 700;
 }
 
 .char-more {
@@ -1979,19 +2002,21 @@ code { font-family: "Cascadia Mono", "Consolas", monospace; }
 
 .rn-dialog { overflow-y: auto; }
 .rn-hero {
-  --rn-color: #b492fa;
+  --rn-color: #c2a2ff;
   position: relative;
-  min-height: 118px;
+  min-height: 138px;
+  padding: 16px 18px;
   isolation: isolate;
   align-items: flex-start;
   overflow: hidden;
-  border: 0;
-  border-radius: 14px;
+  border: 1px solid rgba(255, 255, 255, .14);
+  border-radius: 16px;
   color: #fff;
-  background: linear-gradient(125deg, #201834, #30234e);
+  background: linear-gradient(132deg, #1b1332 0%, #2d1e54 52%, #1d2852 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .18), 0 8px 24px rgba(20, 14, 42, .22);
 }
-.rn-hero[data-theme="ocean"] { --rn-color: #87d5f0; background: linear-gradient(125deg, #142638, #1c4257); }
-.rn-hero[data-theme="rose"] { --rn-color: #f1a8cb; background: linear-gradient(125deg, #33203c, #562d51); }
+.rn-hero[data-theme="ocean"] { --rn-color: #82d9f8; background: linear-gradient(132deg, #102034 0%, #193b56 54%, #152b4a 100%); }
+.rn-hero[data-theme="rose"] { --rn-color: #f6b0d2; background: linear-gradient(132deg, #2e1836 0%, #52244c 54%, #2b1d47 100%); }
 .rn-pattern, .rn-banner { position: absolute; inset: 0; width: 100%; height: 100%; }
 .rn-pattern { color: var(--rn-color); z-index: -3; }
 .rn-banner { object-fit: cover; z-index: -2; }
@@ -2000,17 +2025,46 @@ code { font-family: "Cascadia Mono", "Consolas", monospace; }
   position: absolute;
   inset: 0;
   z-index: -1;
-  background: linear-gradient(90deg, #141025e8, #14102522);
+  background: linear-gradient(96deg, rgba(16, 12, 32, .88) 0%, rgba(16, 12, 32, .52) 56%, rgba(16, 12, 32, .12) 100%);
 }
-.rn-heading { align-self: end; }
-.rn-heading .store-badge { color: #fff; background: #201b32c9; border-color: #ffffff5e; }
-.rn-hero .close { flex: none; margin-left: 10px; }
+.rn-heading {
+  align-self: end;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-width: 78%;
+}
+.rn-heading h3 {
+  margin: 0;
+  font-size: 18px;
+  letter-spacing: -.01em;
+  text-shadow: 0 2px 10px rgba(10, 6, 24, .42);
+}
+.rn-heading .store-badge {
+  align-self: flex-start;
+  color: #fff;
+  background: rgba(255, 255, 255, .14);
+  border-color: rgba(255, 255, 255, .30);
+  backdrop-filter: blur(8px);
+}
+.rn-hero .close {
+  flex: none;
+  margin-left: auto;
+  color: #fff;
+  background: rgba(18, 14, 34, .54);
+  border-color: rgba(255, 255, 255, .24);
+  backdrop-filter: blur(8px);
+}
+.rn-hero .close:hover, .rn-hero .close:focus-visible {
+  background: rgba(255, 255, 255, .22);
+  border-color: rgba(255, 255, 255, .45);
+}
 
 @media (prefers-reduced-motion: no-preference) {
   html:not([data-reduced-motion]) .rn-dialog {
     opacity: 0;
-    transform: translateY(8px) scale(.98);
-    transition: opacity 180ms ease, transform 220ms ease, display 220ms allow-discrete, overlay 220ms allow-discrete;
+    transform: translateY(12px) scale(.97);
+    transition: opacity 200ms cubic-bezier(.22, 1, .36, 1), transform 260ms cubic-bezier(.22, 1, .36, 1), display 260ms allow-discrete, overlay 260ms allow-discrete;
   }
   html:not([data-reduced-motion]) .rn-dialog[open] {
     opacity: 1;
@@ -2018,22 +2072,29 @@ code { font-family: "Cascadia Mono", "Consolas", monospace; }
   }
   html:not([data-reduced-motion]) .rn-dialog::backdrop {
     background-color: transparent;
-    transition: background-color 220ms ease, display 220ms allow-discrete, overlay 220ms allow-discrete;
+    backdrop-filter: blur(0px);
+    transition: background-color 240ms ease, backdrop-filter 240ms ease, display 240ms allow-discrete, overlay 240ms allow-discrete;
   }
-  html:not([data-reduced-motion]) .rn-dialog[open]::backdrop { background-color: rgba(0, 0, 0, .52); }
+  html:not([data-reduced-motion]) .rn-dialog[open]::backdrop {
+    background-color: rgba(12, 9, 24, .52);
+    backdrop-filter: blur(5px);
+  }
   @starting-style {
     html:not([data-reduced-motion]) .rn-dialog[open] {
       opacity: 0;
-      transform: translateY(8px) scale(.98);
+      transform: translateY(12px) scale(.97);
     }
-    html:not([data-reduced-motion]) .rn-dialog[open]::backdrop { background-color: transparent; }
+    html:not([data-reduced-motion]) .rn-dialog[open]::backdrop {
+      background-color: transparent;
+      backdrop-filter: blur(0px);
+    }
   }
-  html:not([data-reduced-motion]) .rn-dialog[open] .rn-list li { animation: rn-item-in 180ms ease-out var(--rn-delay, 0ms) both; }
+  html:not([data-reduced-motion]) .rn-dialog[open] .rn-list li { animation: rn-item-in 240ms cubic-bezier(.22, 1, .36, 1) var(--rn-delay, 0ms) both; }
   html:not([data-reduced-motion]) .rn-list li:nth-child(2) { --rn-delay: 35ms; }
   html:not([data-reduced-motion]) .rn-list li:nth-child(3) { --rn-delay: 70ms; }
   html:not([data-reduced-motion]) .rn-list li:nth-child(n+4) { --rn-delay: 105ms; }
 }
 @keyframes rn-item-in {
-  from { opacity: 0; transform: translateY(4px); }
+  from { opacity: 0; transform: translateY(6px); }
   to { opacity: 1; transform: translateY(0); }
 }

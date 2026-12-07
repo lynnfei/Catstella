@@ -1960,7 +1960,13 @@
     }
     const list = $("#rnList");
     if (list) {
-      list.innerHTML = notes.items.map((item) => `<li>${esc(String(item || ""))}</li>`).join("");
+      list.innerHTML = notes.items.map((raw) => {
+        const text = String(raw || "");
+        const m = text.match(/^([^：:]{2,28}[：:])\s*(.+)$/);
+        return m
+          ? `<li><strong class="rn-item-lead">${esc(m[1])}</strong> ${esc(m[2])}</li>`
+          : `<li>${esc(text)}</li>`;
+      }).join("");
     }
     if ($("#rnClose")) $("#rnClose").onclick = () => dlg.close();
     if ($("#rnConfirm")) $("#rnConfirm").onclick = () => dlg.close();

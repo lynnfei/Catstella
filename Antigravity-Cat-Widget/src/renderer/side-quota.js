@@ -250,7 +250,7 @@
     const percent = (value) => Number.isFinite(value) && value >= 0 && value <= 100 ? value : null;
     const claude = q.claudeGpt;
     const isArgon = supportArgon && /argon/i.test(name);
-    const isClaudeGpt = !isArgon && /\b(?:claude|opus|sonnet|haiku|gpt)(?=\b|\d)/i.test(name);
+    const isClaudeGpt = !isArgon && /\b(?:claude|opus|sonnet|haiku|gpt|o[134])(?=\b|\d|-)/i.test(name);
     if (isClaudeGpt && (percent(claude?.fiveHour) !== null || percent(claude?.weekly) !== null)) {
       return { pool: "claudeGpt", fiveHour: percent(claude.fiveHour), weekly: percent(claude.weekly),
         fiveHourReset: claude.fiveHourReset || claude.resetsAt || "",
