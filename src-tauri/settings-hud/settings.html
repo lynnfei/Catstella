@@ -224,6 +224,22 @@
               <div class="walls" id="walls"></div>
             </div>
 
+            <section class="card local-theme-card" aria-labelledby="localThemeTitle">
+              <h3 id="localThemeTitle">本地第三方主题</h3>
+              <p class="desc">导入自有主题，可检查上游版本。应用时会暂停内置 Dream Skin。</p>
+              <div class="pillrow">
+                <button type="button" class="pill" id="themesOpen">打开目录</button>
+                <button type="button" class="pill" id="themesImport">导入文件夹</button>
+                <button type="button" class="pill" id="themesFiles">导入清单与资源</button>
+                <button type="button" class="pill" id="themesRefresh">扫描主题</button>
+                <button type="button" class="pill" id="themesDisable" hidden>停用当前主题</button>
+              </div>
+              <input type="file" id="themesFolderInput" webkitdirectory multiple hidden>
+              <input type="file" id="themesFilesInput" multiple hidden>
+              <div id="themesList" class="local-theme-list"></div>
+              <output id="themesStatus" aria-live="polite"></output>
+            </section>
+
             <div class="grid">
               <div class="card">
                 <span class="ico" aria-hidden="true">☀</span>
@@ -646,6 +662,19 @@
       </div>
       <button type="button" class="store-cta" id="immApply">✦ 立即应用</button>
     </footer>
+  </dialog>
+
+  <dialog id="themeRiskDlg" class="hud-dialog char-help" aria-labelledby="themeRiskTitle">
+    <div class="dlg-head"><h3 id="themeRiskTitle">确认第三方主题风险</h3></div>
+    <div class="dlg-body">
+      <p id="themeRiskPack"></p>
+      <p>第三方主题来自外部来源，未经 Catstella 官方逐行安全审计。外部脚本和配套扩展可能造成恶意软件感染、数据丢失或兼容性问题。使用者与原作者自行承担相关后果，Catstella 概不负责。</p>
+      <p>视觉脚本仅在隔离画布中运行。包内本机脚本、外置扩展及改包工具须由你按原仓库说明自行判断和管理。</p>
+      <form method="dialog" class="pillrow">
+        <button class="pill" value="cancel" autofocus>取消</button>
+        <button class="store-cta" value="confirm">我了解风险，启用主题</button>
+      </form>
+    </div>
   </dialog>
 
   <dialog id="characterHelpDlg" class="hud-dialog char-help" closedby="any" aria-labelledby="charHelpTitle">

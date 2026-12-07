@@ -17,6 +17,7 @@ mod settings_window;
 mod startup;
 mod state;
 mod transcript;
+mod third_party;
 
 use companion_bridge::BridgeSyncEffect;
 use foreground::ForegroundUpdate;
@@ -1399,6 +1400,31 @@ async fn widget_online(
     Ok(res)
 }
 
+fn local_theme_action(state: &SharedApp, action: &str, payload: Option<Value>) -> Result<Value, String> {
+    let payload = payload.unwrap_or(Value::Null);
+    let root = state.runtime.lock().unwrap().third_party_dir.clone();
+    match action {
+        "themes-list" => Ok(json!({"items":third_party::list(&root)})),
+        "themes-open" => Ok(json!({"ok":online::open_directory(&root)})),
+        "themes-import" => third_party::import(&root, &payload),
+        "themes-check" => {
+            let theme = third_party::load(&root, payload["id"].as_str().ok_or("缺少主题 ID")?)?;
+            third_party::check_update(&theme)
+        }
+        "themes-activate" => {
+            let theme = third_party::load(&root, payload["id"].as_str().ok_or("缺少主题 ID")?)?;
+            if payload["digest"] != theme.digest { return Err("主题文件已变更，请刷新后重新确认".into()); }
+            state.set_third_party_theme(Some(Arc::new(theme)), payload["confirmed"] == true)?;
+            Ok(json!({"ok":true}))
+        }
+        "themes-disable" => {
+            state.set_third_party_theme(None, false)?;
+            Ok(json!({"ok":true}))
+        }
+        _ => Err("未知主题操作".into()),
+    }
+}
+
 #[tauri::command]
 async fn widget_host(
     app: AppHandle,
@@ -1414,6 +1440,17 @@ async fn widget_host(
     let allow_probe = host_mgr.allow_host_probe;
     let explicit_port = host_mgr.explicit_port;
     match action.as_str() {
+        "themes-list" | "themes-open" | "themes-import" | "themes-activate" | "themes-disable" | "themes-check" => {
+            let arc = Arc::clone(state.inner());
+            let task_action = action.clone();
+            let result = tauri::async_runtime::spawn_blocking(move || local_theme_action(&arc, &task_action, payload))
+                .await.map_err(|e| e.to_string())??;
+            if matches!(action.as_str(), "themes-activate" | "themes-disable") {
+                notify_host_changed(&app);
+                broadcast_snapshot(&app, &state);
+            }
+            Ok(result)
+        }
         "diagnose" => {
             if !allow_probe {
                 let diag = state.runtime.lock().unwrap().host_diagnostic.clone();

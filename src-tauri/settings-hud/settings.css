@@ -2129,3 +2129,27 @@ code { font-family: "Cascadia Mono", "Consolas", monospace; }
   background: color-mix(in srgb, var(--accent) var(--activity-level, 0%), var(--card-2));
 }
 .forecast-time { display: flex; justify-content: space-between; gap: 6px; }
+
+.local-theme-card { margin: 12px 0; }
+.local-theme-card output { display: block; color: var(--soft); margin-top: 8px; }
+.local-theme-list { display: grid; gap: 8px; margin-top: 8px; }
+.local-theme-row {
+  display: grid;
+  gap: 6px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--card-2);
+  overflow-wrap: anywhere;
+}
+.local-theme-row .desc { margin: 0; }
+.capability-tags { display: flex; flex-wrap: wrap; gap: 4px; }
+.capability-tag {
+  width: fit-content;
+  padding: 1px 6px;
+  color: var(--ink);
+  background: var(--card-2);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  font-size: 10px;
+}

@@ -409,6 +409,7 @@
   }
 
   function renderSkinPage() {
+    if (renderedThemeActive !== (data.thirdPartyActive || "")) renderLocalThemes();
     const s = data.settings || {};
     const ds = data.dreamSkin || {};
     const walls = data.wallpapers || [];
@@ -573,7 +574,8 @@
       else {
         info.push(sample.rate.toFixed(1) + "% / 小时");
         if (sample.resetAt && sample.etaAt && sample.etaAt >= sample.resetAt) info.push("预计可撑至重置");
-        else if (sample.etaAt) info.push("预计 " + minutesText(sample.etaAt - now) + " 后耗尽");
+        else if (sample.etaAt > now) info.push("预计 " + minutesText(sample.etaAt - now) + " 后耗尽");
+        else if (sample.etaAt) info.push("预测时间已过，等待新样本");
       }
       if (live && sample.resetAt > now) info.push("重置还有 " + minutesText(sample.resetAt - now));
       $("#forecast" + id + "Detail").textContent = info.join(" · ");
@@ -735,6 +737,22 @@
     return false;
   }
 
+  function storeCapabilities(entry) {
+    const labels = new Map([
+      ["visual","纯视觉"], ["static","纯视觉"], ["纯视觉","纯视觉"],
+      ["wallpaper-pack","系列壁纸"], ["系列壁纸","系列壁纸"],
+      ["animated","动态视觉"], ["dynamic-visual","动态视觉"], ["动态视觉","动态视觉"],
+    ]);
+    const capabilities = new Set(["纯视觉"]);
+    if (entry.kind === "wallpaper" && entry.isPack) capabilities.add("系列壁纸");
+    for (const item of entry.frames) {
+      if (Array.isArray(item.tags)) {
+        item.tags.forEach(tag => { if (labels.has(tag)) capabilities.add(labels.get(tag)); });
+      }
+    }
+    return [...capabilities];
+  }
+
   function groupStoreEntries(items) {
     const map = new Map();
     for (const item of items) {
@@ -757,13 +775,14 @@
       entry.frames.sort((a, b) => (a.pack?.position || 0) - (b.pack?.position || 0));
       entry.isPack = entry.frames.length > 1;
       entry.lead = entry.frames[0];
+      entry.capabilities = storeCapabilities(entry);
       entry.preview = entry.lead?.preview || "";
       entry.updatedAt = entry.frames.reduce((latest, it) => ((it.updatedAt || "") > latest ? (it.updatedAt || "") : latest), "");
       entry.description = entry.isPack
         ? `系列图包 · 共 ${entry.frames.length} 张壁纸`
         : (entry.lead?.description || "Catstella 扩展内容资产");
       entry.searchText = [
-        entry.title,
+        entry.title, ...entry.capabilities,
         ...entry.frames.flatMap((it) => [it.name || "", it.description || "", it.credit || "", it.author || ""])
       ].join(" ").toLowerCase();
     }
@@ -1011,7 +1030,7 @@
     const entryById = new Map(entries.map((e) => [e.id, e]));
 
     const featured = entries.find((x) => x.kind === "wallpaper") || entries[0];
-    const heroSignature = JSON.stringify(featured ? [featured.id, featured.title, featured.description, featured.preview, featured.frames.length] : null);
+    const heroSignature = JSON.stringify(featured ? [featured.id, featured.title, featured.description, featured.preview, featured.capabilities, featured.frames.length] : null);
     if (featured && storeHeroSignature !== heroSignature) {
       if ($("#storeHeroTitle")) $("#storeHeroTitle").textContent = featured.title || "精选资产";
       if ($("#storeHeroDesc")) $("#storeHeroDesc").textContent = featured.description || "Catstella 在线内容包";
@@ -1042,7 +1061,7 @@
     const grid = $("#storeGrid");
     if (!grid) return;
     const signature = JSON.stringify([catalogOffline, activeStoreCat, q, [...newCatalogIds].sort(),
-      list.map((entry) => [entry.id, entry.kind, entry.title, entry.description, entry.preview, entry.frames.map((f) => f.id)])]);
+      list.map((entry) => [entry.id, entry.kind, entry.title, entry.description, entry.preview, entry.capabilities, entry.frames.map((f) => f.id)])]);
     if (storeGridSignature !== signature) {
       const focused = grid.contains(document.activeElement) ? document.activeElement : null;
       const focusedId = focused?.closest(".store-card")?.dataset.sid;
@@ -1080,6 +1099,7 @@
                 </div>
                 <h4>${esc(entry.title)}</h4>
                 <p>${esc(entry.description)}</p>
+                <div class="capability-tags">${entry.capabilities.map((tag) => '<span class="capability-tag">' + esc(tag) + '</span>').join("")}</div>
                 <div class="store-credit-line" title="${esc(credit.raw)}">✦ ${esc(credit.short)}</div>
                 <div class="store-actions">
                   <button type="button" class="pill" data-detail="${esc(entry.id)}">详情</button>
@@ -1280,6 +1300,7 @@
     if (meta) {
       const chips = [];
       chips.push(active ? "✓ 使用中" : (installed ? "已安装本地" : "在线待下载"));
+      chips.push(...entry.capabilities);
       const sz = formatBytes(item.size);
       if (sz) chips.push(sz);
       if (item.updatedAt) chips.push(`更新 ${item.updatedAt}`);
@@ -1440,7 +1461,159 @@
     renderActivePage(activePage);
   }
 
+  let localThemes = [];
+  let renderedThemeActive;
+  let themeRequest = 0;
+  let pendingTheme;
+  const themeStatus = (message) => { $("#themesStatus").textContent = message; };
+
+  function renderLocalThemes() {
+    const active = data.thirdPartyActive || "";
+    renderedThemeActive = active;
+    $("#themesDisable").hidden = !active && !data.settings?.thirdPartyTheme?.id;
+    const node = $("#themesList");
+    node.replaceChildren(...localThemes.map((theme) => {
+      const article = document.createElement("article");
+      article.className = "local-theme-row";
+      const title = document.createElement("b");
+      title.textContent = theme.name + (active === theme.id ? " · 使用中" : "");
+      article.append(title);
+      const tags = document.createElement("div");
+      tags.className = "capability-tags";
+      for (const tag of theme.tags || []) {
+        const chip = document.createElement("span");
+        chip.className = "capability-tag";
+        chip.textContent = tag;
+        tags.append(chip);
+      }
+      article.append(tags);
+      const details = document.createElement("p");
+      details.className = "desc";
+      details.textContent = theme.error || [
+        theme.version && ("版本 " + theme.version),
+        theme.sourceRepo,
+        theme.sha256 && ("SHA-256 " + theme.sha256),
+        theme.tags?.some(tag => tag.includes("外置")) && "含本机脚本／外置扩展，Catstella 不代执行，请按原仓库自行管理。",
+      ].filter(Boolean).join(" · ");
+      if (details.textContent) article.append(details);
+      const actions = document.createElement("div");
+      actions.className = "pillrow";
+      const addButton = (text, onClick) => {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "pill";
+        button.textContent = text;
+        button.onclick = onClick;
+        actions.append(button);
+      };
+      if (!theme.error && (active !== theme.id || data.settings?.thirdPartyTheme?.digest !== theme.digest)) {
+        addButton(active === theme.id ? "重新确认" : "启用", () => selectLocalTheme(theme));
+      }
+      if (!theme.error && theme.sourceRepo) addButton("检查更新", () => void checkLocalTheme(theme));
+      if (actions.childElementCount) article.append(actions);
+      return article;
+    }));
+  }
+
+  async function refreshLocalThemes() {
+    const request = ++themeRequest;
+    try {
+      const result = await api.host("themes-list");
+      if (request !== themeRequest) return;
+      localThemes = Array.isArray(result?.items) ? result.items : [];
+      renderLocalThemes();
+      themeStatus(localThemes.length ? "已扫描 " + localThemes.length + " 个本地主题" : "还没有本地主题");
+    } catch (err) { if (request === themeRequest) themeStatus(String(err?.message || err)); }
+  }
+
+  async function activateLocalTheme(theme, confirmed) {
+    try {
+      await api.host("themes-activate", {id: theme.id, digest: theme.digest, confirmed});
+      themeStatus("已选择「" + theme.name + "」 · 等待宿主应用");
+    } catch (err) { themeStatus(String(err?.message || err)); }
+  }
+
+  function selectLocalTheme(theme) {
+    if (!data.settings?.thirdPartyThemesAccepted || theme.scripted) {
+      pendingTheme = theme;
+      const dialog = $("#themeRiskDlg");
+      $("#themeRiskPack").textContent = "将启用「" + theme.name + "」。";
+      dialog.returnValue = "cancel";
+      dialog.showModal();
+      return;
+    }
+    void activateLocalTheme(theme, false);
+  }
+
+  async function checkLocalTheme(theme) {
+    themeStatus("正在检查「" + theme.name + "」");
+    try {
+      const upstream = await api.host("themes-check", {id: theme.id});
+      const version = upstream.versionChanged == null ? "本地版本未填写" : upstream.versionChanged ? "与本地版本不同" : "版本一致";
+      const hash = upstream.shaChanged == null ? "SHA-256 无法比对" : upstream.shaChanged ? "SHA-256 已变化" : "SHA-256 一致";
+      themeStatus("上游 " + upstream.version + " · " + version + " · " + hash);
+    } catch (err) { themeStatus(String(err?.message || err)); }
+  }
+
+  async function importLocalTheme(selected) {
+    try {
+      const files = {};
+      let externalAddons = false;
+      let bytes = 0;
+      if (selected.length > 256) throw Error("所选目录文件过多");
+      for (const file of selected) {
+        const relative = file.webkitRelativePath ? file.webkitRelativePath.split("/").slice(1).join("/") : file.name;
+        if (/\.(?:bat|cmd|py|ps1|exe|dll|asar|vsix|crx|xpi)$/i.test(file.name) || /^readme/i.test(file.name)) {
+          externalAddons = true;
+          continue;
+        }
+        if (!/^(?:theme\.json|[a-z0-9][\w.-]*\.(?:css|js)|(?:assets\/)?[a-z0-9][\w.-]*\.(?:png|jpe?g|webp|svg))$/i.test(relative)) continue;
+        bytes += file.size;
+        if (bytes > 2 * 1024 * 1024 || Object.hasOwn(files, relative)) throw Error("主题过大或文件名重复");
+        const result = await new Promise((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(reader.result);
+          reader.onerror = () => reject(Error("无法读取主题文件"));
+          reader.readAsDataURL(file);
+        });
+        files[relative] = result.slice(result.indexOf(",") + 1);
+      }
+      if (!Object.hasOwn(files, "theme.json")) throw Error("未找到 theme.json");
+      await api.host("themes-import", {files, externalAddons});
+      await refreshLocalThemes();
+      themeStatus("已导入本地主题");
+    } catch (err) { themeStatus(String(err?.message || err)); }
+  }
+
+  function bindLocalThemes() {
+    $("#themesOpen").onclick = async () => {
+      try {
+        if (!(await api.host("themes-open"))?.ok) themeStatus("无法打开本地主题目录");
+      } catch (err) { themeStatus(String(err?.message || err)); }
+    };
+    $("#themesRefresh").onclick = () => void refreshLocalThemes();
+    $("#themesImport").onclick = () => $("#themesFolderInput").click();
+    $("#themesFiles").onclick = () => $("#themesFilesInput").click();
+    for (const id of ["themesFolderInput", "themesFilesInput"]) {
+      $("#" + id).onchange = (event) => {
+        if (event.target.files.length) void importLocalTheme([...event.target.files]);
+        event.target.value = "";
+      };
+    }
+    $("#themesDisable").onclick = async () => {
+      try {
+        await api.host("themes-disable");
+        themeStatus("已停用本地主题");
+      } catch (err) { themeStatus(String(err?.message || err)); }
+    };
+    $("#themeRiskDlg").onclose = (event) => {
+      if (event.target.returnValue === "confirm" && pendingTheme) void activateLocalTheme(pendingTheme, true);
+      pendingTheme = null;
+    };
+  }
+
   function bindAll() {
+    bindLocalThemes();
     initSwitchFallback();
     attachDialogLightDismiss($("#storeDlg"));
     attachDialogLightDismiss($("#immersiveDlg"));

@@ -34,6 +34,7 @@ const shared = path.join(root, 'Antigravity-Cat-Widget/src/renderer');
           kind: 'wallpaper',
           name: `系列图 ${pos}`,
           description: `Series frame ${pos}`,
+          tags: pos === 1 ? ['dynamic-visual'] : [],
           credit: '原作：森山白月（B站 UID 2146089，授权 Catstella 使用与分发）',
           size: 1246121,
           updatedAt: '2026-11-07',
@@ -90,6 +91,8 @@ const shared = path.join(root, 'Antigravity-Cat-Widget/src/renderer');
       };
     });
     assert.deepEqual(packCardInit, { exists: true, isPack: true, countTxt: '3 张合集', badge: '可安装', btn: '安装整套' });
+    assert.deepEqual(await page.locator('[data-sid="series-pack"] .capability-tag').allTextContents(),
+      ['纯视觉','系列壁纸','动态视觉']);
     await page.evaluate(() => publish({ wallpapers: [{ id: 'builtin-wall', name: 'Builtin' }, { id: 'pack-wall-1', name: '系列图 1' }] }));
     const packPartial = await page.evaluate(() => {
       const card = document.querySelector('[data-sid="series-pack"]');
@@ -107,6 +110,7 @@ const shared = path.join(root, 'Antigravity-Cat-Widget/src/renderer');
     assert.equal(await page.locator('#dlgAuthor').textContent(), 'By 森山白月');
     assert.equal(await page.locator('#dlgSource').isVisible(), true);
     assert.ok((await page.locator('#dlgMeta .dlg-meta-chip').count()) >= 3);
+    assert.ok((await page.locator('#dlgMeta .dlg-meta-chip').allTextContents()).includes('系列壁纸'));
     await page.waitForFunction(() => document.getElementById('dlgHdBadge')?.textContent?.includes('HD 原图'));
     await page.locator('#dlgImmersive').click();
     await page.locator('#immersiveDlg[open]').waitFor();
@@ -243,6 +247,48 @@ const shared = path.join(root, 'Antigravity-Cat-Widget/src/renderer');
     await page.evaluate(() => publish({wallpapers: fixture.wallpapers.map(w => ({...w, revision:'updated'}))}));
     assert.notEqual(await series.getAttribute('open'), null, 'expanded group survives asset refresh');
 
+    await page.evaluate(() => {
+      window.localThemeRequests = [];
+      window.widgetApi.host = async (op, params) => {
+        localThemeRequests.push({op, params});
+        if (op === 'themes-list') return {items:[{
+          id:'neon',name:'Neon <b>safe</b>',digest:'fixture-digest',scripted:true,
+          sourceRepo:'https://github.com/fixture/neon',version:'1',tags:['含前端动态脚本','含外置扩展 / 改包说明'],
+        }]};
+        if (op === 'themes-activate') {
+          publish({thirdPartyActive:params.id,settings:{...fixture.settings,thirdPartyTheme:{id:params.id,digest:params.digest},thirdPartyThemesAccepted:true}});
+        }
+        if (op === 'themes-disable') publish({thirdPartyActive:null,settings:{...fixture.settings,thirdPartyTheme:null}});
+        if (op === 'themes-check') return {version:'v2',versionChanged:true,shaChanged:null};
+        return {ok:true};
+      };
+    });
+    await page.locator('#themesRefresh').click();
+    assert.equal(await page.locator('#themesList b').textContent(),'Neon <b>safe</b>');
+    await page.locator('#themesList').getByText('启用',{exact:true}).click();
+    await page.locator('#themeRiskDlg[open]').waitFor();
+    await page.locator('#themeRiskDlg button[value=cancel]').click();
+    assert.equal(await page.evaluate(() => localThemeRequests.some(({op})=>op==='themes-activate')),false);
+    await page.locator('#themesList').getByText('启用',{exact:true}).click();
+    await page.locator('#themeRiskDlg button[value=confirm]').click();
+    await page.waitForFunction(() => localThemeRequests.some(({op,params})=>op==='themes-activate'&&params.confirmed));
+    await page.locator('#themesList').getByText('检查更新').click();
+    await page.waitForFunction(() => document.getElementById('themesStatus').textContent.includes('SHA-256 无法比对'));
+    await page.locator('#themesDisable').click();
+    await page.locator('#themesDisable').waitFor({state:'hidden'});
+    await page.locator('#themesList').getByText('启用',{exact:true}).click();
+    await page.locator('#themeRiskDlg[open]').waitFor();
+    await page.keyboard.press('Escape');
+    await page.locator('#themesFilesInput').setInputFiles([
+      {name:'theme.json',mimeType:'application/json',buffer:Buffer.from('{"id":"fixture","name":"Fixture","css":"skin.css"}')},
+      {name:'skin.css',mimeType:'text/css',buffer:Buffer.from('body {color: purple}')},
+      {name:'fixture.exe',mimeType:'application/octet-stream',buffer:Buffer.from('ignored')},
+    ]);
+    await page.waitForFunction(() => localThemeRequests.some(({op})=>op==='themes-import'));
+    const importRequest = await page.evaluate(() => localThemeRequests.find(({op})=>op==='themes-import').params);
+    assert.equal(importRequest.externalAddons,true);
+    assert.deepEqual(Object.keys(importRequest.files).sort(),['skin.css','theme.json']);
+
     await page.locator('#hud-char-switcher .char-more').click();
     await page.locator('#characterHelpDlg[open]').waitFor();
     await page.evaluate(() => {
@@ -309,6 +355,45 @@ const shared = path.join(root, 'Antigravity-Cat-Widget/src/renderer');
       assert.equal(await page.locator('#title').textContent(), 'Gemini Models');
     }
     assert.deepEqual(errors,[]);
+
+    const visual = await browser.newPage({viewport:{width:160,height:100}});
+    await visual.route('https://visual.test/', route => route.fulfill({
+      contentType:'text/html',body:'<!doctype html><main id="host-only">Fixture host</main>',
+    }));
+    await visual.goto('https://visual.test/');
+    const source = fs.readFileSync(path.join(root,'src-tauri/src/third-party-host.js'),'utf8');
+    const proof = Buffer.from([
+      'onmessage = async ({data}) => {',
+      '  if (data.type !== "init") return;',
+      '  let blocked = false;',
+      '  try { await fetch("https://hud.test/blocked"); } catch { blocked = true; }',
+      '  const context = data.canvas.getContext("2d");',
+      '  context.fillStyle = blocked && typeof document === "undefined" ? "#24ce68" : "#ff0000";',
+      '  context.fillRect(0, 0, 60, 60);',
+      '};',
+    ].join('\n')).toString('base64');
+    let workerRequests = 0;
+    await visual.route('https://hud.test/blocked', route => { workerRequests++; return route.abort(); });
+    assert.equal(await visual.evaluate(({source,proof}) => eval('(' + source + ')')({
+      css:'#host-only{color:rgb(1, 2, 3)}', script:proof, digest:'demo', images:{},
+    }),{source,proof}),'demo');
+    assert.equal(await visual.locator('iframe').getAttribute('sandbox'),'allow-scripts');
+    assert.equal(await visual.locator('#host-only').evaluate(el=>getComputedStyle(el).color),'rgb(1, 2, 3)');
+    const canvas = visual.frameLocator('iframe').locator('canvas');
+    const sharp = require('sharp');
+    let pixel;
+    for(let i=0;i<12;i++){
+      const screenshot = await canvas.screenshot({animations:'disabled'});
+      pixel = await sharp(screenshot).extract({left:8,top:8,width:1,height:1}).removeAlpha().raw().toBuffer();
+      if(pixel.equals(Buffer.from([36,206,104]))) break;
+    }
+    assert.deepEqual([...pixel],[36,206,104],'isolated canvas rendered with network blocked and no host DOM');
+    assert.equal(workerRequests,0);
+    await visual.evaluate(() => window.__catstellaLocalVisualTheme.remove());
+    assert.equal(await visual.locator('iframe').count(),0);
+    assert.equal(await visual.locator('style').count(),0);
+    assert.equal(await visual.evaluate(() => '__catstellaLocalVisualTheme' in window),false);
+    await visual.close();
     console.log('PASS: 100 quota snapshots preserve card identity, focus and scroll; install/use labels update in place; catalog refresh, search, immersive preview, credits, stamina styling and notices work. Local wallpaper groups, custom characters, release heroes, reduced motion and staged pet quota verified.');
   } finally { await browser.close(); }
 })().catch(error=>{console.error(error);process.exitCode=1;});

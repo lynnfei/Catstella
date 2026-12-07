@@ -257,6 +257,10 @@ fn parse_sha256sums(raw: &[u8], filename: &str) -> Option<String> {
 }
 
 fn http_get_bytes(url: &str, max_bytes: usize, extra_headers: &[&str]) -> Result<Vec<u8>, &'static str> {
+    http_get_bytes_policy(url, max_bytes, extra_headers, true)
+}
+
+fn http_get_bytes_policy(url: &str, max_bytes: usize, extra_headers: &[&str], redirects: bool) -> Result<Vec<u8>, &'static str> {
     if !url.starts_with("https://") {
         return Err("failed");
     }
@@ -267,13 +271,15 @@ fn http_get_bytes(url: &str, max_bytes: usize, extra_headers: &[&str]) -> Result
         use std::os::windows::process::CommandExt;
         cmd.creation_flags(0x08000000);
     }
+    if redirects {
+        cmd.args(["--location", "--max-redirs", "5"]);
+    } else {
+        cmd.arg("--disable");
+    }
     cmd.args([
         "--silent",
         "--show-error",
         "--fail",
-        "--location",
-        "--max-redirs",
-        "5",
         "--proto",
         "=https",
         "--proto-redir",
@@ -299,6 +305,13 @@ fn http_get_bytes(url: &str, max_bytes: usize, extra_headers: &[&str]) -> Result
         return Err("failed");
     }
     Ok(out.stdout)
+}
+
+pub(crate) fn github_theme_release(repo: &str) -> Result<Value, String> {
+    let url = format!("https://api.github.com/repos/{repo}/releases/latest");
+    let bytes = http_get_bytes_policy(&url, 256 * 1024, &["Accept: application/vnd.github+json"], false)
+        .map_err(|_| "上游暂不可查或没有稳定发布")?;
+    serde_json::from_slice(&bytes).map_err(|_| "上游元数据格式无效".into())
 }
 
 fn is_valid_source_url(url: &str) -> bool {

@@ -230,6 +230,8 @@ pub fn default_settings() -> Map<String, Value> {
         "easterEggs": true,
         "ambientChatter": false,
         "pieMenuEnabled": false,
+        "thirdPartyThemesAccepted": false,
+        "thirdPartyTheme": null,
         "autoUpdateCheck": true,
         "clickCatAction": "talk",
         "sideQuotaEnabled": true,
@@ -408,6 +410,13 @@ pub fn sanitize_settings(input: &Map<String, Value>) -> Map<String, Value> {
         s.insert(k.clone(), v.clone());
     }
     s.remove("talkCategory");
+    let accepted = s.get("thirdPartyThemesAccepted").and_then(Value::as_bool) == Some(true);
+    s.insert("thirdPartyThemesAccepted".into(), json!(accepted));
+    let selection = s.get("thirdPartyTheme").filter(|selection| accepted
+        && selection["id"].as_str().is_some_and(is_valid_slug)
+        && selection["digest"].as_str().is_some_and(crate::third_party::valid_digest))
+        .map(|selection| json!({"id":selection["id"], "digest":selection["digest"]})).unwrap_or(Value::Null);
+    s.insert("thirdPartyTheme".into(), selection);
 
     for k in [
         "alwaysOnTop",
@@ -798,6 +807,8 @@ pub fn build_quota_windows_json(demo_quota: bool) -> Value {
 pub struct RuntimeData {
     pub wv2_dir: PathBuf,
     pub settings_path: PathBuf,
+    pub third_party_dir: PathBuf,
+    pub third_party_theme: Option<Arc<crate::third_party::Theme>>,
     pub settings: Map<String, Value>,
     pub dream_skin_path: PathBuf,
     pub dream_skin: Map<String, Value>,
@@ -879,6 +890,7 @@ impl SharedApp {
     ) -> Arc<Self> {
         let settings_path = data_dir.join("settings.json");
         let skip_home_seed = isolated;
+        let third_party_dir = data_dir.join("third-party-themes");
         let mut initial_settings = load_or_seed_settings(&settings_path, benchmark_out.is_some(), skip_home_seed);
 
         let _ = fs::create_dir_all(&skin_dir);
@@ -976,6 +988,8 @@ impl SharedApp {
         Arc::new(Self {
             runtime: Mutex::new(RuntimeData {
                 wv2_dir,
+                third_party_theme: crate::third_party::restore(third_party_dir.clone(), &initial_settings).map(Arc::new),
+                third_party_dir,
                 settings_path,
                 settings: initial_settings,
                 dream_skin_path,
@@ -1105,6 +1119,7 @@ impl SharedApp {
             "dreamSkin": Value::Object(rt.dream_skin.clone()),
             "skinStatus": rt.skin_status.clone(),
             "localizationStatus": rt.localization_status.clone(),
+            "thirdPartyActive": rt.third_party_theme.as_ref().map(|theme| &theme.id),
             "hostDiagnostic": rt.host_diagnostic.clone(),
             "characterPacks": char_packs,
             "wallpapers": wall_list,
@@ -1411,6 +1426,7 @@ impl SharedApp {
         let mut rt = self.runtime.lock().unwrap();
         let mut candidate = rt.settings.clone();
         for (k, v) in patch {
+            if matches!(k.as_str(), "thirdPartyThemesAccepted" | "thirdPartyTheme") { continue; }
             if k == "characterPack" {
                 if let Some(pack_id) = v.as_str() {
                     if let Some(id) = resolve_character_pack_id(&rt.character_packs, pack_id) {
@@ -1453,6 +1469,25 @@ impl SharedApp {
         self.fg_enabled.load(Ordering::Relaxed)
     }
 
+    pub fn set_third_party_theme(
+        &self, theme: Option<Arc<crate::third_party::Theme>>, confirmed: bool,
+    ) -> Result<(), String> {
+        let mut rt = self.runtime.lock().unwrap();
+        let mut settings = rt.settings.clone();
+        let accepted = settings["thirdPartyThemesAccepted"] == true;
+        if let Some(ref theme) = theme {
+            if (!accepted || theme.scripted) && !confirmed { return Err("需确认第三方主题风险".into()); }
+            settings.insert("thirdPartyThemesAccepted".into(), json!(true));
+            settings.insert("thirdPartyTheme".into(), json!({"id":theme.id,"digest":theme.digest}));
+        } else {
+            settings.insert("thirdPartyTheme".into(), Value::Null);
+        }
+        atomic_write_json(&rt.settings_path, &settings)?;
+        rt.settings = settings;
+        rt.third_party_theme = theme;
+        Ok(())
+    }
+
     pub fn reset_to_defaults(&self, dream_enabled_default: bool) -> Result<(), String> {
         let mut rt = self.runtime.lock().unwrap();
         let next_settings = sanitize_settings(&default_settings());
@@ -1466,6 +1501,7 @@ impl SharedApp {
         atomic_write_json(&rt.settings_path, &next_settings)?;
         atomic_write_json(&rt.dream_skin_path, &next_skin)?;
         rt.settings = next_settings.clone();
+        rt.third_party_theme = None;
         rt.dream_skin = next_skin;
         self.click_through.store(false, Ordering::Relaxed);
         self.fg_follow_pet.store(false, Ordering::Relaxed);
@@ -1620,6 +1656,34 @@ mod tests {
         let current = app.runtime.lock().unwrap().settings.get("scale").unwrap().as_i64().unwrap();
         assert_eq!(current, 260);
 
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn third_party_theme_activation_requires_confirmed_settings_window_action() {
+        let dir = std::env::temp_dir().join(format!("catstella-theme-state-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let root = dir.join("third-party-themes");
+        let pack = root.join("example");
+        fs::create_dir_all(&pack).unwrap();
+        fs::write(pack.join("theme.json"), r#"{"id":"example","name":"Example","css":"skin.css","script":"visual.js"}"#).unwrap();
+        fs::write(pack.join("skin.css"), "body { color: purple; }").unwrap();
+        fs::write(pack.join("visual.js"), "onmessage = () => {};").unwrap();
+        let boot = || SharedApp::new(
+            dir.clone(), dir.join("skin"), dir.join("wv2"), None, false,
+            "low-mem".into(), String::new(), false, true, None, vec![],
+        );
+        let app = boot();
+        let theme = Arc::new(crate::third_party::load(&root,"example").unwrap());
+        let bridge_patch = json!({"thirdPartyThemesAccepted":true,"thirdPartyTheme":{"id":"example","digest":theme.digest}});
+        app.update_settings_transactional(bridge_patch.as_object().unwrap(), true).unwrap();
+        assert_eq!(app.build_snapshot()["settings"]["thirdPartyThemesAccepted"], false);
+        assert!(app.set_third_party_theme(Some(theme.clone()), false).is_err());
+        app.set_third_party_theme(Some(theme.clone()), true).unwrap();
+        assert_eq!(boot().build_snapshot()["thirdPartyActive"], "example");
+        assert!(app.set_third_party_theme(Some(theme), false).is_err());
+        app.set_third_party_theme(None, false).unwrap();
+        assert!(boot().build_snapshot()["thirdPartyActive"].is_null());
         let _ = fs::remove_dir_all(&dir);
     }
 
