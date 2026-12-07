@@ -12,6 +12,7 @@ mod hotkeys;
 mod layout;
 mod mouse_routing;
 mod online;
+mod pie_menu;
 mod quota_forecast;
 mod settings_window;
 mod startup;
@@ -410,6 +411,25 @@ fn schedule_slideshow(app: &AppHandle, app_state: &Arc<SharedApp>) {
         }
         rotate_wallpaper(&handle, &st);
     });
+}
+
+fn run_pie_action(app: &AppHandle, state: &Arc<SharedApp>, action: pie_menu::Action) {
+    if state.quitting.load(Ordering::Relaxed) || state.runtime.lock().unwrap().settings["pieMenuEnabled"] != true {
+        return;
+    }
+    match action {
+        pie_menu::Action::Settings => settings_window::open_settings(app, state, ""),
+        pie_menu::Action::Wallpaper => rotate_wallpaper(app, state),
+        pie_menu::Action::Quota => trigger_host_quota_refresh(app),
+        pie_menu::Action::Skin => {
+            let enabled = state.runtime.lock().unwrap().dream_skin["enabled"] == true;
+            let patch = Map::from_iter([("enabled".into(), json!(!enabled))]);
+            if state.update_dream_skin_transactional(&patch).is_ok() {
+                notify_host_changed(app);
+                broadcast_snapshot(app, state);
+            }
+        }
+    }
 }
 
 fn rotate_wallpaper(app: &AppHandle, app_state: &Arc<SharedApp>) {
@@ -879,6 +899,9 @@ fn apply_settings_patch(
     }
 
     let updated = app_state.update_settings_transactional(&effective_patch, false)?;
+    if pie_menu::SETTING_KEYS.iter().any(|key| effective_patch.contains_key(*key)) {
+        notify_host_changed(app);
+    }
     let new_scale = updated.get("scale").and_then(|v| v.as_i64()).unwrap_or(220) as i32;
     let new_host_only = updated
         .get("hostWindowOnly")
@@ -2940,6 +2963,8 @@ fn main() {
             if allow_host_probe {
                 let orch_app = app.handle().clone();
                 let orch_state = Arc::clone(&app_state);
+                let pie_app = app.handle().clone();
+                let pie_state = Arc::clone(&app_state);
                 let orch = HostOrchestrator::start(
                     Arc::clone(&app_state),
                     host_cdp_port,
@@ -2949,6 +2974,11 @@ fn main() {
                         let _ = orch_app.run_on_main_thread(move || {
                             broadcast_snapshot(&h, &st);
                         });
+                    },
+                    move |action| {
+                        let app = pie_app.clone();
+                        let state = Arc::clone(&pie_state);
+                        let _ = pie_app.run_on_main_thread(move || run_pie_action(&app, &state, action));
                     },
                 );
                 if let Some(hm) = app.try_state::<ManagedHost>() {

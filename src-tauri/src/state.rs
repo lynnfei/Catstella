@@ -68,6 +68,11 @@ pub const ALLOWED_SETTINGS_KEYS: &[&str] = &[
     "easterEggs",
     "ambientChatter",
     "pieMenuEnabled",
+    "pieMenuShortcut",
+    "pieModelStrategy",
+    "pieAutoSend",
+    "pieSlashCommands",
+    "piePromptPresets",
     "autoUpdateCheck",
     "syncCharacter",
     "syncWallpaper",
@@ -230,6 +235,12 @@ pub fn default_settings() -> Map<String, Value> {
         "easterEggs": true,
         "ambientChatter": false,
         "pieMenuEnabled": false,
+        "pieMenuShortcut": "KeyQ",
+        "pieModelStrategy": "restore",
+        "pieAutoSend": false,
+        "pieSlashCommands": [],
+        "piePromptPresets": [],
+        "lastThinkingByModel": {},
         "thirdPartyThemesAccepted": false,
         "thirdPartyTheme": null,
         "autoUpdateCheck": true,
@@ -410,6 +421,7 @@ pub fn sanitize_settings(input: &Map<String, Value>) -> Map<String, Value> {
         s.insert(k.clone(), v.clone());
     }
     s.remove("talkCategory");
+    crate::pie_menu::sanitize(&mut s);
     let accepted = s.get("thirdPartyThemesAccepted").and_then(Value::as_bool) == Some(true);
     s.insert("thirdPartyThemesAccepted".into(), json!(accepted));
     let selection = s.get("thirdPartyTheme").filter(|selection| accepted
@@ -1426,7 +1438,7 @@ impl SharedApp {
         let mut rt = self.runtime.lock().unwrap();
         let mut candidate = rt.settings.clone();
         for (k, v) in patch {
-            if matches!(k.as_str(), "thirdPartyThemesAccepted" | "thirdPartyTheme") { continue; }
+            if matches!(k.as_str(), "thirdPartyThemesAccepted" | "thirdPartyTheme" | "lastThinkingByModel") { continue; }
             if k == "characterPack" {
                 if let Some(pack_id) = v.as_str() {
                     if let Some(id) = resolve_character_pack_id(&rt.character_packs, pack_id) {
@@ -1467,6 +1479,23 @@ impl SharedApp {
 
     pub fn needs_foreground_monitor(&self) -> bool {
         self.fg_enabled.load(Ordering::Relaxed)
+    }
+
+    pub fn remember_pie_thinking(&self, model: String, thinking: String) -> Result<(), String> {
+        let mut rt = self.runtime.lock().unwrap();
+        if rt.settings["pieMenuEnabled"] != true { return Ok(()); }
+        let current = rt.settings.get("lastThinkingByModel").and_then(Value::as_object);
+        if current.and_then(|history| history.get(&model)).and_then(Value::as_str) == Some(thinking.as_str()) { return Ok(()); }
+        let mut history = current.cloned().unwrap_or_default();
+        if !history.contains_key(&model) && history.len() >= 32 {
+            if let Some(first) = history.keys().next().cloned() { history.remove(&first); }
+        }
+        history.insert(model, json!(thinking));
+        let mut next = rt.settings.clone();
+        next.insert("lastThinkingByModel".into(), Value::Object(history));
+        atomic_write_json(&rt.settings_path, &next)?;
+        rt.settings = next;
+        Ok(())
     }
 
     pub fn set_third_party_theme(
@@ -1636,10 +1665,30 @@ mod tests {
         assert_eq!(app.build_snapshot()["settings"]["pieMenuEnabled"], false);
         p1.insert("scale".into(), json!(260));
         p1.insert("pieMenuEnabled".into(), json!(true));
+        p1.insert("pieMenuShortcut".into(), json!("Space"));
+        p1.insert("pieModelStrategy".into(), json!("keep"));
+        p1.insert("piePromptPresets".into(), json!([
+            {"title":"  Plan  ", "body":"  First line\nSecond line"},
+            {"title":"  Plan  ", "body":"  First line\nSecond line"},
+            {"title":"empty", "body":"  "},
+        ]));
+        p1.insert("pieSlashCommands".into(), json!([" /my-tool ", "not-a-command", "/bad\nexecute"]));
         let ok = app.update_settings_transactional(&p1, false).unwrap();
         assert_eq!(ok.get("scale").unwrap().as_i64().unwrap(), 260);
 
-        assert_eq!(load_or_seed_settings(&dir.join("settings.json"), false, true)["pieMenuEnabled"], true);
+        app.remember_pie_thinking("gemini pro".into(), "high".into()).unwrap();
+        let restored = load_or_seed_settings(&dir.join("settings.json"), false, true);
+        assert_eq!(restored["pieMenuEnabled"], true);
+        assert_eq!(restored["pieMenuShortcut"], "Space");
+        assert_eq!(restored["pieModelStrategy"], "keep");
+        assert_eq!(restored["piePromptPresets"], json!([{"title":"Plan","body":"  First line\nSecond line"}]));
+        assert_eq!(restored["pieSlashCommands"], json!(["/my-tool"]));
+        assert_eq!(restored["lastThinkingByModel"]["gemini pro"], "high");
+        let bogus = sanitize_settings(json!({"pieMenuShortcut":"Enter","pieModelStrategy":"anything","pieAutoSend":"true"})
+            .as_object().unwrap());
+        assert_eq!(bogus["pieMenuShortcut"], "KeyQ");
+        assert_eq!(bogus["pieModelStrategy"], "restore");
+        assert_eq!(bogus["pieAutoSend"], false);
         let invalid = json!({"pieMenuEnabled": "true"});
         assert_eq!(sanitize_settings(invalid.as_object().unwrap())["pieMenuEnabled"], false);
 

@@ -598,9 +598,10 @@ pub struct HostOrchestrator {
 }
 
 impl HostOrchestrator {
-    pub fn start<F>(state: Arc<SharedApp>, explicit_port: Option<u16>, on_update: F) -> Arc<Self>
+    pub fn start<F, P>(state: Arc<SharedApp>, explicit_port: Option<u16>, on_update: F, on_pie_action: P) -> Arc<Self>
     where
         F: Fn() + Send + Sync + 'static,
+        P: Fn(crate::pie_menu::Action) + Send + Sync + 'static,
     {
         let stop_flag = Arc::new(AtomicBool::new(false));
         let skin_wake = Arc::new(WakeSignal::new());
@@ -630,6 +631,7 @@ impl HostOrchestrator {
             Arc::clone(&stop_flag),
             Arc::clone(&skin_wake),
             Arc::clone(&cb),
+            on_pie_action,
         ));
         handles.push(spawn_localization_worker(
             Arc::clone(&state),
@@ -945,17 +947,39 @@ fn activate_local_theme(client: &mut CdpClient, theme: &crate::third_party::Them
     Ok(client.evaluate(&theme.expression(), 10_000)? == digest)
 }
 
-fn spawn_skin_worker<F: Fn() + Send + Sync + 'static>(
+fn sync_pie(
+    state: &SharedApp,
+    client: &mut CdpClient,
+    link: &mut crate::pie_menu::Link,
+    config: Option<&Value>,
+    on_action: &impl Fn(crate::pie_menu::Action),
+) {
+    if let Some(events) = link.sync(config, |expression| client.evaluate(expression, 3000)) {
+        for (model, thinking) in events.observed {
+            let _ = state.remember_pie_thinking(model, thinking);
+        }
+        for action in events.actions { on_action(action); }
+    }
+}
+
+fn spawn_skin_worker<F, P>(
     state: Arc<SharedApp>,
     explicit_port: Option<u16>,
     stop: Arc<AtomicBool>,
     wake: Arc<WakeSignal>,
     on_update: Arc<F>,
-) -> JoinHandle<()> {
+    on_pie_action: P,
+) -> JoinHandle<()>
+where
+    F: Fn() + Send + Sync + 'static,
+    P: Fn(crate::pie_menu::Action) + Send + Sync + 'static,
+{
     thread::spawn(move || {
         let mut wake_seq = wake.current();
         let mut primary_url: Option<String> = None;
         let mut client: Option<CdpClient> = None;
+        let mut primary_pie = crate::pie_menu::Link::default();
+        let mut extra_pies = HashMap::<String, crate::pie_menu::Link>::new();
         let mut primary_applied_skin: Option<Map<String, Value>> = None;
         let mut primary_local = false;
         let mut extra_local = HashSet::new();
@@ -963,7 +987,7 @@ fn spawn_skin_worker<F: Fn() + Send + Sync + 'static>(
             HashMap::new();
 
         while !stop.load(Ordering::Relaxed) {
-            let (dream_skin, wallpaper_id, wallpaper_path, local_theme) = {
+            let (dream_skin, wallpaper_id, wallpaper_path, local_theme, pie_config) = {
                 let rt = state.runtime.lock().unwrap();
                 let wid = rt
                     .dream_skin
@@ -972,7 +996,7 @@ fn spawn_skin_worker<F: Fn() + Send + Sync + 'static>(
                     .unwrap_or("gemini-character-sheet-v1")
                     .to_string();
                 let wp = crate::assets::resolve_wallpaper_file(&rt.wallpapers, Some(&wid), &wid, "");
-                (rt.dream_skin.clone(), wid, wp, rt.third_party_theme.clone())
+                (rt.dream_skin.clone(), wid, wp, rt.third_party_theme.clone(), crate::pie_menu::config(&rt.settings))
             };
             let enabled = dream_skin
                 .get("enabled")
@@ -986,6 +1010,7 @@ fn spawn_skin_worker<F: Fn() + Send + Sync + 'static>(
                 client = None;
                 primary_url = None;
                 primary_applied_skin = None;
+                primary_pie.disconnected();
                 if let Some(found) = discover_host(explicit_port, false) {
                     if let Some(ref primary) = found.target {
                         if let Ok(c) = CdpClient::connect(&primary.web_socket_debugger_url, 4000) {
@@ -1021,6 +1046,7 @@ fn spawn_skin_worker<F: Fn() + Send + Sync + 'static>(
             }
 
             if let Some(ref mut c) = client {
+                sync_pie(&state, c, &mut primary_pie, pie_config.as_ref(), &on_pie_action);
                 match c.evaluate(INSPECT_SKIN_JS, 7000) {
                     Ok(cur) => {
                         connected_ok = true;
@@ -1195,6 +1221,10 @@ fn spawn_skin_worker<F: Fn() + Send + Sync + 'static>(
                     }
                     let mut remove_entry = false;
                     if let Some((ref mut ec, ref mut sig)) = extra_clients.get_mut(ws_url) {
+                        if pie_config.is_some() || extra_pies.contains_key(ws_url) {
+                            let link = extra_pies.entry(ws_url.clone()).or_default();
+                            sync_pie(&state, ec, link, pie_config.as_ref(), &on_pie_action);
+                        }
                         match ec.evaluate(
                             INSPECT_SKIN_JS,
                             7000,
@@ -1250,10 +1280,12 @@ fn spawn_skin_worker<F: Fn() + Send + Sync + 'static>(
                     }
                     if remove_entry {
                         extra_clients.remove(ws_url);
+                        if let Some(pie) = extra_pies.get_mut(ws_url) { pie.disconnected(); }
                     }
                 }
                 extra_clients.retain(|u, _| active_urls.contains(u));
                 extra_local.retain(|u| active_urls.contains(u));
+                extra_pies.retain(|u, _| active_urls.contains(u));
             }
 
             wake.wait_for_change_or_timeout(&mut wake_seq, Duration::from_millis(2500), &stop);
@@ -1262,6 +1294,7 @@ fn spawn_skin_worker<F: Fn() + Send + Sync + 'static>(
         // Remove only the overlays managed by this worker.
         if let Some(ref mut c) = client {
             if !c.is_closed() {
+                primary_pie.sync(None, |expression| c.evaluate(expression, 3000));
                 if primary_local { let _ = c.evaluate(REMOVE_LOCAL_THEME, 3000); }
                 let expr = format!(
                     "window.__agyDreamSkinV2?.owner==={} ? window.__agyDreamSkinV2.destroy() : null",
@@ -1272,6 +1305,7 @@ fn spawn_skin_worker<F: Fn() + Send + Sync + 'static>(
         }
         for (url, (mut ec, _)) in extra_clients {
             if !ec.is_closed() {
+                if let Some(pie) = extra_pies.get_mut(&url) { pie.sync(None, |expression| ec.evaluate(expression, 3000)); }
                 if extra_local.contains(&url) { let _ = ec.evaluate(REMOVE_LOCAL_THEME, 3000); }
                 let expr = format!(
                     "window.__agyDreamSkinV2?.owner==={} ? window.__agyDreamSkinV2.destroy() : null",
@@ -1738,6 +1772,7 @@ mod tests {
                             let mut themed = false;
                             let mut loc = false;
                             let mut local = false;
+                            let mut pie = false;
                             while let Some((op, payload)) = read_ws_frame(&mut conn) {
                                 if op == 0x8 {
                                     break;
@@ -1758,6 +1793,21 @@ mod tests {
                                 } else if expr.contains("queryHostQuota") {
                                     ev_conn.lock().unwrap().push("quota".to_string());
                                     json!({ "result": { "value": { "cacheAvailable": true, "fiveHour": 84, "weekly": 62 } } })
+                                } else if expr.contains("function installCatstellaPie") {
+                                    pie = true;
+                                    ev_conn.lock().unwrap().push("pie-install".to_string());
+                                    json!({ "result": { "value": true } })
+                                } else if expr.contains("__catstellaPieMenu?.destroy()") {
+                                    pie = false;
+                                    ev_conn.lock().unwrap().push("pie-remove".to_string());
+                                    json!({ "result": { "value": true } })
+                                } else if expr.contains("__catstellaPieMenu?.poll()") {
+                                    ev_conn.lock().unwrap().push("pie-poll".to_string());
+                                    json!({ "result": { "value": if pie {
+                                        json!({"actions":["quota"],"observed":[{"model":"Gemini Pro","thinking":"high"}]})
+                                    } else { Value::Null } } })
+                                } else if expr.contains("pie.configure(") {
+                                    json!({ "result": { "value": pie } })
                                 } else if expr.contains("function installCatstellaLocalTheme") {
                                     local = true;
                                     let tail = expr.rsplit_once(")({").unwrap().1.trim_end_matches(')');
@@ -1827,7 +1877,12 @@ mod tests {
             None,
             vec![],
         );
-        let orch = HostOrchestrator::start(Arc::clone(&app), Some(port), || {});
+        let actions = Arc::clone(&events);
+        let orch = HostOrchestrator::start(Arc::clone(&app), Some(port), || {}, move |action| {
+            if action == crate::pie_menu::Action::Quota {
+                actions.lock().unwrap().push("pie-quota".to_string());
+            }
+        });
         thread::sleep(Duration::from_millis(400));
 
         let mut p1 = Map::new();
@@ -1869,6 +1924,20 @@ mod tests {
         wait_for("local-remove", start);
         wait_for("theme-install", start);
 
+        assert!(!events.lock().unwrap().iter().any(|event| event.starts_with("pie-")));
+        let start = events.lock().unwrap().len();
+        app.update_settings_transactional(&Map::from_iter([("pieMenuEnabled".into(), json!(true))]), false).unwrap();
+        orch.notify_settings_changed();
+        wait_for("pie-install", start);
+        orch.notify_settings_changed();
+        wait_for("pie-quota", start);
+        assert_eq!(app.build_snapshot()["settings"]["lastThinkingByModel"]["gemini pro"], "high");
+
+        let start = events.lock().unwrap().len();
+        app.update_settings_transactional(&Map::from_iter([("pieMenuEnabled".into(), json!(false))]), false).unwrap();
+        orch.notify_settings_changed();
+        wait_for("pie-remove", start);
+
         let mut p3 = Map::new();
         p3.insert("enabled".into(), json!(false));
         p3.insert("uiLanguage".into(), json!("en"));
@@ -1887,6 +1956,8 @@ mod tests {
         assert!(ev.contains(&"theme-appearance".to_string()), "ev={ev:?}");
         assert!(ev.contains(&"theme-destroy".to_string()), "ev={ev:?}");
         assert!(!ev.contains(&"both".to_string()), "ev={ev:?}");
+        let removed = ev.iter().position(|event| event == "pie-remove").unwrap();
+        assert!(!ev[removed+1..].iter().any(|event| event.starts_with("pie-")), "ev={ev:?}");
         let has_dict = !filter_localization_dict(ZH_CN_DICT_RAW).is_empty();
         for event in ["preload-add", "loc-install", "loc-destroy"] {
             assert_eq!(ev.iter().any(|actual| actual == event), has_dict, "ev={ev:?}");
