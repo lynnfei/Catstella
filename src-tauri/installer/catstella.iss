@@ -168,11 +168,113 @@ begin
   end;
 end;
 
+function CopyLegacyCharacterFile(const Source, Destination, Name: String): Boolean;
+begin
+  Result := (not FileExists(Source + '\' + Name) or
+    FileCopy(Source + '\' + Name, Destination + '\' + Name, True));
+end;
+
+function CopyLegacyLinCat(const Source, Destination: String): Boolean;
+var
+  Extension, Name: String;
+  Names: TArrayOfString;
+  I, J: Integer;
+begin
+  Result := False;
+  if not (FileExists(Source + '\frames\idle.png') or FileExists(Source + '\frames\idle.webp') or
+          FileExists(Source + '\idle.png') or FileExists(Source + '\idle.webp')) then exit;
+  if not ForceDirectories(Destination + '\frames') then exit;
+  if not CopyLegacyCharacterFile(Source, Destination, 'manifest.json') then exit;
+  SetArrayLength(Names, 6);
+  Names[0] := 'idle';
+  Names[1] := 'blink';
+  Names[2] := 'proud';
+  Names[3] := 'sad';
+  Names[4] := 'shy';
+  Names[5] := 'angry';
+  for I := 0 to 1 do begin
+    if I = 0 then Extension := '.png' else Extension := '.webp';
+    for J := 0 to GetArrayLength(Names) - 1 do begin
+      Name := Names[J] + Extension;
+      if not CopyLegacyCharacterFile(Source + '\frames', Destination + '\frames', Name) then exit;
+      if not CopyLegacyCharacterFile(Source, Destination, Name) then exit;
+    end;
+  end;
+  Result := True;
+end;
+
+function CreateLinCatStagingDir(const BaseDir: String): String;
+var
+  I: Integer;
+  Candidate: String;
+begin
+  Result := '';
+  for I := 0 to 31 do begin
+    Candidate := BaseDir + '\.lin-cat-migration-' + IntToStr(I);
+    if CreateDir(Candidate) then begin
+      Result := Candidate;
+      exit;
+    end;
+  end;
+end;
+
+procedure PreserveLegacyLinCat(const AppDir, LocalAppDataDir, UserHome: String);
+var
+  BaseDir, Destination, Source, Staging: String;
+  Candidates: TArrayOfString;
+  I: Integer;
+begin
+  if UserHome = '' then exit;
+  BaseDir := UserHome + '\.antigravity-cat-widget\character-packs';
+  Destination := BaseDir + '\lin-cat';
+  if DirExists(Destination) or FileExists(Destination) then exit;
+  SetArrayLength(Candidates, 7);
+  Candidates[0] := AppDir + '\assets\character-packs\lin-cat';
+  Candidates[1] := AppDir + '\character-packs\lin-cat';
+  Candidates[2] := AppDir + '\resources\assets\character-packs\lin-cat';
+  Candidates[3] := AppDir + '\resources\app\Antigravity-Cat-Widget\assets\character-packs\lin-cat';
+  Candidates[4] := AppDir + '\Suite\resources\app\Antigravity-Cat-Widget\assets\character-packs\lin-cat';
+  Candidates[5] := LocalAppDataDir + '\Programs\Catstella-Tauri\assets\character-packs\lin-cat';
+  Candidates[6] := LocalAppDataDir + '\Programs\Catstella\assets\character-packs\lin-cat';
+  for I := 0 to GetArrayLength(Candidates) - 1 do begin
+    Source := Candidates[I];
+    if DirExists(Source) then begin
+      if not ForceDirectories(BaseDir) then begin
+        Log('Could not create the local character directory');
+        exit;
+      end;
+      Staging := CreateLinCatStagingDir(BaseDir);
+      if Staging = '' then begin
+        Log('Could not create a staging directory for lin-cat');
+        exit;
+      end;
+      try
+        if CopyLegacyLinCat(Source, Staging) then begin
+          if RenameFile(Staging, Destination) then begin
+            Log('Archived lin-cat as a local character');
+            exit;
+          end;
+        end;
+        Log('Could not archive lin-cat from ' + Source);
+      finally
+        if DirExists(Staging) then DelTree(Staging, True, True, True);
+      end;
+    end;
+  end;
+end;
+
 procedure CurStepChanged(CurStep: TSetupStep);
 var
   autoFlag, linkFlag, ResultCode: Integer;
   AppDir, AppExe, StartupKey, WatcherCmd, WebExtDir, TmpZip, TmpXpi: String;
 begin
+  if CurStep = ssInstall then begin
+    try
+      PreserveLegacyLinCat(ExpandConstant('{app}'), ExpandConstant('{localappdata}'), ExpandConstant('{%USERPROFILE|}'));
+    except
+      Log('Could not archive lin-cat: ' + GetExceptionMessage);
+    end;
+  end;
   if CurStep = ssPostInstall then begin
     AppDir := ExpandConstant('{app}');
     AppExe := AppDir + '\{#AppExe}';

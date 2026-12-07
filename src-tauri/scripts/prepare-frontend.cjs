@@ -6,6 +6,9 @@ const widgetRoot = path.join(repoRoot, "Antigravity-Cat-Widget");
 const tauriRoot = path.resolve(__dirname, "..");
 const outDir = path.join(tauriRoot, "frontend-dist");
 const optimizeArt = process.argv.includes("--optimize-art");
+const BUNDLED_CHARACTERS = {
+  "gemini-star-v1": new Set(["idle.png", "blink.png", "proud-v3.png", "sad.png", "shy.png"])
+};
 
 function copyFileRel(srcBase, relPath) {
   const src = path.join(srcBase, relPath);
@@ -24,15 +27,11 @@ function copyDirRel(srcBase, relDir) {
 async function optimizeCharacterPacks() {
   const sharp = require("sharp");
   const packsRoot = path.join(outDir, "assets/character-packs");
-  const keepMap = {
-    "gemini-star-v1": new Set(["idle.png", "blink.png", "proud-v3.png", "sad.png", "shy.png"]),
-    "lin-cat": new Set(["idle.png", "blink.png", "proud.png", "sad.png", "shy.png"])
-  };
 
-  for (const packId of Object.keys(keepMap)) {
+  for (const packId of Object.keys(BUNDLED_CHARACTERS)) {
     const framesDir = path.join(packsRoot, packId, "frames");
     if (!fs.existsSync(framesDir)) continue;
-    const keep = keepMap[packId];
+    const keep = BUNDLED_CHARACTERS[packId];
     for (const entry of fs.readdirSync(framesDir)) {
       const full = path.join(framesDir, entry);
       if (!keep.has(entry)) {
@@ -52,8 +51,8 @@ async function optimizeCharacterPacks() {
   const stagedRenderer = path.join(outDir, "src/renderer/renderer.cjs");
   let code = fs.readFileSync(stagedRenderer, "utf8");
   code = replaceRequired(code,
-    'const files={idle:"idle.png",blink:"blink.png",proud:pack==="lin-cat"?"proud.png":"proud-v3.png",sad:"sad.png",shy:"shy.png"};',
-    'const files={idle:"idle.webp",blink:"blink.webp",proud:pack==="lin-cat"?"proud.webp":"proud-v3.webp",sad:"sad.webp",shy:"shy.webp"};'
+    'const files={idle:"idle.png",blink:"blink.png",proud:"proud-v3.png",sad:"sad.png",shy:"shy.png"};',
+    'const files={idle:"idle.webp",blink:"blink.webp",proud:"proud-v3.webp",sad:"sad.webp",shy:"shy.webp"};'
   );
   fs.writeFileSync(stagedRenderer, code, "utf8");
 
@@ -218,7 +217,7 @@ async function main() {
   copyFileRel(widgetRoot, "assets/audio/codex-maid-widget/manifest.json");
   copyDirRel(widgetRoot, "assets/audio/codex-maid-widget/files");
 
-  for (const pack of ["gemini-star-v1", "lin-cat"]) {
+  for (const pack of Object.keys(BUNDLED_CHARACTERS)) {
     copyFileRel(widgetRoot, `assets/character-packs/${pack}/manifest.json`);
     const framesDir = path.join(widgetRoot, `assets/character-packs/${pack}/frames`);
     for (const file of fs.readdirSync(framesDir)) {
@@ -234,6 +233,15 @@ async function main() {
   );
   patchStagedIndexHtml();
   stageHudSettingsFiles();
+  const notes = JSON.parse(fs.readFileSync(path.join(widgetRoot, "assets/release-notes.json"), "utf8"));
+  if (typeof notes.banner === "string" && /^[a-z0-9][a-z0-9-]{0,79}\.(?:webp|png|jpg|jpeg|avif)$/.test(notes.banner)) {
+    const from = path.join(widgetRoot, "assets/release-banners", notes.banner);
+    const to = path.join(outDir, "src/renderer/release-banners", notes.banner);
+    if (fs.existsSync(from)) {
+      fs.mkdirSync(path.dirname(to), { recursive: true });
+      fs.copyFileSync(from, to);
+    }
+  }
   patchStagedPetScripts();
 
   if (optimizeArt) {

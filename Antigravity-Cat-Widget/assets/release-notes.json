@@ -1,6 +1,7 @@
 {
   "version": "0.7.6",
   "title": "Catstella 0.7.6 更新内容",
+  "bannerTheme": "violet",
   "items": [
     "修复联网一键自动更新失败问题：为 Rust http_get_bytes 补全 HTTPS 302 重定向跟随（--location / --proto-redir =https）与空响应拦截，彻底解决 GitHub SHA256SUMS.txt 返回 302 空包导致的 checksum-missing 准备失败，并让 /SILENT 自动升级完成后自动拉起新版 Catstella。",
     "修复自动检查更新需手动点击才刷新问题：将非强制检查的内存缓存 TTL 从 12 小时收紧为 15 分钟（离线/未发布 3 分钟），并在设置窗口重新打开/切换页面时自动补查一次更新。",

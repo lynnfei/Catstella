@@ -636,9 +636,40 @@
     </footer>
   </dialog>
 
-  <dialog id="releaseNotesDlg" class="hud-dialog rn-dialog" closedby="any" aria-labelledby="rnTitle">
+  <dialog id="characterHelpDlg" class="hud-dialog char-help" aria-labelledby="charHelpTitle">
     <div class="dlg-head">
-      <div>
+      <h3 id="charHelpTitle">自定义角色</h3>
+      <form method="dialog"><button type="submit" class="close small" aria-label="关闭指引">✕</button></form>
+    </div>
+    <div class="dlg-body">
+      <p>在角色目录新建一个文件夹。文件夹名以小写字母开头，可用小写字母、数字和短横线。放入 idle.png 或 frames/idle.webp 后刷新即可。</p>
+      <label for="charHelpPrompt">给 Antigravity 的适配规范</label>
+      <textarea id="charHelpPrompt" readonly rows="4">请用我有权使用的立绘制作 Catstella 自定义角色。建一个以小写字母开头、仅含小写字母/数字/短横线的目录。必需：frames/idle.png 或 frames/idle.webp，背景透明。可选：同尺寸的 blink、proud、sad、shy，以及 manifest.json（name、description、revision）。先检查预览和透明边缘，保留源文件，勿覆盖现有角色。</textarea>
+      <div class="char-help-actions">
+        <button type="button" class="pill" id="charHelpOpen">打开角色目录</button>
+        <button type="button" class="pill" id="charHelpCopy">复制适配规范</button>
+        <button type="button" class="store-cta" id="charHelpRefresh">刷新角色列表</button>
+      </div>
+      <output id="charHelpStatus" aria-live="polite"></output>
+    </div>
+  </dialog>
+
+  <dialog id="releaseNotesDlg" class="hud-dialog rn-dialog" closedby="any" aria-labelledby="rnTitle">
+    <div class="dlg-head rn-hero" id="rnHero">
+      <svg class="rn-pattern" viewBox="0 0 520 154" preserveAspectRatio="xMaxYMid slice" aria-hidden="true">
+        <g fill="none" stroke="currentColor">
+          <circle cx="421" cy="72" r="43" opacity=".74"/>
+          <circle cx="421" cy="72" r="58" opacity=".30"/>
+          <circle cx="421" cy="72" r="82" stroke-dasharray="2 7" opacity=".46"/>
+          <ellipse cx="421" cy="72" rx="90" ry="22" transform="rotate(-29 421 72)" opacity=".68"/>
+          <path d="M421 46Q425 68 447 72Q425 76 421 98Q417 76 395 72Q417 68 421 46Z" fill="currentColor" opacity=".88"/>
+          <path d="M309 99v16m-8-8h16M348 26v14m-7-7h14M486 23v16m-8-8h16M474 113v10m-5-5h10" opacity=".64"/>
+          <path d="M286 116H324L365 75M454 106L484 136H520M348 33H374L395 13H455" opacity=".38"/>
+          <circle cx="366" cy="103" r="3" fill="currentColor"/><circle cx="489" cy="49" r="2" fill="currentColor"/>
+        </g>
+      </svg>
+      <img id="rnBanner" class="rn-banner" alt="" hidden>
+      <div class="rn-heading">
         <span class="store-badge" id="rnVerBadge">WHAT'S NEW</span>
         <h3 id="rnTitle">更新内容</h3>
       </div>

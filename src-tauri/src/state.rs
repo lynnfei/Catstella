@@ -878,7 +878,7 @@ impl SharedApp {
     ) -> Arc<Self> {
         let settings_path = data_dir.join("settings.json");
         let skip_home_seed = isolated;
-        let initial_settings = load_or_seed_settings(&settings_path, benchmark_out.is_some(), skip_home_seed);
+        let mut initial_settings = load_or_seed_settings(&settings_path, benchmark_out.is_some(), skip_home_seed);
 
         let _ = fs::create_dir_all(&skin_dir);
         let dream_skin_path = skin_dir.join("settings.json");
@@ -907,6 +907,12 @@ impl SharedApp {
 
         let wallpapers = list_wallpaper_packs(bundled_wallpapers_dir.as_deref(), &user_wallpapers_dir);
         let character_packs = list_character_packs(bundled_characters_dir.as_deref(), &user_characters_dir);
+        if initial_settings.get("characterPack").and_then(Value::as_str) == Some("lin-cat")
+            && !character_packs.iter().any(|pack| pack.id == "lin-cat")
+        {
+            // Preserve the requested ID on disk until the user makes another selection.
+            initial_settings.insert("characterPack".into(), json!("gemini-star-v1"));
+        }
         let art_version = compute_art_version(bundled_characters_dir.as_deref(), &user_characters_dir);
 
         // Migrate legacy autoRotate & sync initial wallpaperFile / wallpaperId
@@ -1608,4 +1614,25 @@ mod tests {
 
         let _ = fs::remove_dir_all(&dir);
     }
+
+    #[test]
+    fn old_lin_cat_selection_requires_a_local_copy() {
+        let dir = std::env::temp_dir().join(format!("catstella-lin-cat-state-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let settings_path = dir.join("settings.json");
+        fs::write(&settings_path, r#"{"characterPack":"lin-cat"}"#).unwrap();
+        let boot = || SharedApp::new(
+            dir.clone(), dir.join("skin"), dir.join("wv2"), None, false,
+            "low-mem".into(), String::new(), false, true, None, vec![],
+        );
+        assert_eq!(boot().build_snapshot()["settings"]["characterPack"], "gemini-star-v1");
+        assert_eq!(load_or_seed_settings(&settings_path, false, true)["characterPack"], "lin-cat");
+        let local = dir.join("character-packs/lin-cat/frames");
+        fs::create_dir_all(&local).unwrap();
+        fs::write(local.join("idle.webp"), []).unwrap();
+        assert_eq!(boot().build_snapshot()["settings"]["characterPack"], "lin-cat");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
 }

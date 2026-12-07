@@ -899,6 +899,11 @@ mod tests {
         );
         assert_eq!(c_nohdr, 403);
 
+        // Sync can select a local archived character only when it was restored.
+        let restored = dir.join("character-packs/lin-cat/frames");
+        fs::create_dir_all(&restored).unwrap();
+        fs::write(restored.join("idle.png"), [0x89, b'P', b'N', b'G']).unwrap();
+        state.refresh_assets();
         // Valid sync updating characterPack & webQuota
         let body = r#"{"webActive":true,"client":"test-ext","webQuota":{"dailyTotal":7,"fiveHourUsedPct":20,"lastModel":"Gemini 3 Pro"},"patch":{"characterPack":"lin-cat"}}"#;
         let req = format!(

@@ -185,15 +185,18 @@
   const packChanged=mascot.dataset.characterPack!==pack;
   if(mascot.dataset.artReady!=="true"||packChanged)mascot.dataset.artReady="false";
   mascot.dataset.characterPack=pack;mascot.dataset.artKey=artKey;
-  const v="?v="+artKey.replace(/[^a-z0-9]/gi,"-");
-  const base=pack==="lin-cat"?"../../assets/character-packs/lin-cat/frames/":"../../assets/character-packs/gemini-star-v1/frames/";
-  const files={idle:"idle.png",blink:"blink.png",proud:pack==="lin-cat"?"proud.png":"proud-v3.png",sad:"sad.png",shy:"shy.png"};
+  const version=artKey.replace(/[^a-z0-9]/gi,"-");
+  const base="../../assets/character-packs/gemini-star-v1/frames/";
+  const files={idle:"idle.png",blink:"blink.png",proud:"proud-v3.png",sad:"sad.png",shy:"shy.png"};
   const idleEl=document.querySelector(".agy-frame--idle");
   const blinkEl=document.querySelector(".agy-frame--blink");
   const proudEl=document.querySelector(".agy-expression--proud");
   const shyEl=document.querySelector(".agy-expression--shy");
   const angryEl=document.querySelector(".agy-expression--angry");
-  const source=frame=>(frames?.[frame]||frames?.idle||base+files[frame])+v;
+  const source=frame=>{
+   const url=frames?.[frame]||frames?.idle||base+files[frame];
+   return url+(url.includes("?")?"&":"?")+"v="+version;
+  };
   if(idleEl)idleEl.src=source("idle");
   if(blinkEl)blinkEl.src=source("blink");
   if(proudEl)proudEl.src=source("proud");
@@ -221,7 +224,7 @@
   const bubbleView=temporary||selected;
   if(bubbleView!==lastBubbleView){lastBubbleView=bubbleView;$("bubble-body").scrollTop=0;}
   const frames=snapshot.characterPacks?.find(item=>item.id===s.characterPack)?.frames;
-  const pack=frames?.idle?s.characterPack:s.characterPack==="lin-cat"?"lin-cat":"gemini-star-v1";
+  const pack=frames?.idle?s.characterPack:"gemini-star-v1";
   // 帧图 URL 全部携带内容指纹版本号：资产更新即缓存失效，根治"偶尔变回老立绘"。
   const artKey=pack+":"+(snapshot.artVersion||"0");
   void paintArtwork(pack,frames,artKey);

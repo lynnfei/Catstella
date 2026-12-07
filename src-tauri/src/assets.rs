@@ -593,6 +593,28 @@ pub fn wallpaper_to_snapshot_json(pack: &WallpaperPack, bridge_port: Option<u16>
     Value::Object(obj)
 }
 
+const BUILTIN_CHARACTER: &str = "gemini-star-v1";
+const CHARACTER_FRAMES: &[&str] = &["idle", "blink", "proud", "sad", "shy"];
+
+fn find_character_frame(dir: &Path, frame: &str, is_user: bool) -> Option<PathBuf> {
+    let frames = dir.join("frames");
+    let base = is_user.then(|| dir.canonicalize().ok()).flatten();
+    for root in [Some(frames.as_path()), is_user.then_some(dir)].into_iter().flatten() {
+        let stems = [Some(frame), (frame == "proud").then_some("proud-v3")];
+        for ext in ["png", "webp"] {
+            for stem in stems.into_iter().flatten() {
+                let path = root.join(format!("{stem}.{ext}"));
+                if path.is_file() && (!is_user || base.as_ref().is_some_and(|base| {
+                    path.canonicalize().is_ok_and(|canonical| canonical.starts_with(base))
+                })) {
+                    return Some(path);
+                }
+            }
+        }
+    }
+    None
+}
+
 pub fn list_character_packs(bundled_dir: Option<&Path>, user_dir: &Path) -> Vec<CharacterPack> {
     let mut packs: Vec<CharacterPack> = Vec::new();
     let mut seen: HashSet<String> = HashSet::new();
@@ -609,35 +631,34 @@ pub fn list_character_packs(bundled_dir: Option<&Path>, user_dir: &Path) -> Vec<
         entries.sort();
 
         for name in entries {
-            if !is_valid_slug(&name) || seen.contains(&name) {
+            if !is_valid_slug(&name) || seen.contains(&name) || (!is_user && name != BUILTIN_CHARACTER) {
                 continue;
             }
             let dir = root.join(&name);
-            let Ok(manifest_raw) = fs::read_to_string(dir.join("manifest.json")) else {
+            let manifest = match fs::read_to_string(dir.join("manifest.json")) {
+                Ok(raw) => match serde_json::from_str::<Value>(&raw) {
+                    Ok(value) if value.is_object() => value,
+                    _ => continue,
+                },
+                Err(err) if is_user && err.kind() == std::io::ErrorKind::NotFound => Value::Null,
+                Err(_) => continue,
+            };
+            let Some(idle) = find_character_frame(&dir, "idle", is_user) else {
                 continue;
             };
-            let Ok(manifest) = serde_json::from_str::<Value>(&manifest_raw) else {
-                continue;
-            };
-            let frames_dir = dir.join("frames");
-            let idle_ext = if frames_dir.join("idle.png").is_file() {
-                "png".to_string()
-            } else if !is_user && frames_dir.join("idle.webp").is_file() {
-                "webp".to_string()
+            let idle_ext = idle.extension().and_then(|ext| ext.to_str()).unwrap_or("png").to_string();
+            let available_frames = if is_user {
+                CHARACTER_FRAMES.iter()
+                    .filter(|frame| find_character_frame(&dir, frame, true).is_some())
+                    .map(|frame| (*frame).to_string())
+                    .collect()
             } else {
-                continue;
+                Vec::new()
             };
-            let mut available = Vec::new();
-            if is_user {
-                for frame in ["idle", "blink", "proud", "sad", "shy"] {
-                    if frames_dir.join(format!("{frame}.png")).is_file() {
-                        available.push(frame.to_string());
-                    }
-                }
-            }
             let pack_name = manifest
                 .get("name")
                 .and_then(|v| v.as_str())
+                .filter(|name| !name.trim().is_empty())
                 .unwrap_or(&name)
                 .to_string();
             let description = manifest
@@ -659,7 +680,7 @@ pub fn list_character_packs(bundled_dir: Option<&Path>, user_dir: &Path) -> Vec<
                 is_user,
                 dir,
                 idle_ext,
-                available_frames: available,
+                available_frames,
             });
         }
     };
@@ -667,11 +688,10 @@ pub fn list_character_packs(bundled_dir: Option<&Path>, user_dir: &Path) -> Vec<
     if let Some(bd) = bundled_dir {
         scan_root(bd, false, &mut packs, &mut seen);
     }
-    scan_root(user_dir, true, &mut packs, &mut seen);
-
-    if packs.is_empty() {
+    if !seen.contains(BUILTIN_CHARACTER) {
+        seen.insert(BUILTIN_CHARACTER.into());
         packs.push(CharacterPack {
-            id: "gemini-star-v1".into(),
+            id: BUILTIN_CHARACTER.into(),
             name: "星语".into(),
             description: "星空魔女 · 紫发异色瞳".into(),
             revision: String::new(),
@@ -680,17 +700,8 @@ pub fn list_character_packs(bundled_dir: Option<&Path>, user_dir: &Path) -> Vec<
             idle_ext: "png".into(),
             available_frames: Vec::new(),
         });
-        packs.push(CharacterPack {
-            id: "lin-cat".into(),
-            name: "霓音".into(),
-            description: "粉色猫娘 · 全息航行服".into(),
-            revision: String::new(),
-            is_user: false,
-            dir: PathBuf::new(),
-            idle_ext: "png".into(),
-            available_frames: Vec::new(),
-        });
     }
+    scan_root(user_dir, true, &mut packs, &mut seen);
     packs
 }
 
@@ -744,26 +755,14 @@ pub fn resolve_character_frame_file(
     pack_id: &str,
     frame: &str,
 ) -> Option<PathBuf> {
-    if !is_valid_slug(pack_id) || !matches!(frame, "idle" | "blink" | "proud" | "sad" | "shy") {
+    if !is_valid_slug(pack_id) || !CHARACTER_FRAMES.contains(&frame) {
         return None;
     }
     let pack = packs.iter().find(|p| p.id == pack_id)?;
-    let frames_dir = pack.dir.join("frames");
-    let png = frames_dir.join(format!("{frame}.png"));
-    if png.is_file() {
-        return Some(png);
+    if pack.dir.as_os_str().is_empty() {
+        return None;
     }
-    if frame == "proud" {
-        let proud_v3 = frames_dir.join("proud-v3.png");
-        if proud_v3.is_file() {
-            return Some(proud_v3);
-        }
-    }
-    let webp = frames_dir.join(format!("{frame}.webp"));
-    if webp.is_file() {
-        return Some(webp);
-    }
-    None
+    find_character_frame(&pack.dir, frame, pack.is_user)
 }
 
 pub fn compute_art_version(bundled_dir: Option<&Path>, user_dir: &Path) -> String {
@@ -795,7 +794,7 @@ pub fn compute_art_version(bundled_dir: Option<&Path>, user_dir: &Path) -> Strin
     }
     let mut parts = Vec::new();
     if let Some(bd) = bundled_dir {
-        walk(bd, &mut parts);
+        walk(&bd.join(BUILTIN_CHARACTER), &mut parts);
     }
     if user_dir.is_dir() {
         walk(user_dir, &mut parts);
@@ -812,6 +811,43 @@ pub fn compute_art_version(bundled_dir: Option<&Path>, user_dir: &Path) -> Strin
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn scans_builtin_star_and_local_png_webp_and_manifestless_characters() {
+        let dir = std::env::temp_dir().join(format!("catstella-character-scan-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let bundled = dir.join("bundled");
+        let user = dir.join("user");
+        for (root, relative) in [
+            (&bundled, "lin-cat/frames/idle.png"),
+            (&user, "lin-cat/frames/idle.webp"),
+            (&user, "lin-cat/frames/proud.webp"),
+            (&user, "only-idle/idle.png"),
+            (&user, "no-idle/frames/blink.png"),
+        ] {
+            let path = root.join(relative);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, []).unwrap();
+        }
+        fs::write(bundled.join("lin-cat/manifest.json"), r#"{"name":"Archived"}"#).unwrap();
+        fs::write(user.join("lin-cat/manifest.json"), r#"{"name":"霓音"}"#).unwrap();
+
+        let fresh = list_character_packs(Some(&bundled), &dir.join("missing"));
+        assert_eq!(fresh.iter().map(|p| p.id.as_str()).collect::<Vec<_>>(), ["gemini-star-v1"]);
+        let packs = list_character_packs(Some(&bundled), &user);
+        assert_eq!(packs.iter().map(|p| p.id.as_str()).collect::<Vec<_>>(),
+            ["gemini-star-v1", "lin-cat", "only-idle"]);
+        assert!(packs[1].is_user);
+        assert_eq!(packs[1].name, "霓音");
+        assert_eq!(packs[2].name, "only-idle");
+        assert!(!user.join("only-idle/manifest.json").exists());
+        assert_eq!(resolve_character_frame_file(&packs, "lin-cat", "proud"),
+            Some(user.join("lin-cat/frames/proud.webp")));
+        assert_eq!(resolve_character_frame_file(&packs, "only-idle", "idle"),
+            Some(user.join("only-idle/idle.png")));
+        assert!(resolve_character_frame_file(&packs, "only-idle", "blink").is_none());
+        let _ = fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn probe_image_parses_png_jpeg_webp_and_rejects_corrupt() {

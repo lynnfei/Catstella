@@ -1322,6 +1322,11 @@ async fn widget_command(
             p.insert("bubbleOn".into(), json!(true));
             let _ = apply_settings_patch(&app, &state, &pet, &p);
         }
+        "refresh-characters" => {
+            state.refresh_assets();
+            broadcast_snapshot(&app, &state);
+            let _ = pet.emit("widget://refresh", ());
+        }
         "refresh" | "refresh-state" => {
             state.refresh_assets();
             trigger_host_quota_refresh(&app);

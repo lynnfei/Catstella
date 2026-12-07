@@ -16,3 +16,9 @@
 ## 音效
 
 公开版只含四套八段：bubble-pop、soft-spring、original、wood-tap。Kenney 衍生音效采用 CC0，原创合成音效采用上游 MIT；完整通知保留在音效 `upstream/` 目录。DSH 鸭叫授权未独立确认，因此其二进制音频不在公开版中。上游通知提到的其他资源不表示本仓库有包含。
+
+### 已归档的内置形象
+
+粉毛基米霓音（Antigravity-Cat-Widget/assets/character-packs/lin-cat）保留在源码仓库。Tauri 新装仅附带星语。Windows 升级安装器会在覆盖之前将可用的旧磁盘形象迁移到 %USERPROFILE%\.antigravity-cat-widget\character-packs\lin-cat，并保留已有同名本地目录。旧版本若仅把素材嵌入可执行文件、磁盘上没有旧形象，桌宠暂用星语。可从仓库把霓音素材目录复制到本地角色目录，再在设置中刷新并选择。
+
+更新日志如有重点图片，在 Antigravity-Cat-Widget/assets/release-banners/ 存放本地 PNG、WebP、JPEG 或 AVIF，并在 release-notes.json 的 banner 填写小写文件名（可含数字和短横线）。bannerTheme 可选 violet、ocean 或 rose。缺图时使用设置页内置的 SVG 底纹。

@@ -268,7 +268,7 @@
     const isPink = activePack?.id === "lin-cat";
     document.documentElement.dataset.skin = isPink ? "pink" : "violet";
 
-    const skinShort = isPink ? "粉毛基米" : "紫毛基米";
+    const skinShort = isPink ? "粉毛基米" : activePack?.id === "gemini-star-v1" || !activePack ? "紫毛基米" : activePack.name;
     if ($("#hudSkinBadge")) $("#hudSkinBadge").textContent = skinShort;
     if ($("#hudThemeBadge")) $("#hudThemeBadge").textContent = THEME_NAMES[ds.themePreset] || "星语紫";
 
@@ -317,13 +317,14 @@
 
     const switcher = $("#hud-char-switcher");
     if (switcher) {
-      const sig = packs.map((p) => p.id + ":" + p.preview).join("|");
+      const sig = JSON.stringify(packs.map(({ id, name, preview }) => [id, name, preview]));
       if (switcher.dataset.sig !== sig) {
         switcher.dataset.sig = sig;
         switcher.innerHTML = packs.map((p) => {
           const shortDesc = p.id === "lin-cat" ? "粉毛基米" : (p.id === "gemini-star-v1" ? "紫毛基米" : "自定义");
           return `<button type="button" class="char" data-c="${esc(p.id)}" aria-pressed="false"><img src="${esc(p.preview)}" alt=""><span><b>${esc(p.name)}</b><small>${esc(shortDesc)}</small></span></button>`;
-        }).join("");
+        }).join("") + '<button type="button" class="char-more" aria-label="自定义角色" title="自定义角色" aria-haspopup="dialog">…</button>';
+        switcher.querySelector(".char-more").onclick = () => $("#characterHelpDlg").showModal();
         $$("#hud-char-switcher .char").forEach((btn) => {
           btn.onclick = () => {
             if (data.settings.characterPack !== btn.dataset.c) {
@@ -342,8 +343,9 @@
     // Header stats
     if ($("#hName")) $("#hName").textContent = activePack?.name || skinShort;
     const fmtPct = (v) => (typeof v === "number" && Number.isFinite(v) ? `${Math.round(v)}<em>%</em>` : "—");
-    if ($("#hAgy5")) $("#hAgy5").innerHTML = fmtPct(qp.agy5);
-    if ($("#hAgy1")) $("#hAgy1").innerHTML = fmtPct(qp.agy1);
+    const hostPool = window.CatstellaSideQuota.resolveHostQuotaPool(data.quotaWindows);
+    if ($("#hAgy5")) $("#hAgy5").innerHTML = fmtPct(s.manualQuota ? s.manualPercent : hostPool.fiveHour);
+    if ($("#hAgy1")) $("#hAgy1").innerHTML = fmtPct(s.manualQuota ? s.manualWeeklyPercent : hostPool.weekly);
     if ($("#hWeb5")) $("#hWeb5").innerHTML = fmtPct(qp.web5);
     if ($("#hModel")) $("#hModel").textContent = qp.modelLabel;
   }
@@ -361,7 +363,6 @@
     syncSwitchState($("#alwaysOnTop"), s.alwaysOnTop !== false);
     syncSwitchState($("#reducedMotion"), s.reducedMotion === true);
     syncSwitchState($("#clickThrough"), s.clickThrough === true);
-    document.documentElement.toggleAttribute("data-reduced-motion", s.reducedMotion === true);
 
     setGroupActive("hon", s.userHonorificMode || "none");
     if ($("#custom-hon-row")) $("#custom-hon-row").hidden = (s.userHonorificMode || "none") !== "custom";
@@ -385,6 +386,28 @@
     if ($("#audio-note")) $("#audio-note").textContent = `${s.sound === true ? "已启用" : "已静音"} · ${volPct}%`;
   }
 
+  function groupLocalWallpapers(walls) {
+    const ordered = [];
+    const groups = new Map();
+    for (const wall of walls) {
+      const id = wall.pack?.id;
+      if (!id) {
+        ordered.push({ wall });
+        continue;
+      }
+      if (!groups.has(id)) {
+        const series = { id, name: wall.pack.name || id, walls: [] };
+        groups.set(id, series);
+        ordered.push(series);
+      }
+      groups.get(id).walls.push(wall);
+    }
+    for (const series of groups.values()) {
+      series.walls.sort((a, b) => (a.pack.position ?? Infinity) - (b.pack.position ?? Infinity));
+    }
+    return { ordered, groups };
+  }
+
   function renderSkinPage() {
     const s = data.settings || {};
     const ds = data.dreamSkin || {};
@@ -396,22 +419,47 @@
 
     const wallGrid = $("#walls");
     if (wallGrid) {
-      const sig = walls.map((w) => `${w.id}:${w.preview || ""}`).join("|");
+      const sig = JSON.stringify(walls.map(({ id, preview, revision, pack, title, filePath, fileName }) =>
+        [id, preview, revision, pack, title, filePath, fileName]));
+      const { ordered, groups } = groupLocalWallpapers(walls);
       if (wallGrid.dataset.sig !== sig) {
+        const expanded = new Set($$("#walls details[open]").map((series) => series.dataset.pack));
         wallGrid.dataset.sig = sig;
-        wallGrid.innerHTML = walls.map((w) =>
-          `<button type="button" class="wall" data-wid="${esc(w.id)}" data-fp="${encodeURIComponent(w.filePath || "")}" title="${esc(w.title || w.id)}"><img loading="lazy" decoding="async" src="${esc(w.preview || "")}" alt="${esc(w.title || w.id)}"><span>${esc(w.title || w.fileName || w.id)}</span></button>`
-        ).join("");
+        const card = (w) => '<button type="button" class="wall" data-wid="' + esc(w.id) +
+          '" aria-pressed="false" title="' + esc(w.title || w.fileName || w.id) + '"><img loading="lazy" decoding="async" src="' +
+          esc(w.preview || "") + '" alt=""><span>' + esc(w.title || w.fileName || w.id) + '</span></button>';
+        wallGrid.innerHTML = ordered.map((entry) => {
+          if (entry.wall) return card(entry.wall);
+          return '<details class="wall-series" data-pack="' + esc(entry.id) + '"' +
+            (expanded.has(entry.id) ? " open" : "") + '><summary class="wall-series-head">' +
+            '<img loading="lazy" decoding="async" alt=""><span class="wall-series-title">' + esc(entry.name) +
+            '</span><span class="count-chip">' + entry.walls.length + ' 张</span></summary>' +
+            '<div class="wall-series-items">' + entry.walls.map(card).join("") + '</div></details>';
+        }).join("");
         $$("#walls .wall").forEach((btn) => {
           btn.onclick = () => {
-            const fp = decodeURIComponent(btn.dataset.fp || "");
-            const id = btn.dataset.wid;
-            void save({ dreamSkin: { wallpaperId: id, wallpaperFile: fp } }, `已切换壁纸「${btn.title}」`);
+            const wall = data.wallpapers.find((item) => item.id === btn.dataset.wid);
+            if (wall) void save({ dreamSkin: { wallpaperId: wall.id, wallpaperFile: wall.filePath || "" } },
+              "已切换壁纸「" + btn.title + "」");
           };
         });
       }
       $$("#walls .wall").forEach((btn) => {
-        btn.classList.toggle("on", curWall && btn.dataset.wid === curWall.id);
+        const active = btn.dataset.wid === curWall?.id;
+        btn.classList.toggle("on", active);
+        btn.setAttribute("aria-pressed", String(active));
+      });
+      $$("#walls .wall-series").forEach((series) => {
+        const group = groups.get(series.dataset.pack);
+        const selected = group.walls.find((wall) => wall.id === curWall?.id);
+        const head = series.querySelector("summary");
+        head.classList.toggle("on", Boolean(selected));
+        head.setAttribute("aria-label", group.name + " · " + group.walls.length + " 张" +
+          (selected ? " · 当前壁纸：" + (selected.title || selected.fileName || selected.id) : ""));
+        const preview = (selected || group.walls[0])?.preview;
+        const img = head.querySelector("img");
+        if (!preview) img.removeAttribute("src");
+        else if (img.getAttribute("src") !== preview) img.src = preview;
       });
     }
 
@@ -1337,6 +1385,7 @@
   }
 
   function render() {
+    document.documentElement.toggleAttribute("data-reduced-motion", data.settings?.reducedMotion === true);
     if (data.settings?.volume === 0) stopPreview();
     renderHudAndHeader();
     renderNoticeBar();
@@ -1367,14 +1416,13 @@
     };
 
     $("#cat").onclick = () => {
-      const pack = data?.settings?.characterPack === "lin-cat" ? "lin-cat" : "gemini-star-v1";
-      const file = pack === "lin-cat" ? "proud.webp" : "proud-v3.webp";
-      const fb = pack === "lin-cat" ? "proud.png" : "proud-v3.png";
+      const pack = (data.characterPacks || []).find((p) => p.id === data.settings.characterPack);
       const img = $("#hud-pet-img");
-      if (img) {
-        const curSrc = img.getAttribute("src") || "";
-        const ext = curSrc.endsWith(".png") ? fb : file;
-        img.src = `../../assets/character-packs/${pack}/frames/${ext}`;
+      if (img && pack?.id === "gemini-star-v1") {
+        const file = pack.preview?.endsWith(".webp") ? "proud-v3.webp" : "proud-v3.png";
+        img.src = "../../assets/character-packs/gemini-star-v1/frames/" + file;
+      } else if (img && pack?.frames?.proud) {
+        img.src = pack.frames.proud;
       }
       if ($("#bubbleText")) $("#bubbleText").textContent = `哼哼～${resolveHonorific()}终于识货了嘛，这波稳了喵！`;
       clearTimeout(faceTimer);
@@ -1553,6 +1601,28 @@
     });
     $("#audition")?.addEventListener("click", () => void previewAudio(true));
     $("#open-char-dir")?.addEventListener("click", () => void api.command("open-character-dir"));
+    $("#charHelpOpen").onclick = () => void api.command("open-character-dir");
+    $("#charHelpRefresh").onclick = async () => {
+      try {
+        await api.command("refresh-characters");
+        data = await api.get();
+        render();
+        $("#charHelpStatus").textContent = "已刷新 · " + (data.characterPacks || []).length + " 个角色";
+      } catch {
+        $("#charHelpStatus").textContent = "刷新失败，请重试";
+      }
+    };
+    $("#charHelpCopy").onclick = async () => {
+      const prompt = $("#charHelpPrompt");
+      try {
+        await navigator.clipboard.writeText(prompt.value);
+        $("#charHelpStatus").textContent = "已复制规范，可粘贴到 Antigravity";
+      } catch {
+        prompt.focus();
+        prompt.select();
+        $("#charHelpStatus").textContent = "已选中规范，按 Ctrl+C 或 ⌘C 复制";
+      }
+    };
     $("#open-wall-dir")?.addEventListener("click", () => void api.command("open-wallpaper-dir"));
     $("#nextWall")?.addEventListener("click", () => void api.command("next-wallpaper"));
     $("#refreshQuota")?.addEventListener("click", () => {
@@ -1876,19 +1946,25 @@
     if (!dlg || !notes || !Array.isArray(notes.items) || !notes.items.length) return;
     if ($("#rnVerBadge")) $("#rnVerBadge").textContent = "v" + String(notes.version || "");
     if ($("#rnTitle")) $("#rnTitle").textContent = String(notes.title || `Catstella ${notes.version || ""} 更新内容`);
+    const hero = $("#rnHero");
+    hero.dataset.theme = ["violet", "ocean", "rose"].includes(notes.bannerTheme) ? notes.bannerTheme : "violet";
+    const image = $("#rnBanner");
+    image.hidden = true;
+    image.onload = () => { image.hidden = false; };
+    image.onerror = () => { image.hidden = true; };
+    if (typeof notes.banner === "string" && /^[a-z0-9][a-z0-9-]{0,79}\.(?:webp|png|jpg|jpeg|avif)$/.test(notes.banner)) {
+      image.src = "release-banners/" + notes.banner;
+      if (image.complete && image.naturalWidth) image.hidden = false;
+    } else {
+      image.removeAttribute("src");
+    }
     const list = $("#rnList");
     if (list) {
       list.innerHTML = notes.items.map((item) => `<li>${esc(String(item || ""))}</li>`).join("");
     }
-    const dismiss = () => {
-      if (dlg.open) dlg.close();
-      if (markSeen && notes.version) {
-        void api.markReleaseNotesSeen?.(String(notes.version)).catch(() => {});
-      }
-    };
-    if ($("#rnClose")) $("#rnClose").onclick = dismiss;
-    if ($("#rnConfirm")) $("#rnConfirm").onclick = dismiss;
-    dlg.oncancel = () => {
+    if ($("#rnClose")) $("#rnClose").onclick = () => dlg.close();
+    if ($("#rnConfirm")) $("#rnConfirm").onclick = () => dlg.close();
+    dlg.onclose = () => {
       if (markSeen && notes.version) {
         void api.markReleaseNotesSeen?.(String(notes.version)).catch(() => {});
       }

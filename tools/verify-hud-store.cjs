@@ -15,9 +15,11 @@ const shared = path.join(root, 'Antigravity-Cat-Widget/src/renderer');
     page.on('pageerror',error=>errors.push(error.message));
     await page.route('https://hud.test/**', async route => {
       const name = path.basename(new URL(route.request().url()).pathname);
+      if(name==='review-banner.png') return route.fulfill({contentType:'image/png',body:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aA1sAAAAASUVORK5CYII=', 'base64')});
       if(name==='tauri-widget-api.js') return route.fulfill({contentType:'text/javascript',body:''});
       if(name==='bubble-pop-release.wav') return route.fulfill({path:path.join(root,'Antigravity-Cat-Widget/assets/audio/codex-maid-widget/files',name),contentType:'audio/wav'});
-      const base = !staged && name.startsWith('side-quota.') ? shared : hud;
+      const petPage = new URL(route.request().url()).pathname.startsWith('/pet/');
+      const base = !staged && (petPage || name.startsWith('side-quota.')) ? shared : hud;
       const file = path.join(base,name);
       if(!fs.existsSync(file)) return route.fulfill({status:404,body:''});
       return route.fulfill({path:file});
@@ -40,13 +42,30 @@ const shared = path.join(root, 'Antigravity-Cat-Widget/src/renderer');
         }))
       ];
       window.installs=[];
+      window.commands=[];
+      window.notes=null;
+      if (location.pathname.endsWith('/index.html')) {
+        Object.assign(window.fixture, {
+          settings: { sideQuotaEnabled: true, sideQuotaSource: 'agy', bubbleOn: true, bubblePage: 'quota', scale: 220, characterPack: 'lin-cat' },
+          dialogue: {}, state: 'idle', artVersion: 'review',
+          characterPacks: [{ id:'lin-cat', frames: {idle:'http://127.0.0.1:3921/companion/character-frame?pack=lin-cat&frame=idle'} }],
+          quotaWindows: { modelInfo: { modelName: 'Claude Sonnet', thinking: 'High' }, gemini: { fiveHour: 91, weekly: 96 },
+            claudeGpt: { fiveHour: 0, fiveHourReset: 'Claude reset' } },
+        });
+      }
       window.downloads=[];
       let subscriber;
       window.publish = patch => { Object.assign(window.fixture,patch);subscriber(structuredClone(window.fixture)); };
       window.widgetApi = {
         get:async()=>structuredClone(window.fixture),
-        save:async patch=>{Object.assign(window.fixture.settings,patch);return structuredClone(window.fixture);},
-        subscribe:fn=>{subscriber=fn;},onNavigate:()=>{},command:async()=>{},audio:async()=>null,host:async()=>({}),
+        save:async ({ dreamSkin, ...patch })=>{
+          Object.assign(window.fixture.settings,patch);
+          if (dreamSkin) Object.assign(window.fixture.dreamSkin,dreamSkin);
+          return structuredClone(window.fixture);
+        },
+        subscribe:fn=>{subscriber=fn;},onNavigate:()=>{},onStep:()=>{},onReaction:()=>{},onRefresh:()=>{},
+        command:async op=>{commands.push(op);},audio:async()=>null,host:async()=>({}),
+        releaseNotes:async includeSeen=>includeSeen ? window.notes : null,
         online:async (op,id)=>{
           if(op==='catalog')return {ok:true,items:structuredClone(window.catalog),offline:false};
           if(op==='preview-theme')return {ok:true,palette:'ocean',opacity:73};
@@ -190,7 +209,93 @@ const shared = path.join(root, 'Antigravity-Cat-Widget/src/renderer');
     await page.locator('[data-notice-dismiss-store]').click();
     assert.equal(await page.locator('#hudNoticeBar').isVisible(), false);
 
+    await page.locator('#side-nav [data-p="skin"]').click();
+    await page.evaluate(() => publish({
+      dreamSkin: { ...fixture.dreamSkin, wallpaperId: 'pack-wall-2' },
+      wallpapers: [fixture.wallpapers[0], ...catalog.slice(-4,-1).reverse().map(w => ({...w, title: w.name}))],
+    }));
+    const series = page.locator('#walls details');
+    assert.equal(await series.count(), 1);
+    assert.equal(await series.getAttribute('open'), null);
+    assert.match(await series.locator('summary').getAttribute('aria-label'), /当前壁纸：系列图 2/);
+    assert.equal(await series.locator('summary.on .count-chip').textContent(), '3 张');
+    assert.equal(await page.locator('#walls > .wall').count(), 1);
+    await series.locator('summary').focus();
+    await page.keyboard.press('Enter');
+    assert.deepEqual(await series.locator('.wall').evaluateAll(cards => cards.map(card => card.dataset.wid)),
+      ['pack-wall-1', 'pack-wall-2', 'pack-wall-3']);
+    await series.locator('[data-wid="pack-wall-3"]').click();
+    assert.equal(await series.locator('[data-wid="pack-wall-3"]').getAttribute('aria-pressed'), 'true');
+    assert.equal(await page.evaluate(() => fixture.dreamSkin.wallpaperId), 'pack-wall-3');
+    await page.evaluate(() => publish({wallpapers: fixture.wallpapers.map(w => ({...w, revision:'updated'}))}));
+    assert.notEqual(await series.getAttribute('open'), null, 'expanded group survives asset refresh');
+
+    await page.locator('#hud-char-switcher .char-more').click();
+    await page.locator('#characterHelpDlg[open]').waitFor();
+    await page.evaluate(() => {
+      window.copiedPrompt = '';
+      Object.defineProperty(navigator, 'clipboard', { value: { writeText: async text => { window.copiedPrompt = text; } }});
+    });
+    await page.locator('#charHelpOpen').click();
+    await page.locator('#charHelpCopy').click();
+    assert.match(await page.evaluate(() => copiedPrompt), /frames\/idle\.png/);
+    await page.evaluate(() => { fixture.characterPacks.push({ id:'lin-cat', name:'霓音', preview:catalog[0].preview }); });
+    await page.locator('#charHelpRefresh').click();
+    await page.waitForFunction(() => document.querySelector('#charHelpStatus').textContent.includes('2 个角色'));
+    assert.deepEqual(await page.evaluate(() => commands.filter(op => op.includes('character'))),
+      ['open-character-dir', 'refresh-characters']);
+    await page.keyboard.press('Escape');
+    await page.locator('#hud-char-switcher [data-c="lin-cat"]').click();
+    assert.equal(await page.evaluate(() => fixture.settings.characterPack), 'lin-cat');
+
+    await page.emulateMedia({reducedMotion:'no-preference'});
+    await page.evaluate(() => {
+      window.notes={version:'0.7.6',items:['第一项','第二项'],bannerTheme:'ocean'};
+      document.getElementById('btnReleaseNotes').click();
+    });
+    await page.locator('#releaseNotesDlg[open]').waitFor();
+    assert.equal(await page.locator('#rnHero').getAttribute('data-theme'), 'ocean');
+    assert.equal(await page.locator('#rnHero svg').isVisible(), true);
+    assert.equal(await page.locator('#rnBanner').isVisible(), false);
+    assert.deepEqual(await page.locator('#rnList li').evaluateAll(rows => rows.map(row=>getComputedStyle(row).animationDelay)),
+      ['0s', '0.035s']);
+    assert.match(await page.locator('#releaseNotesDlg').evaluate(el => getComputedStyle(el).transitionProperty), /overlay/);
+    await page.locator('#rnConfirm').click();
+    await page.locator('#releaseNotesDlg').waitFor({state:'hidden'});
+    await page.evaluate(() => {
+      publish({settings:{...fixture.settings,reducedMotion:true}});
+      window.notes={version:'0.7.6',items:['重点图片'],banner:'review-banner.png'};
+      document.getElementById('btnReleaseNotes').click();
+    });
+    await page.locator('#rnBanner').waitFor();
+    assert.equal(await page.locator('#rnList li').evaluate(el => getComputedStyle(el).animationName), 'none');
+    assert.equal(await page.locator('#releaseNotesDlg').evaluate(el => getComputedStyle(el).transitionDuration), '0s');
+    await page.locator('#rnClose').click();
+    await page.emulateMedia({reducedMotion:'reduce'});
+    await page.evaluate(() => {
+      publish({settings:{...fixture.settings,reducedMotion:false}});
+      window.notes={version:'0.7.6',items:['无图片回退'],banner:'https://invalid.example/remote.png'};
+      document.getElementById('btnReleaseNotes').click();
+    });
+    await page.locator('#releaseNotesDlg[open]').waitFor();
+    assert.equal(await page.locator('#rnList li').evaluate(el => getComputedStyle(el).animationName), 'none');
+    assert.equal(await page.locator('#rnBanner').getAttribute('src'), null);
+
+    if (staged) {
+      await page.route('http://127.0.0.1:3921/**', route => route.fulfill({status:404, body:''}));
+      await page.goto('https://hud.test/pet/index.html');
+      await page.waitForFunction(() => document.getElementById('percent').textContent === '0%');
+      assert.equal(await page.locator('#title').textContent(), 'Claude / GPT');
+      assert.equal(await page.locator('#percent-week').textContent(), '—');
+      assert.equal(await page.locator('#reset-5h').textContent(), 'Claude reset');
+      const idle = new URL(await page.locator('.agy-frame--idle').getAttribute('src'));
+      assert.equal(idle.searchParams.get('frame'), 'idle');
+      assert.equal(idle.searchParams.get('v'), 'lin-cat-review');
+      await page.evaluate(() => publish({quotaWindows:{...fixture.quotaWindows,modelInfo:{modelName:'Gemini'}}}));
+      assert.equal(await page.locator('#percent').textContent(), '91%');
+      assert.equal(await page.locator('#title').textContent(), 'Gemini Models');
+    }
     assert.deepEqual(errors,[]);
-    console.log('PASS: 100 quota snapshots preserve card identity, focus and scroll; install/use labels update in place; catalog refresh, search, immersive preview, credits, stamina styling and notices work.');
+    console.log('PASS: 100 quota snapshots preserve card identity, focus and scroll; install/use labels update in place; catalog refresh, search, immersive preview, credits, stamina styling and notices work. Local wallpaper groups, custom characters, release heroes, reduced motion and staged pet quota verified.');
   } finally { await browser.close(); }
 })().catch(error=>{console.error(error);process.exitCode=1;});
