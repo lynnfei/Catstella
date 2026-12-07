@@ -127,4 +127,8 @@
 - **闲置双形态与角色动画。** 探索闲置时概率变身，以及类似 dsh-pet 的角色动作，先评估立绘和播放成本。 [dsh-pet](https://github.com/zhu1090093659/dsh-pet)
 - **启动画面（Splash Screen）选择与内容商店适配（长期）。** 支持自由切换应用启动画面，并在内容商店新增启动画面分类与预览；同时确立**内容商店安全双审红线**——所有上架条目均须人工严格审核（防类似 Wallpaper Engine 创意工坊的投毒、恶意脚本与注入攻击），严格限制仅收录经白名单与 SHA-256 校验的静态媒体与纯声明式元数据，严禁执行任何远程未审脚本。
 - **AGY Hub / Skills 管理器（待议，可选插件形态）。** 猫星主定位仍是轻量化桌宠陪伴与梦境换肤，且许多用户已有自己的 Skill/插件管理器；若后续需要，仅考虑作为猫星可选功能插件而非内置常驻模块。
+- **上游 `Antigravity-Star-Suite` (`v0.2.17`~`v0.2.20`) 借鉴与取舍：**
+  - **Wallpaper Engine（小红车）联动 & H5 动态壁纸**：设计为可选功能插件开关（仅按需开启，不增加轻量主包心智负担）。
+  - **新增角色互动姿势 & 多日 Token 统计**：参考上游新增的轻咬/哈气互动帧（`bite-soft` / `hiss-soft`）继续丰富双形态表情差分，并评估将近 15 天 Token / 上下文指标纳入 Clean-Room 看板。
+  - **明确不跟进「读取屏幕实时吐槽」**：基于隐私边界考虑，Catstella 暂不引入截屏/录屏读屏能力。
 - **架空界面和 Windows 客户端。** Google MD1 或 2008 年风格只保留概念。Gemini Windows 客户端适配暂不排期，等有 Catstella 特有需求再评估。 [Gemini Quota Widget](https://github.com/smiththomson580-star/gemini-quota-widget)
