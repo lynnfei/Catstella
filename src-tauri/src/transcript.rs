@@ -459,7 +459,13 @@ impl UsageLedger {
 
         let partial = rows.iter().any(|r| r.tokens.total.is_none());
         let mut latest: Option<&LedgerRecord> = None;
+        let mut activity = std::collections::BTreeMap::<i64, u32>::new();
+        let cutoff = now_epoch_ms - 24 * 60 * 60 * 1000;
         for r in self.records.values() {
+            if let Some(at) = parse_iso_timestamp_ms(&r.timestamp).filter(|at| (cutoff..=now_epoch_ms).contains(at)) {
+                const BUCKET_MS: i64 = 15 * 60 * 1000;
+                *activity.entry(at.div_euclid(BUCKET_MS) * BUCKET_MS).or_default() += 1;
+            }
             if latest.is_none_or(|cur| r.timestamp > cur.timestamp) {
                 latest = Some(r);
             }
@@ -495,6 +501,7 @@ impl UsageLedger {
                 "total": sum_field(|t| t.total),
             },
             "todaySteps": rows.len(),
+            "activityBuckets": activity.into_iter().collect::<Vec<_>>(),
             "todayTurns": Value::Null,
             "todayCost": Value::Null,
             "accountBalance": Value::Null,

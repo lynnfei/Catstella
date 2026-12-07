@@ -2098,3 +2098,34 @@ code { font-family: "Cascadia Mono", "Consolas", monospace; }
   from { opacity: 0; transform: translateY(6px); }
   to { opacity: 1; transform: translateY(0); }
 }
+
+.quota-forecast { margin: 12px 0; }
+.forecast-kpis {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(120px, 100%), 1fr));
+  gap: 8px;
+}
+.forecast-kpis > div {
+  display: grid;
+  align-content: start;
+  gap: 3px;
+  padding: 9px 10px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--card-2);
+}
+.forecast-kpis b { font-size: 18px; font-variant-numeric: tabular-nums; }
+.forecast-kpis span, .forecast-kpis small, .forecast-time { color: var(--soft); }
+.forecast-activity {
+  display: grid;
+  grid-template-columns: repeat(24, minmax(0, 1fr));
+  gap: 3px;
+  margin-top: 12px;
+}
+.forecast-activity span {
+  height: 15px;
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--accent) var(--activity-level, 0%), var(--card-2));
+}
+.forecast-time { display: flex; justify-content: space-between; gap: 6px; }

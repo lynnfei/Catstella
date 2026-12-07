@@ -552,7 +552,55 @@
     }
   }
 
+  function renderQuotaForecast() {
+    const pool = window.CatstellaSideQuota.resolveHostQuotaPool(data.quotaWindows);
+    const active = pool.pool === "claudeGpt" ? "claudeGpt" : "gemini";
+    const windows = data.quotaForecast?.[active];
+    const now = Date.now();
+    const minutesText = (delta) => {
+      const minutes = Math.max(1, Math.ceil(delta / 60000));
+      return minutes >= 60 ? Math.floor(minutes / 60) + " 小时 " + minutes % 60 + " 分" : minutes + " 分";
+    };
+    $("#quotaForecastPool").textContent = active === "claudeGpt" ? "Claude / GPT" : "Gemini";
+    for (const [id, sample] of [["Five", windows?.fiveHour], ["Week", windows?.weekly]]) {
+      const live = Number.isFinite(sample?.remaining) && !(sample.resetAt && sample.resetAt <= now);
+      $("#forecast" + id).textContent = live ? Math.round(sample.remaining) + "% 剩余" : "—";
+      const info = [];
+      if (!live) info.push(data.settings?.manualQuota ? "手动额度不参与预测" : "采样中");
+      else if (sample.remaining === 0) info.push("额度已耗尽");
+      else if (!Number.isFinite(sample.rate)) info.push("采样中");
+      else if (sample.rate === 0) info.push("观察期内未见消耗");
+      else {
+        info.push(sample.rate.toFixed(1) + "% / 小时");
+        if (sample.resetAt && sample.etaAt && sample.etaAt >= sample.resetAt) info.push("预计可撑至重置");
+        else if (sample.etaAt) info.push("预计 " + minutesText(sample.etaAt - now) + " 后耗尽");
+      }
+      if (live && sample.resetAt > now) info.push("重置还有 " + minutesText(sample.resetAt - now));
+      $("#forecast" + id + "Detail").textContent = info.join(" · ");
+    }
+    const ledger = data.ledger || {};
+    $("#forecastToday").textContent = String(ledger.todaySteps ?? 0);
+    const counts = Array(24).fill(0);
+    for (const [at, count] of ledger.activityBuckets || []) {
+      if (Number.isFinite(at) && Number.isFinite(count)) counts[new Date(at).getHours()] += count;
+    }
+    const grid = $("#forecastActivity");
+    const signature = counts.join(",");
+    if (grid.dataset.signature === signature) return;
+    grid.dataset.signature = signature;
+    const peak = Math.max(1, ...counts);
+    const captions = counts.map((count, hour) => String(hour).padStart(2, "0") + ":00 " + count + " 步");
+    grid.setAttribute("aria-label", "近 24 小时活动，本地时段。" + captions.join("，"));
+    grid.replaceChildren(...counts.map((count, hour) => {
+      const cell = document.createElement("span");
+      cell.title = captions[hour];
+      if (count) cell.style.setProperty("--activity-level", Math.round(16 + 68 * count / peak) + "%");
+      return cell;
+    }));
+  }
+
   function renderQuotaPage() {
+    renderQuotaForecast();
     const s = data.settings || {};
     const qp = resolveQuotaPair();
     const fmt = (v, rst) => {

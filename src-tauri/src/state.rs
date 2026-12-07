@@ -840,6 +840,7 @@ pub struct RuntimeData {
     pub benchmark_out: Option<PathBuf>,
     pub slideshow_gen: u64,
     pub host_quota: Value,
+    pub quota_forecast: crate::quota_forecast::QuotaForecast,
     pub skin_status: Value,
     pub localization_status: Value,
     pub host_diagnostic: Value,
@@ -1022,6 +1023,7 @@ impl SharedApp {
                 benchmark_out,
                 slideshow_gen: 1,
                 host_quota: build_quota_windows_json(demo_quota),
+                quota_forecast: Default::default(),
                 skin_status: json!({
                     "connected": false,
                     "applied": false,
@@ -1089,6 +1091,9 @@ impl SharedApp {
             "dockSide": rt.dock_side,
             "modelActivity": rt.model_activity.snapshot(now),
             "quotaWindows": quota_windows,
+            "quotaForecast": if rt.demo_quota || manual_pct.is_some() || rt.settings["manualQuota"] == true {
+                Value::Null
+            } else { rt.quota_forecast.snapshot(&rt.host_quota, now) },
             "webCompanion": rt.web_companion.snapshot(rt.bridge_port, now),
             "byok": { "available": false, "gatewayOnline": false },
             "facing": rt.facing,

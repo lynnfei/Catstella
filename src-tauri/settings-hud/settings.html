@@ -314,6 +314,18 @@
               <button type="button" class="go" id="refreshQuota" title="立即刷新 Antigravity 配额" aria-label="刷新额度">↻</button>
             </div>
 
+            <section class="card quota-forecast" aria-labelledby="quotaForecastTitle">
+              <h3 id="quotaForecastTitle">额度燃速与预测 <small id="quotaForecastPool" class="count-chip"></small></h3>
+              <p class="desc">按近 60 分钟实际配额变化估算。活动分布来自本机账本。</p>
+              <div class="forecast-kpis">
+                <div><small>5 小时窗口</small><b id="forecastFive">—</b><span id="forecastFiveDetail">采样中</span></div>
+                <div><small>7 天窗口</small><b id="forecastWeek">—</b><span id="forecastWeekDetail">采样中</span></div>
+                <div><small>今日已记录模型步数</small><b id="forecastToday">0</b></div>
+              </div>
+              <div id="forecastActivity" class="forecast-activity" role="img" aria-label="近 24 小时活动"></div>
+              <div class="forecast-time"><small>00:00</small><small>近 24 小时 · 本地时段</small><small>23:00</small></div>
+            </section>
+
             <div class="grid">
               <div class="card">
                 <span class="ico" aria-hidden="true">∿</span>

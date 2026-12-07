@@ -191,6 +191,19 @@ const shared = path.join(root, 'Antigravity-Cat-Widget/src/renderer');
     await page.locator('#dlgClose').click();
 
     await page.locator('#side-nav [data-p="quota"]').click();
+    await page.evaluate(() => {
+      const now=Date.now(), activityAt=new Date().setHours(10,0,0,0);
+      publish({
+        quotaForecast:{gemini:{fiveHour:{remaining:40,rate:20,etaAt:now+7200000,resetAt:now+3600000},weekly:{remaining:90,rate:0}}},
+        ledger:{todaySteps:3,activityBuckets:[[activityAt,3]]},
+      });
+    });
+    assert.equal(await page.locator('#forecastFive').textContent(),'40% 剩余');
+    assert.match(await page.locator('#forecastFiveDetail').textContent(),/预计可撑至重置/);
+    assert.equal(await page.locator('#forecastWeekDetail').textContent(),'观察期内未见消耗');
+    assert.equal(await page.locator('#forecastToday').textContent(),'3');
+    assert.equal(await page.locator('#forecastActivity span').count(),24);
+    assert.equal(await page.locator('#forecastActivity span').nth(10).getAttribute('title'),'10:00 3 步');
     await page.locator('#sqOn').click();
     await page.locator('[data-group="sqStyle"] [data-val="neon"]').click();
     await page.locator('#sqPalettes [data-sqp="emerald"]').click();

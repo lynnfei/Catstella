@@ -533,6 +533,7 @@ fn set_host_quota<F: Fn() + Send + Sync + 'static>(
         if rt.host_quota == next {
             false
         } else {
+            rt.quota_forecast.observe(&next, now_ms());
             rt.host_quota = next;
             true
         }
@@ -758,6 +759,7 @@ fn spawn_quota_worker<F: Fn() + Send + Sync + 'static>(
                     host_identity = Some(ws_url.clone());
 
                     let mut working = if reset_identity {
+                        state.runtime.lock().unwrap().quota_forecast.clear();
                         sample_at = None;
                         json!({
                             "status": "querying",
@@ -833,7 +835,9 @@ fn spawn_quota_worker<F: Fn() + Send + Sync + 'static>(
                             } else {
                                 let fh = clamp_percent(sample.get("fiveHour"));
                                 let wk = clamp_percent(sample.get("weekly"));
-                                ready = fh.is_number() || wk.is_number();
+                                let claude = normalize_channel(sample.get("claudeGpt"), None);
+                                ready = fh.is_number() || wk.is_number()
+                                    || claude["fiveHour"].is_number() || claude["weekly"].is_number();
                                 if ready {
                                     sample_at = Some(now_ms());
                                 }
@@ -851,7 +855,7 @@ fn spawn_quota_worker<F: Fn() + Send + Sync + 'static>(
                                     "weekly": wk,
                                     "fiveHourReset": sample.get("fiveHourReset").and_then(|v| v.as_str()).unwrap_or(prev_fh_reset),
                                     "weeklyReset": sample.get("weeklyReset").and_then(|v| v.as_str()).unwrap_or(prev_wk_reset),
-                                    "claudeGpt": normalize_channel(sample.get("claudeGpt"), working.get("claudeGpt")),
+                                    "claudeGpt": claude,
                                     "modelInfo": next_model.or_else(|| working.get("modelInfo").cloned()).unwrap_or(Value::Null),
                                     "cached": false,
                                     "stale": false,

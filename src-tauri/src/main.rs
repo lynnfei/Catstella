@@ -12,6 +12,7 @@ mod hotkeys;
 mod layout;
 mod mouse_routing;
 mod online;
+mod quota_forecast;
 mod settings_window;
 mod startup;
 mod state;
