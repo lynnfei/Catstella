@@ -175,4 +175,4 @@
   else {
     root.CatstellaPetBehavior = PetBehavior;
   }
-})(globalThis);
+})(typeof window === "object" ? window : globalThis);

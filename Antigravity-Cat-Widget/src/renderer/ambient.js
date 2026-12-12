@@ -85,6 +85,28 @@
     return pool[Math.floor(Math.random() * pool.length)];
   }
   AmbientChatter.pickLine = defaultPickLine;
+  // Desktop and browser use separate local counters but the same idle-only draw.
+  // All count lines together weigh slightly less than one ordinary line.
+  AmbientChatter.createPatPicker = () => {
+    let lastCount, lastWasPat = false;
+    return (pats, now = new Date(), regular = lines.length, random = Math.random) => {
+      const {headPatDay: day, headPatToday: today, headPatTotal: total} = pats || {};
+      const localDay = [now.getFullYear(), now.getMonth()+1, now.getDate()].join('-');
+      const validDay = typeof day === 'string' && /^\d{4}-\d{1,2}-\d{1,2}$/.test(day) &&
+        day.split('-').map(Number).join('-') === localDay;
+      const key = localDay + ':' + today;
+      if (!validDay || !Number.isSafeInteger(today) || today < 12 || key === lastCount ||
+          lastWasPat || random() >= 0.8 / (regular + 0.8)) {
+        lastWasPat = false;
+        return null;
+      }
+      lastCount = key;
+      lastWasPat = true;
+      const count = Number.isSafeInteger(total) && total >= today ? total : null;
+      const milestone = count === 50 || (count !== null && count % 100 === 0);
+      return { category: milestone ? 'petReflection' : 'petDaily', fields: { count, today } };
+    };
+  };
   if (typeof module === 'object' && module.exports) module.exports = AmbientChatter;
   else root.CatstellaChatter = AmbientChatter;
-})(globalThis);
+})(typeof window === 'object' ? window : globalThis);
