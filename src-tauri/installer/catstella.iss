@@ -72,6 +72,7 @@ var
   DownloadPage: TDownloadWizardPage;
   DownloadChromiumQueued, DownloadFirefoxQueued: Boolean;
   DownloadWarningShown: Boolean;
+  PreviousPinkStaged: Boolean;
 
 function OnDownloadProgress(const Url, FileName: String; const Progress, ProgressMax: Int64): Boolean;
 begin
@@ -268,6 +269,27 @@ begin
     end;
 end;
 
+// Older Tauri releases embedded the images directly in the executable.
+// Retain the old file as inert data only until the new executable can read it.
+procedure StageEmbeddedPink(const AppDir, LocalAppDataDir, UserHome: String);
+var
+  BaseDir, Previous, PreviewDir, Staged: String;
+begin
+  if (UserHome = '') or (not CoreSelected()) then exit;
+  BaseDir := UserHome + '\.antigravity-cat-widget\character-packs';
+  if DirExists(BaseDir + '\genai-pink') or FileExists(BaseDir + '\genai-pink') or
+     DirExists(BaseDir + '\lin-cat') or FileExists(BaseDir + '\lin-cat') then exit;
+  PreviewDir := LocalAppDataDir + '\Programs\Catstella-Tauri';
+  Previous := AppDir + '\{#AppExe}';
+  if not FileExists(Previous) then Previous := AppDir + '\catstella-tauri.exe';
+  if not FileExists(Previous) then Previous := PreviewDir + '\{#AppExe}';
+  if not FileExists(Previous) then Previous := PreviewDir + '\catstella-tauri.exe';
+  if not FileExists(Previous) then exit;
+  Staged := ExpandConstant('{tmp}\catstella-legacy-pink.dat');
+  PreviousPinkStaged := FileCopy(Previous, Staged, True);
+  if not PreviousPinkStaged then Log('Could not stage the previous embedded character assets');
+end;
+
 procedure CurStepChanged(CurStep: TSetupStep);
 var
   autoFlag, linkFlag, ResultCode: Integer;
@@ -276,6 +298,7 @@ begin
   if CurStep = ssInstall then begin
     try
       PreserveLegacyPink(ExpandConstant('{app}'), ExpandConstant('{localappdata}'), ExpandConstant('{%USERPROFILE|}'));
+      StageEmbeddedPink(ExpandConstant('{app}'), ExpandConstant('{localappdata}'), ExpandConstant('{%USERPROFILE|}'));
     except
       Log('Could not archive lin-cat: ' + GetExceptionMessage);
     end;
@@ -283,6 +306,17 @@ begin
   if CurStep = ssPostInstall then begin
     AppDir := ExpandConstant('{app}');
     AppExe := AppDir + '\{#AppExe}';
+    if PreviousPinkStaged then begin
+      if not Exec(AppExe, '--preserve-legacy-pink', ExpandConstant('{tmp}'), SW_HIDE, ewWaitUntilTerminated, ResultCode) then
+        Log('Could not run the embedded character migration')
+      else if ResultCode = 0 then
+        Log('Local pink character preserved')
+      else if ResultCode = 2 then
+        Log('No known embedded pink character in the previous installation')
+      else
+        Log('Could not preserve the embedded character');
+      DeleteFile(ExpandConstant('{tmp}\catstella-legacy-pink.dat'));
+    end;
     StartupKey := 'Software\Catstella\Startup';
     autoFlag := 0;
     linkFlag := 0;

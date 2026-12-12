@@ -17,6 +17,8 @@ percent-encoding = "=2.3.2"
 base64 = "=0.23.1"
 
 [target.'cfg(windows)'.dependencies]
+# Already locked and used by Tauri. Only the one-shot legacy asset import calls it.
+brotli-decompressor = "=6.2.0"
 windows-sys = { version = "0.61", features = [
   "Win32_Foundation",
   "Win32_UI_WindowsAndMessaging",

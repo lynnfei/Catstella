@@ -149,6 +149,11 @@ async function main() {
   const benchJson = path.join(dataDir, "probe.json");
 
   fs.mkdirSync(sessionLogDir, { recursive: true });
+  // Old browsers still send lin-cat. Model the local preset restored on upgrade.
+  const localPink = path.join(dataDir, "character-packs", "genai-pink", "frames");
+  fs.mkdirSync(localPink, { recursive: true });
+  fs.copyFileSync(path.join(repoRoot, "Antigravity-Cat-Widget/assets/character-packs/genai-pink/frames/idle.png"),
+    path.join(localPink, "idle.png"));
   const nowIso = new Date().toISOString();
   const baseLine = JSON.stringify({
     step_index: 0,
@@ -171,13 +176,14 @@ async function main() {
       "--transcript-poll-ms=250",
       `--bridge-port=${bridgePort}`,
       "--no-hotkeys",
+      "--no-host",
       "--demo-quota",
       "--isolated",
       "--test-settings-cycle",
       `--benchmark-out=${benchJson}`,
       "--exit-after-ms=20000"
     ],
-    { cwd: tauriRoot, stdio: "ignore", windowsHide: false }
+    { cwd: tauriRoot, stdio: "ignore", windowsHide: true, env:{...process.env, MEMOSYNE_URL:""} }
   );
 
   let exitCode = null;
@@ -347,7 +353,7 @@ async function main() {
     report.companionBridge.badOriginStatus === 403 &&
     report.companionBridge.missingHeaderStatus === 403 &&
     report.companionBridge.syncStatus === 200 &&
-    report.companionBridge.syncUpdatedCharacter === "lin-cat" &&
+    report.companionBridge.syncUpdatedCharacter === "genai-pink" &&
     report.companionBridge.memoryUnavailableStatus === 503 &&
     report.companionBridge.memoryUnavailableError === "memosyne_unavailable" &&
     report.transcriptAndLedger.hasLiveStep1 &&

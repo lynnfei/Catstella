@@ -320,10 +320,10 @@
       const sig = JSON.stringify(packs.map(({ id, name, preview }) => [id, name, preview]));
       if (switcher.dataset.sig !== sig) {
         switcher.dataset.sig = sig;
-        switcher.innerHTML = packs.map((p) => {
-          const shortDesc = ["lin-cat", "genai-pink"].includes(p.id) ? "粉毛基米" : (p.id === "gemini-star-v1" ? "紫毛基米" : "自定义");
+        switcher.innerHTML = '<div class="char-list">' + packs.map((p) => {
+          const shortDesc = ["lin-cat", "genai-pink"].includes(p.id) ? "粉毛 · 本地" : (p.id === "gemini-star-v1" ? "紫毛基米" : "自定义");
           return `<button type="button" class="char" data-c="${esc(p.id)}" aria-pressed="false"><img src="${esc(p.preview)}" alt=""><span><b>${esc(p.name)}</b><small>${esc(shortDesc)}</small></span></button>`;
-        }).join("") + '<button type="button" class="char-more" aria-label="自定义角色" title="自定义角色" aria-haspopup="dialog">…</button>';
+        }).join("") + '</div><button type="button" class="char-more" aria-label="自定义角色" title="自定义角色" aria-haspopup="dialog">…</button>';
         switcher.querySelector(".char-more").onclick = () => $("#characterHelpDlg").showModal();
         $$("#hud-char-switcher .char").forEach((btn) => {
           btn.onclick = () => {
@@ -335,6 +335,7 @@
       }
       $$("#hud-char-switcher .char").forEach((btn) => {
         const on = btn.dataset.c === s.characterPack;
+        if (on && !btn.classList.contains("on")) btn.scrollIntoView({ block: "nearest", inline: "nearest" });
         btn.classList.toggle("on", on);
         btn.setAttribute("aria-pressed", String(on));
       });

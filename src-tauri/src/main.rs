@@ -10,6 +10,8 @@ mod host_cdp;
 mod host_orchestrator;
 mod hotkeys;
 mod layout;
+#[cfg(windows)]
+mod legacy_pink;
 mod mouse_routing;
 mod online;
 mod pie_menu;
@@ -2542,6 +2544,20 @@ fn spawn_cdp_cycle_probe(app: AppHandle, app_state: Arc<SharedApp>) {
 }
 
 fn main() {
+    #[cfg(windows)]
+    if std::env::args().nth(1).as_deref() == Some("--preserve-legacy-pink") {
+        let args = parse_args();
+        if args.explicit_data_dir != args.isolated {
+            std::process::exit(1);
+        }
+        let previous = std::path::Path::new("catstella-legacy-pink.dat");
+        let code = match legacy_pink::preserve(&args.data_dir, previous) {
+            Ok(true) => 0,
+            Ok(false) => 2, // No recognized embedded pack.
+            Err(_) => 1,
+        };
+        std::process::exit(code);
+    }
     for arg in std::env::args().skip(1) {
         if arg == "--watch-host" {
             startup::run_host_watcher();

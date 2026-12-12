@@ -435,25 +435,30 @@ code { font-family: "Cascadia Mono", "Consolas", monospace; }
   text-align: right;
 }
 
-.chars {
+.chars, .char-list {
   display: flex;
-  gap: 8px;
-  overflow-x: auto;
-  scrollbar-width: none;
+  gap: 6px;
+  min-width: 0;
 }
 
-.chars::-webkit-scrollbar { display: none; }
+/* Only the presets scroll. Keep the local import button within reach. */
+.char-list {
+  flex: 1;
+  overflow-x: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--line-strong) transparent;
+}
 
 .char {
   flex: 1;
-  min-width: 120px;
+  min-width: 110px;
   border: 1px solid var(--line);
   border-radius: 13px;
   background: var(--card);
-  padding: 6px 8px;
+  padding: 6px;
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   cursor: pointer;
   text-align: left;
   transition: border-color 0.15s ease, background-color 0.15s ease;
@@ -1830,7 +1835,7 @@ code { font-family: "Cascadia Mono", "Consolas", monospace; }
 }
 
 .char-more {
-  flex: 0 0 42px;
+  flex: 0 0 38px;
   border: 1px solid var(--line);
   border-radius: 13px;
   background: var(--card);

@@ -272,6 +272,7 @@ name = "catstella-tauri"
 version = "0.7.6"
 dependencies = [
  "base64 0.23.1",
+ "brotli-decompressor",
  "percent-encoding",
  "serde",
  "serde_json",

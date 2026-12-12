@@ -19,6 +19,6 @@
 
 ### 已归档的内置形象
 
-粉毛基米霓音（Antigravity-Cat-Widget/assets/character-packs/genai-pink）保留在源码仓库。Tauri 新装仅附带星语。Windows 升级安装器会在覆盖之前将可用的旧磁盘形象迁移到 %USERPROFILE%\.antigravity-cat-widget\character-packs\genai-pink，并保留已有同名本地目录。旧版本若仅把素材嵌入可执行文件、磁盘上没有旧形象，桌宠暂用星语。可从仓库把霓音素材目录复制到本地角色目录，再在设置中刷新并选择。新基米使用 genai-<颜色> 的英文小写 ID，星语继续用 gemini-star-v1。已有 lin-cat 本地目录照常识别。官方商店历史条目沿用旧 ID 与原校验值。
+粉毛基米霓音（Antigravity-Cat-Widget/assets/character-packs/genai-pink）保留在源码仓库。Tauri 新装仅附带星语。Windows 升级会把旧磁盘角色或旧版 Tauri 中可校验的 PNG / WebP 素材保留为 %USERPROFILE%\.antigravity-cat-widget\character-packs\genai-pink 本地预设，包括此前使用星语的升级用户。已有 lin-cat 或 genai-pink 本地目录均不覆盖，当前选择不变。旧版内嵌素材缺失、损坏或压缩格式未知时不写入残缺角色。可从仓库把霓音素材目录复制到本地角色目录，再在设置中刷新并选择。新基米使用 genai-<颜色> 的英文小写 ID，星语继续用 gemini-star-v1。官方商店历史条目沿用旧 ID 与原校验值。
 
 更新日志如有重点图片，在 Antigravity-Cat-Widget/assets/release-banners/ 存放本地 PNG、WebP、JPEG 或 AVIF，并在 release-notes.json 的 banner 填写小写文件名（可含数字和短横线）。bannerTheme 可选 violet、ocean 或 rose。缺图时使用设置页内置的 SVG 底纹。

@@ -5,7 +5,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const os = require('node:os');
 const net = require('node:net');
-const { spawn } = require('node:child_process');
+const { spawn, execFileSync } = require('node:child_process');
 const { chromium } = require('playwright');
 
 const base = path.resolve(__dirname, '..');
@@ -40,10 +40,17 @@ async function main() {
   const file = path.join(transcripts,'brain','synthetic-session','.system_generated','logs','transcript_full.jsonl');
   fs.mkdirSync(path.dirname(file),{recursive:true});
   const notes = require('../../Antigravity-Cat-Widget/assets/release-notes.json');
+  const previous = process.argv.find(arg => arg.startsWith('--old-pink='))?.slice('--old-pink='.length);
   fs.writeFileSync(settings,JSON.stringify({
     sideQuotaEnabled:true, sideQuotaSource:'agy', bubbleOn:false, autoUpdateCheck:false,
+    characterPack:previous ? 'lin-cat' : 'gemini-star-v1',
     sound:false, seenReleaseNotes:[notes.version], hostWindowOnly:false
   }));
+  if (previous) {
+    fs.copyFileSync(previous,path.join(temp,'catstella-legacy-pink.dat'));
+    execFileSync(exe,['--preserve-legacy-pink','--isolated','--data-dir='+temp],
+      {cwd:temp,windowsHide:true,timeout:10000,env:{...process.env,USERPROFILE:temp,HOME:temp}});
+  }
   const now = Date.now();
   const start = Math.max(new Date(now).setHours(0,0,0,0), now - 24 * 60000);
   const line = i => JSON.stringify({
@@ -90,6 +97,27 @@ async function main() {
     await pet.locator('#mascot[data-art-ready=true]').waitFor();
     await click(hud,'#side-nav [data-p=quota]');
     await hud.locator('[data-popup=compact][aria-pressed=true]').waitFor();
+    if (previous) {
+      await hud.locator('#hud-char-switcher [data-c=genai-pink][aria-pressed=true]').waitFor();
+      assert.match(await hud.locator('[data-c=genai-pink] small').innerText(), /本地/);
+      assert.ok(await hud.locator('#hud-char-switcher').evaluate(el => {
+        const list = el.querySelector('.char-list');
+        return el.scrollWidth <= el.clientWidth && list.scrollWidth <= list.clientWidth;
+      }), 'both presets and the local import button fit together');
+      await hud.waitForFunction(() => {
+        const img = document.querySelector('#hud-pet-img');
+        return img.naturalWidth > 0 && new URL(img.src).searchParams.get('pack') === 'genai-pink';
+      });
+      assert.equal(await pet.locator('#mascot').getAttribute('data-character-pack'),'genai-pink');
+      await capture(hud,'local-pink');
+      await click(hud,'#hud-char-switcher [data-c=gemini-star-v1]');
+      await pet.locator('#mascot[data-character-pack=gemini-star-v1]').waitFor();
+      await click(hud,'#hud-char-switcher [data-c=genai-pink]');
+      await pet.locator('#mascot[data-character-pack=genai-pink][data-art-ready=true]').waitFor();
+      console.log('PASS: old lin-cat selection, decoded local genai-pink HUD preview and both pet switch directions.');
+    } else {
+      assert.deepEqual(await hud.locator('#hud-char-switcher [data-c]').evaluateAll(rows => rows.map(row => row.dataset.c)),['gemini-star-v1']);
+    }
     assert.equal(windows('usage').length,0,'no resident monitor before first click');
     assert.equal(await pet.evaluate(async () => {
       try { await window.__TAURI__.core.invoke('usage_panel',{action:'sessions'}); return true; }
@@ -97,14 +125,14 @@ async function main() {
     }),false,'monitor data command is scoped to the monitor');
     await click(hud,'[data-popup=detail]');
     await until('preference saved locally',() => JSON.parse(fs.readFileSync(settings,'utf8')).usagePopup === 'detail');
-    await capture(hud,'settings');
+    await capture(hud,previous ? 'pink-settings' : 'settings');
     await click(hud,'#openUsage');
     const popup = await wait('usage');
     await popup.waitForFunction(() => document.querySelectorAll('#chart button').length === 24);
     assert.equal(await popup.locator('#total').textContent(),'3.6k');
     assert.match(await popup.locator('#modelName').textContent(),/Gemini 4 Neon/);
     assert.doesNotMatch(await popup.locator('#sessions').textContent(),/synthetic-session/);
-    await capture(popup,'session');
+    await capture(popup,previous ? 'pink-session' : 'session');
     await click(hud,'#openUsage');
     await click(pet,'#side-widget-trigger');
     await pause(350);
@@ -126,7 +154,7 @@ async function main() {
     await click(hud,'#mode');
     await popup.waitForFunction(mode => document.documentElement.dataset.mode === mode,
       await hud.locator('html').getAttribute('data-mode'));
-    await capture(popup,'quota');
+    await capture(popup,previous ? 'pink-quota' : 'quota');
     await popup.keyboard.press('Escape');
     await until('Escape destroys the monitor',() => popup.isClosed());
     await click(pet,'#side-widget-trigger');
