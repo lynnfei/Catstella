@@ -166,8 +166,8 @@
     const wq = data?.webCompanion?.quota || null;
     const manual = s.manualQuota === true;
 
-    const agy5 = manual ? Number(s.manualPercent) : gData?.fiveHour;
-    const agy1 = manual ? Number(s.manualWeeklyPercent) : gData?.weekly;
+    const agy5 = manual ? s.manualPercent : gData?.fiveHour;
+    const agy1 = manual ? s.manualWeeklyPercent : gData?.weekly;
     const web5 = wq && typeof wq.fiveHourUsedPct === "number" ? Math.max(0, 100 - wq.fiveHourUsedPct) : null;
     const web1 = wq && typeof wq.weeklyUsedPct === "number" ? Math.max(0, 100 - wq.weeklyUsedPct) : null;
 
@@ -558,34 +558,18 @@
     const active = pool.pool === "claudeGpt" ? "claudeGpt" : "gemini";
     const windows = data.quotaForecast?.[active];
     const now = Date.now();
-    const minutesText = (delta) => {
-      const minutes = Math.max(1, Math.ceil(delta / 60000));
-      return minutes >= 60 ? Math.floor(minutes / 60) + " 小时 " + minutes % 60 + " 分" : minutes + " 分";
-    };
     $("#quotaForecastPool").textContent = active === "claudeGpt" ? "Claude / GPT" : "Gemini";
     for (const [id, sample] of [["Five", windows?.fiveHour], ["Week", windows?.weekly]]) {
-      const live = Number.isFinite(sample?.remaining) && !(sample.resetAt && sample.resetAt <= now);
-      $("#forecast" + id).textContent = live ? Math.round(sample.remaining) + "% 剩余" : "—";
-      const info = [];
-      if (!live) info.push(data.settings?.manualQuota ? "手动额度不参与预测" : "采样中");
-      else if (sample.remaining === 0) info.push("额度已耗尽");
-      else if (!Number.isFinite(sample.rate)) info.push("采样中");
-      else if (sample.rate === 0) info.push("观察期内未见消耗");
-      else {
-        info.push(sample.rate.toFixed(1) + "% / 小时");
-        if (sample.resetAt && sample.etaAt && sample.etaAt >= sample.resetAt) info.push("预计可撑至重置");
-        else if (sample.etaAt > now) info.push("预计 " + minutesText(sample.etaAt - now) + " 后耗尽");
-        else if (sample.etaAt) info.push("预测时间已过，等待新样本");
-      }
-      if (live && sample.resetAt > now) info.push("重置还有 " + minutesText(sample.resetAt - now));
-      $("#forecast" + id + "Detail").textContent = info.join(" · ");
+      const result = window.CatstellaUsage.forecast(sample, now, data.settings?.manualQuota);
+      const label = $("#forecast" + id);
+      label.textContent = result.caption;
+      label.parentElement.dataset.level = window.CatstellaSideQuota.levelForPercent(result.remaining);
+      $("#forecast" + id + "Detail").textContent = result.detail;
     }
     const ledger = data.ledger || {};
     $("#forecastToday").textContent = String(ledger.todaySteps ?? 0);
-    const counts = Array(24).fill(0);
-    for (const [at, count] of ledger.activityBuckets || []) {
-      if (Number.isFinite(at) && Number.isFinite(count)) counts[new Date(at).getHours()] += count;
-    }
+    $("#forecastTokens").textContent = window.CatstellaUsage.tokens(ledger.todayTokens?.total) + " Token";
+    const counts = window.CatstellaUsage.hourly(ledger.activityBuckets);
     const grid = $("#forecastActivity");
     const signature = counts.join(",");
     if (grid.dataset.signature === signature) return;
@@ -629,10 +613,16 @@
     }
     if ($("#q-today-tokens")) {
       const total = data?.ledger?.todayTokens?.total;
-      $("#q-today-tokens").textContent = typeof total === "number" ? total.toLocaleString() : "0";
+      $("#q-today-tokens").textContent = typeof total === "number" ? total.toLocaleString() : "—";
     }
 
     syncSwitchState($("#sqOn"), s.sideQuotaEnabled !== false);
+    const popup = s.usagePopup === "detail" ? "detail" : "compact";
+    for (const button of $$("[data-popup]")) {
+      button.setAttribute("aria-pressed", String(button.dataset.popup === popup));
+    }
+    $("#popupHint").textContent = s.sideQuotaEnabled === false
+      ? "耐力计已关闭，仍可从右侧打开实况" : "点击桌宠旁的耐力计时打开";
     const variant = s.sideQuotaVariant || "arc";
     $$("#sqCards .sq-card").forEach((c) => c.classList.toggle("on", c.dataset.val === variant));
     setGroupActive("sqMode", s.sideQuotaMode || "remaining");
@@ -1476,6 +1466,7 @@
     node.replaceChildren(...localThemes.map((theme) => {
       const article = document.createElement("article");
       article.className = "local-theme-row";
+      article.toggleAttribute("data-active", active === theme.id);
       const title = document.createElement("b");
       title.textContent = theme.name + (active === theme.id ? " · 使用中" : "");
       article.append(title);
@@ -1485,6 +1476,7 @@
         const chip = document.createElement("span");
         chip.className = "capability-tag";
         chip.textContent = tag;
+        chip.toggleAttribute("data-external", tag.includes("外置") || tag.includes("脚本"));
         tags.append(chip);
       }
       article.append(tags);
@@ -1866,6 +1858,13 @@
     bindSwitch("#glassMode", (v) => ({ dreamSkin: { outputMode: v ? "glass" : "transparent" } }));
     bindSwitch("#dreamEnabled", (v) => ({ dreamSkin: { enabled: v } }), (v) => (v ? "已启用 Antigravity 皮肤" : "已关闭 Antigravity 皮肤"));
     bindSwitch("#sqOn", (v) => ({ sideQuotaEnabled: v }));
+    for (const button of $$("[data-popup]")) {
+      button.onclick = () => {
+        if (button.getAttribute("aria-pressed") === "true") return;
+        void save({ usagePopup: button.dataset.popup });
+      };
+    }
+    $("#openUsage").onclick = () => { void api.command("usage-open"); };
     bindSwitch("#manualQuota", (v) => ({ manualQuota: v }));
 
     // Pill groups

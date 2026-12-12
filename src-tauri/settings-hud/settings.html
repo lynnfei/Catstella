@@ -6,6 +6,7 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self' ipc: http://ipc.localhost; img-src 'self' data: http://127.0.0.1:*; media-src 'self'">
   <title>Catstella · 设置中心</title>
   <link rel="stylesheet" href="side-quota.css">
+  <link rel="stylesheet" href="hud-base.css">
   <link rel="stylesheet" href="settings.css">
 </head>
 <body>
@@ -330,13 +331,41 @@
               <button type="button" class="go" id="refreshQuota" title="立即刷新 Antigravity 配额" aria-label="刷新额度">↻</button>
             </div>
 
+            <section class="card popup-settings" aria-labelledby="usagePopupTitle">
+              <div class="card-top-row">
+                <div><h3 id="usagePopupTitle">用量浮窗</h3>
+                  <p class="desc" id="popupHint">点击桌宠旁的耐力计时打开</p>
+                </div>
+                <button type="button" class="pill" id="openUsage">打开实况 ↗</button>
+              </div>
+              <div class="popup-choices" role="group" aria-label="选择用量浮窗">
+                <button type="button" data-popup="compact" aria-pressed="true">
+                  <svg viewBox="0 0 84 52" aria-hidden="true">
+                    <path class="mini-panel" d="M13 5H71Q81 5 81 16V31Q81 41 71 41H49L41 49L35 41H13Q3 41 3 31V16Q3 5 13 5Z"/>
+                    <g stroke-linecap="round" stroke-width="4"><path stroke="var(--chip)" d="M16 22H68M16 31H68"/><path stroke="var(--accent)" d="M16 22H58"/><path stroke="var(--accent-2)" d="M16 31H43"/></g>
+                    <rect x="14" y="12" width="20" height="3" rx="1.5" fill="var(--soft)"/>
+                  </svg>
+                  <span><b>简洁气泡</b><small>双周期余量</small></span>
+                </button>
+                <button type="button" data-popup="detail" aria-pressed="false">
+                  <svg viewBox="0 0 84 52" aria-hidden="true">
+                    <rect x="7" y="1" width="70" height="50" rx="8" class="mini-panel"/>
+                    <circle cx="15" cy="8" r="2" fill="var(--accent)"/><path d="M20 8H39M62 8H70" stroke="var(--soft)" stroke-width="2.5" stroke-linecap="round"/>
+                    <rect x="13" y="14" width="27" height="10" rx="3" fill="var(--accent-bg)"/><rect x="44" y="14" width="27" height="10" rx="3" fill="var(--chip)"/>
+                    <path d="M16 41v-6M24 41V31M32 41v-5M40 41V29M48 41V33M56 41V31M64 41V28" stroke="var(--accent)" stroke-width="5" stroke-linecap="round"/>
+                  </svg>
+                  <span><b>详细浮窗</b><small>会话、趋势与额度</small></span>
+                </button>
+              </div>
+            </section>
+
             <section class="card quota-forecast" aria-labelledby="quotaForecastTitle">
               <h3 id="quotaForecastTitle">额度燃速与预测 <small id="quotaForecastPool" class="count-chip"></small></h3>
               <p class="desc">按近 60 分钟实际配额变化估算。活动分布来自本机账本。</p>
               <div class="forecast-kpis">
                 <div><small>5 小时窗口</small><b id="forecastFive">—</b><span id="forecastFiveDetail">采样中</span></div>
                 <div><small>7 天窗口</small><b id="forecastWeek">—</b><span id="forecastWeekDetail">采样中</span></div>
-                <div><small>今日已记录模型步数</small><b id="forecastToday">0</b></div>
+                <div><small>今日模型步数</small><b id="forecastToday">0</b><span id="forecastTokens">— Token</span></div>
               </div>
               <div id="forecastActivity" class="forecast-activity" role="img" aria-label="近 24 小时活动"></div>
               <div class="forecast-time"><small>00:00</small><small>近 24 小时 · 本地时段</small><small>23:00</small></div>
@@ -490,8 +519,8 @@
               <h3>提示词预设 <small class="count-chip" id="piePresetCount"></small></h3>
               <div id="piePresetList" class="pie-presets"></div>
               <form id="piePresetForm" class="pie-preset-form">
-                <label class="pie-field">名称<input id="piePresetTitle" type="text" maxlength="48" required></label>
-                <label class="pie-field">提示词<textarea id="piePresetBody" rows="3" maxlength="6000" required></textarea></label>
+                <label class="pie-field">名称<input id="piePresetTitle" type="text" maxlength="48" placeholder="例如 代码审查" required></label>
+                <label class="pie-field">提示词<textarea id="piePresetBody" rows="3" maxlength="6000" placeholder="写下想从轮盘插入的内容" required></textarea></label>
                 <div class="pillrow">
                   <button class="pill on" type="submit" id="piePresetSave">添加预设</button>
                   <button class="pill" type="button" id="piePresetCancel" hidden>取消编辑</button>
@@ -779,6 +808,7 @@
 
   <script src="tauri-widget-api.js"></script>
   <script src="side-quota.js"></script>
+  <script src="usage-metrics.js"></script>
   <script src="settings.js"></script>
 </body>
 </html>

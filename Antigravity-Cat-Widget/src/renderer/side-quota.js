@@ -1075,9 +1075,8 @@
       $("sq-tip-badge").textContent = metrics.sourceBadge;
       $("sq-tip-window-5h").textContent = used ? "5 小时已用" : "5 小时剩余";
       $("sq-tip-window-1w").textContent = used ? "1 周已用" : "1 周剩余";
-      $("sq-tip-foot").textContent = used
-        ? "Web 正向已用口径 · 点击看详情"
-        : "点击展开完整气泡 · Esc 关闭";
+      $("sq-tip-foot").textContent = this.lastState.detailed
+        ? "点击打开用量实况 · Esc 关闭" : "点击展开完整气泡 · Esc 关闭";
 
       for (const [suffix, val, reset] of [
         ["5h", metrics.fiveHour, metrics.fiveHourReset],
@@ -1271,6 +1270,7 @@
       }
 
       this.lastState = {
+        detailed: s.usagePopup === "detail",
         variant,
         sideDistance,
         sideSize,

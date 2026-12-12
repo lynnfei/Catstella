@@ -8,6 +8,39 @@ const {
   levelForPercent,
   worstLevel
 } = require('../src/renderer/side-quota.js');
+const { tokens, cacheShare, hourly, forecast } = require('../../src-tauri/settings-hud/usage-metrics.js');
+
+test('usage labels keep a measured zero separate from missing or unsafe totals', () => {
+  for (const missing of [null, undefined, -1, 0.1, Infinity, NaN, Number.MAX_SAFE_INTEGER + 1]) {
+    assert.equal(tokens(missing), '—');
+    assert.equal(cacheShare(0, missing), '—');
+  }
+  assert.equal(tokens(0), '0');
+  assert.equal(tokens(1250), '1.25k');
+  assert.equal(tokens(48340000), '48.34M');
+  assert.equal(cacheShare(0, 0), '—');
+  assert.equal(cacheShare(20, 0), '0%');
+  assert.equal(cacheShare(0, 20), '100%');
+  assert.equal(cacheShare(2, 6), '75%');
+});
+
+test('both usage views stop forecasting after reset, stale or manual samples', () => {
+  const now = 2_000_000;
+  const sample = {remaining: 62, observedAt: now, resetAt: now + 60000, rate: 1.2, etaAt: now + 120000};
+  assert.equal(forecast(null, now).detail, '采样中');
+  assert.match(forecast(sample, now).detail, /预计可撑至重置/);
+  assert.match(forecast({...sample, remaining:0}, now).detail, /额度已耗尽/);
+  assert.match(forecast({...sample, rate:0}, now).detail, /未见消耗/);
+  assert.equal(forecast(sample, sample.resetAt).remaining, null);
+  assert.equal(forecast({...sample, observedAt:now-300001}, now).remaining, null);
+  assert.equal(forecast(sample, now, true).remaining, null);
+  const at = new Date(2026, 11, 12, 0, 0).getTime();
+  const bars = hourly([[at - 60000, 3], [at, 0], [at + 900000, 2], [null, 5], [at, -1], false]);
+  assert.equal(bars.length, 24);
+  assert.equal(bars[0], 2);
+  assert.equal(bars[23], 3);
+  assert.equal(bars.reduce((a,b) => a+b), 5);
+});
 
 test('toDisplayPercent handles remaining mode vs Web used mode cleanly', () => {
   assert.equal(toDisplayPercent(72, 'remaining'), 72);

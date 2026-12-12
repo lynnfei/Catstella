@@ -96,7 +96,7 @@ function replaceRequired(text, target, replacement, label = target) {
 
 function stageHudSettingsFiles() {
   const hudRoot = path.join(tauriRoot, "settings-hud");
-  for (const name of ["settings.html", "settings.css", "settings.js"]) {
+  for (const name of ["hud-base.css", "settings.html", "settings.css", "settings.js", "usage.html", "usage.css", "usage.js", "usage-metrics.js"]) {
     const src = path.join(hudRoot, name);
     if (!fs.existsSync(src)) {
       throw new Error(`Missing HUD settings asset: ${src}`);

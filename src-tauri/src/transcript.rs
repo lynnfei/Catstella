@@ -312,6 +312,8 @@ pub struct UsageLedger {
     pub storage_path: PathBuf,
     pub records: HashMap<String, LedgerRecord>,
     pub dirty: bool,
+    // Process-local invalidation only. The on-disk schema stays at v2.
+    revision: u64,
 }
 
 impl UsageLedger {
@@ -346,6 +348,7 @@ impl UsageLedger {
             storage_path,
             records,
             dirty: false,
+            revision: 0,
         }
     }
 
@@ -382,6 +385,7 @@ impl UsageLedger {
         let updated = previous.is_some();
         self.records.insert(key, record.clone());
         self.dirty = true;
+        self.revision += 1;
         Some((record, updated))
     }
 
@@ -399,6 +403,7 @@ impl UsageLedger {
             .collect();
         if kept.len() != self.records.len() {
             self.records = kept.iter().map(|r| (r.id.clone(), r.clone())).collect();
+            self.revision += 1;
         }
         let payload = json!({
             "schemaVersion": 2,
@@ -433,6 +438,46 @@ impl UsageLedger {
         }
         self.dirty = false;
         Ok(())
+    }
+
+    /// Only requested by the open usage window. Never export conversation text, paths
+    /// or raw session identifiers. Records have normalized UTC timestamps on load.
+    pub fn recent_sessions(&self, now: i64) -> Value {
+        use sha2::{Digest, Sha256};
+        const MAX_SESSIONS: usize = 12;
+        const MAX_STEPS: usize = 24;
+        let start = epoch_ms_to_iso_utc(now.saturating_sub(RETENTION_MS));
+        let end = epoch_ms_to_iso_utc(now);
+        let mut grouped: HashMap<&str, Vec<&LedgerRecord>> = HashMap::new();
+        for record in self.records.values() {
+            if record.timestamp >= start && record.timestamp <= end {
+                grouped.entry(&record.session_id).or_default().push(record);
+            }
+        }
+        let mut recent: Vec<_> = grouped.into_iter().filter_map(|(id, steps)| {
+            let last = steps.iter().map(|step| step.timestamp.as_str()).max()?;
+            Some((last, id, steps))
+        }).collect();
+        recent.sort_unstable_by(|a, b| b.0.cmp(a.0).then(a.1.cmp(b.1)));
+        let sessions: Vec<_> = recent.into_iter().take(MAX_SESSIONS).map(|(last, id, mut steps)| {
+            steps.sort_unstable_by(|a, b| a.timestamp.cmp(&b.timestamp).then(a.step_index.cmp(&b.step_index)));
+            let sum = |get: fn(&TokenCounts) -> Option<i64>| {
+                steps.iter().try_fold(0_i64, |acc, row| acc.checked_add(get(&row.tokens)?))
+            };
+            let rows: Vec<_> = steps.iter().skip(steps.len().saturating_sub(MAX_STEPS))
+                .map(|step| json!({"index": step.step_index, "at": step.timestamp, "tokens": step.tokens}))
+                .collect();
+            let key = format!("{:x}", Sha256::digest(id.as_bytes()));
+            json!({
+                "key": &key[..12], "first": steps[0].timestamp, "last": last, "count": steps.len(),
+                "tokens": {
+                    "input": sum(|t| t.input), "cache": sum(|t| t.cache),
+                    "output": sum(|t| t.output), "total": sum(|t| t.total)
+                },
+                "steps": rows
+            })
+        }).collect();
+        json!({"revision": self.revision, "items": sessions})
     }
 
     pub fn get_snapshot(&self, now_epoch_ms: i64, quota_remaining_pct: Option<f64>) -> Value {
@@ -501,6 +546,7 @@ impl UsageLedger {
                 "total": sum_field(|t| t.total),
             },
             "todaySteps": rows.len(),
+            "revision": self.revision,
             "activityBuckets": activity.into_iter().collect::<Vec<_>>(),
             "todayTurns": Value::Null,
             "todayCost": Value::Null,
@@ -1004,6 +1050,53 @@ pub fn default_transcripts_dir() -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn usage_popup_is_bounded_private_and_preserves_zero_and_partial_samples() {
+        let now = 1_795_560_000_000_i64;
+        let mut ledger = UsageLedger::load(PathBuf::new());
+        assert_eq!(ledger.recent_sessions(now)["items"], json!([]));
+        let mut step = TranscriptStepEvent {
+            session_id: "private-id".into(), step_index: 0, created_at: epoch_ms_to_iso_utc(now),
+            status: "DONE".into(), tools: vec![], input_tokens: Some(11), cache_read_tokens: Some(0),
+            output_tokens: Some(4), historical: false,
+        };
+        for i in (0..30).rev() {
+            step.step_index = i;
+            step.created_at = epoch_ms_to_iso_utc(now - (29 - i) * 1000);
+            ledger.record_step(&step, now).unwrap();
+        }
+        assert!(ledger.record_step(&step, now).is_none());
+        step.output_tokens = None;
+        for i in 1..=15 {
+            step.session_id = format!("other-private-{i}");
+            step.created_at = epoch_ms_to_iso_utc(now - i * 60_000);
+            ledger.record_step(&step, now).unwrap();
+        }
+        step.session_id = "future".into();
+        step.created_at = epoch_ms_to_iso_utc(now + 1000);
+        ledger.record_step(&step, now).unwrap();
+        let data = ledger.recent_sessions(now);
+        assert!(!data.to_string().contains("private"));
+        assert_eq!(data["revision"], 46);
+        let sessions = &data["items"];
+        assert_eq!(sessions.as_array().unwrap().len(), 12);
+        assert_eq!(sessions[0]["count"], 30);
+        assert_eq!(sessions[0]["steps"].as_array().unwrap().len(), 24);
+        assert_eq!(sessions[0]["steps"][0]["index"], 6);
+        assert_eq!(sessions[0]["tokens"]["total"], 450);
+        assert_eq!(sessions[0]["tokens"]["cache"], 0);
+        assert_eq!(sessions[1]["tokens"]["total"], Value::Null);
+        assert_eq!(sessions[1]["tokens"]["input"], 11);
+        step.session_id = "other-private-1".into();
+        step.created_at = epoch_ms_to_iso_utc(now - 60_000);
+        step.output_tokens = Some(9);
+        assert!(ledger.record_step(&step, now).unwrap().1);
+        let updated = ledger.recent_sessions(now);
+        assert_eq!(updated["revision"], 47);
+        assert_eq!(updated["items"][1]["tokens"]["total"], 20);
+        assert_eq!(updated["items"][1]["key"], sessions[1]["key"]);
+    }
 
     #[test]
     fn usage_ledger_records_dedupes_prunes_and_summarizes() {

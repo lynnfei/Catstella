@@ -614,6 +614,10 @@
      container:$("widget")||document.body,
      mascot,
      onOpenQuota:source=>{
+      if(snapshot?.settings?.usagePopup==="detail"){
+       void api.command(source==="web"?"usage-web":"usage-open");
+       return;
+      }
       const target=source==="web"&&hasWebData()?"webQuota":"quota";
       selected=target;closed=false;
 

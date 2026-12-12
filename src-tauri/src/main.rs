@@ -19,6 +19,7 @@ mod startup;
 mod state;
 mod transcript;
 mod third_party;
+mod usage_window;
 
 use companion_bridge::BridgeSyncEffect;
 use foreground::ForegroundUpdate;
@@ -314,6 +315,7 @@ fn broadcast_snapshot(app: &AppHandle, app_state: &SharedApp) {
     if let Some(settings) = app.get_webview_window("settings") {
         let _ = settings.emit("widget://snapshot", &snap);
     }
+    usage_window::notify(app, &snap);
 }
 
 fn sync_tray_checks(app: &AppHandle, app_state: &SharedApp) {
@@ -899,6 +901,9 @@ fn apply_settings_patch(
     }
 
     let updated = app_state.update_settings_transactional(&effective_patch, false)?;
+    if effective_patch.get("usagePopup").is_some_and(|v| v == "compact") {
+        usage_window::close(app);
+    }
     if pie_menu::SETTING_KEYS.iter().any(|key| effective_patch.contains_key(*key)) {
         notify_host_changed(app);
     }
@@ -1295,6 +1300,12 @@ async fn widget_command(
     };
     match action.as_str() {
         "settings" => settings_window::open_settings(&app, &state, ""),
+        "usage-open" | "usage-web" => {
+            let st = Arc::clone(state.inner());
+            let web = action == "usage-web";
+            tauri::async_runtime::spawn_blocking(move || usage_window::open(app, st, web))
+                .await.map_err(|e| e.to_string())??;
+        }
         "settings-ready" => settings_window::show_ready_settings(&app),
         "settings-close" => settings_window::close_settings(&app),
         "settings-minimize" => settings_window::minimize_settings(&app),
@@ -1331,6 +1342,7 @@ async fn widget_command(
         "reset" => reset_widget(&app, &state, &pet),
         "factory-reset" => {
             if state.reset_to_defaults(true).is_ok() {
+                usage_window::close(&app);
                 schedule_slideshow(&app, &state);
                 notify_host_changed(&app);
                 place_window_desktop(&state, &pet, None);
@@ -2616,6 +2628,7 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             widget_get,
+            usage_window::usage_panel,
             widget_save,
             widget_bubble_preference,
             widget_ready,

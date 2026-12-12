@@ -1,0 +1,97 @@
+/* Shared by the settings HUD and the on-demand usage window. */
+*, *::before, *::after { box-sizing: border-box; }
+
+:root,
+html[data-mode="light"] {
+  --frame: #2B2A30;
+  --panel: #ECEAE6;
+  --card: #F3F1ED;
+  --card-2: #FAF9F6;
+  --ink: #1C1B20;
+  --soft: #6C6974;
+  --line: #D4D0C8;
+  --line-strong: #BDB8AF;
+  --chip: #DEDAD2;
+  --strip-bg: linear-gradient(135deg, #24212B 0%, #322B3E 100%);
+  --strip-ink: #F7F5FA;
+  --hud-wall-opacity: 0.24;
+  --hud-scrim-opacity: 0.68;
+
+  --sq-grad-start: #6d79f7;
+  --sq-grad-mid: #a873f8;
+  --sq-grad-end: #eea0e8;
+  --sq-rim: #2d2252;
+  --sq-glass-bg: rgba(28, 22, 52, 0.84);
+  --sq-glass-border: rgba(214, 194, 255, 0.64);
+  --sq-tier-low-1: #e49132;
+  --sq-tier-low-2: #f9c862;
+  --sq-tier-crit-1: #db4570;
+  --sq-tier-crit-2: #ff94ab;
+}
+
+html[data-mode="dark"] {
+  --frame: #0E0D12;
+  --panel: #191820;
+  --card: #22202B;
+  --card-2: #2A2836;
+  --ink: #F3F2F7;
+  --soft: #9E9BAE;
+  --line: #39364A;
+  --line-strong: #4B4761;
+  --chip: #312E3F;
+  --strip-bg: linear-gradient(135deg, #16141D 0%, #262135 65%, #1A1724 100%);
+  --strip-ink: #F7F5FA;
+  --hud-wall-opacity: 0.30;
+  --hud-scrim-opacity: 0.72;
+}
+
+/* Kimino Skin 1: 粉毛基米 (霓音) */
+html[data-skin="pink"] {
+  --accent: #E84C93;
+  --accent-ink: #FFFFFF;
+  --accent-2: #38BDF8;
+  --accent-bg: rgba(232, 76, 147, 0.12);
+  --accent-ring: rgba(232, 76, 147, 0.28);
+  --peak-beam: rgba(232, 76, 147, 0.16);
+}
+
+html[data-mode="dark"][data-skin="pink"] {
+  --accent: #F472B6;
+  --accent-ink: #1A0E15;
+  --accent-2: #60A5FA;
+  --accent-bg: rgba(244, 114, 182, 0.16);
+  --accent-ring: rgba(244, 114, 182, 0.34);
+  --peak-beam: rgba(244, 114, 182, 0.20);
+}
+
+/* Kimino Skin 2: 紫毛基米 (星语) */
+html[data-skin="violet"] {
+  --accent: #7C3AED;
+  --accent-ink: #FFFFFF;
+  --accent-2: #6366F1;
+  --accent-bg: rgba(124, 58, 237, 0.12);
+  --accent-ring: rgba(124, 58, 237, 0.28);
+  --peak-beam: rgba(124, 58, 237, 0.16);
+}
+
+html[data-mode="dark"][data-skin="violet"] {
+  --accent: #A78BFA;
+  --accent-ink: #130F21;
+  --accent-2: #C084FC;
+  --accent-bg: rgba(167, 139, 250, 0.17);
+  --accent-ring: rgba(167, 139, 250, 0.34);
+  --peak-beam: rgba(167, 139, 250, 0.20);
+}
+
+html, body {
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  background: transparent;
+  font: 13px/1.5 "Inter", "Segoe UI", "Microsoft YaHei UI", sans-serif;
+  color: var(--ink);
+}
+
+button, input, select { font: inherit; color: inherit; }

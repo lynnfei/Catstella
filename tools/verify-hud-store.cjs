@@ -208,6 +208,24 @@ const shared = path.join(root, 'Antigravity-Cat-Widget/src/renderer');
     assert.equal(await page.locator('#forecastToday').textContent(),'3');
     assert.equal(await page.locator('#forecastActivity span').count(),24);
     assert.equal(await page.locator('#forecastActivity span').nth(10).getAttribute('title'),'10:00 3 步');
+    assert.equal(await page.locator('[data-popup=compact]').getAttribute('aria-pressed'), 'true');
+    await page.evaluate(() => publish({quotaWindows: {...fixture.quotaWindows, online: true,
+      modelInfo: {modelName: 'Gemini 4 Neon (XHigh)Applies to /btw and messages sent after this turn'}}}));
+    for (const field of ['#hModel', '#bubbleModel']) {
+      assert.match(await page.locator(field).textContent(), /Gemini 4 Neon/);
+      assert.doesNotMatch(await page.locator(field).textContent(), /Applies to|\/btw/);
+    }
+    await page.locator('[data-popup=detail]').click();
+    await page.locator('[data-popup=detail][aria-pressed=true]').waitFor();
+    assert.equal(await page.evaluate(() => fixture.settings.usagePopup), 'detail');
+    await page.locator('#openUsage').click();
+    assert.equal(await page.evaluate(() => commands.at(-1)), 'usage-open');
+    if (process.env.CATSTELLA_TEST_SCREENSHOTS) {
+      await page.screenshot({path:path.join(process.env.CATSTELLA_TEST_SCREENSHOTS, 'usage-settings.png'), animations:'disabled'});
+    }
+    await page.locator('[data-popup=compact]').press('Enter');
+    await page.locator('[data-popup=compact][aria-pressed=true]').waitFor();
+    assert.equal(await page.evaluate(() => fixture.settings.usagePopup), 'compact');
     await page.locator('#sqOn').click();
     await page.locator('[data-group="sqStyle"] [data-val="neon"]').click();
     await page.locator('#sqPalettes [data-sqp="emerald"]').click();
@@ -373,7 +391,11 @@ const shared = path.join(root, 'Antigravity-Cat-Widget/src/renderer');
       await page.evaluate(() => publish({quotaWindows:{...fixture.quotaWindows,modelInfo:{modelName:'Gemini'}}}));
       assert.equal(await page.locator('#percent').textContent(), '91%');
       assert.equal(await page.locator('#title').textContent(), 'Gemini Models');
+      await page.evaluate(() => publish({settings:{...fixture.settings, bubbleOn:false, usagePopup:'detail'}}));
+      await page.locator('#side-widget-trigger').dispatchEvent('click');
+      assert.equal(await page.evaluate(() => commands.at(-1)), 'usage-open');
     }
+    await require('./verify-usage.cjs')(page);
     assert.deepEqual(errors,[]);
 
     const visual = await browser.newPage({viewport:{width:160,height:100}});

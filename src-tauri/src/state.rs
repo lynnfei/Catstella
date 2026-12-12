@@ -56,6 +56,7 @@ pub const ALLOWED_SETTINGS_KEYS: &[&str] = &[
     "hostDock",
     "clickCatAction",
     "sideQuotaEnabled",
+    "usagePopup",
     "sideQuotaVariant",
     "sideQuotaDistance",
     "sideQuotaSize",
@@ -246,6 +247,7 @@ pub fn default_settings() -> Map<String, Value> {
         "autoUpdateCheck": true,
         "clickCatAction": "talk",
         "sideQuotaEnabled": true,
+        "usagePopup": "compact",
         "sideQuotaVariant": "arc",
         "sideQuotaDistance": "normal",
         "sideQuotaSize": "md",
@@ -489,6 +491,7 @@ pub fn sanitize_settings(input: &Map<String, Value>) -> Map<String, Value> {
             "quota"
         )),
     );
+    s.insert("usagePopup".into(), json!(as_enum(s.get("usagePopup"), &["compact", "detail"], "compact")));
     s.insert("sideQuotaVariant".into(), json!(as_enum(s.get("sideQuotaVariant"), ALLOWED_SIDE_VARIANTS, "arc")));
     s.insert("sideQuotaDistance".into(), json!(as_enum(s.get("sideQuotaDistance"), ALLOWED_SIDE_DISTANCES, "normal")));
     s.insert("sideQuotaSize".into(), json!(as_enum(s.get("sideQuotaSize"), ALLOWED_SIDE_SIZES, "md")));
@@ -1614,6 +1617,10 @@ mod tests {
         assert_eq!(sanitize_settings(&raw)["customHonorific"], "朋友");
 
         raw.insert("sideQuotaPalette".into(), json!("bogus"));
+        assert_eq!(sanitize_settings(&raw)["usagePopup"], "compact");
+        raw.insert("usagePopup".into(), json!("detail"));
+        assert_eq!(sanitize_settings(&raw)["usagePopup"], "detail");
+        raw.insert("usagePopup".into(), json!("unsupported"));
         raw.insert("sideQuotaColor".into(), json!("#FF66AA"));
         raw.insert("sideQuotaStyle".into(), json!("bad-style"));
         raw.insert("sideQuotaOpacity".into(), json!(12));
@@ -1621,6 +1628,7 @@ mod tests {
         raw.insert("dismissedUpdateVersion".into(), json!("  0.8.0  "));
         let s2 = sanitize_settings(&raw);
         assert_eq!(s2["sideQuotaPalette"], "theme");
+        assert_eq!(s2["usagePopup"], "compact");
         assert_eq!(s2["sideQuotaColor"], "#ff66aa");
         assert_eq!(s2["sideQuotaStyle"], "glass");
         assert_eq!(s2["sideQuotaOpacity"], 40);
