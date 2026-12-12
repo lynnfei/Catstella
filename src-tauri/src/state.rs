@@ -206,7 +206,7 @@ pub fn today_ymd() -> String {
     }
     #[cfg(not(windows))]
     {
-        "2026-11-24".to_string()
+        crate::transcript::local_date_from_epoch_ms(now_ms() as i64)
     }
 }
 

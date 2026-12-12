@@ -1676,8 +1676,8 @@ fn widget_pointer(
                 p.insert("headPatToday".into(), json!(next_today));
                 (next_total, next_today, p)
             };
-            let _ = state.update_settings_transactional(&patch, true);
-            Ok(json!({ "total": total, "today": today_count }))
+            state.update_settings_transactional(&patch, true)?;
+            Ok(json!({ "total": total, "today": today_count, "day": today }))
         }
         _ => Ok(Value::Null),
     }

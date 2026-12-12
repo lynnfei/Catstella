@@ -66,9 +66,9 @@ function installCatstellaPie(config, env = globalThis) {
 
   const modelKey = (value) => String(value).trim().replace(/\s+/g, " ").toLowerCase();
   function modelInfo(source) {
-    const label = String(source || "").replace(/\s+/g, " ").trim()
+    const label = String(source || "").replace(/[\u200b-\u200f\u2060\u2066-\u2069\ufeff]/g, "").replace(/\s+/g, " ").trim()
       .replace(/^.*?(?:current:|当前[：:])\s*/i, "")
-      .replace(/(?:[.!。]|\s[–—-])?\s+(?:applies to|takes effect)\s.*$/i, "");
+      .replace(/[\s.!。:：,，;；–—|·(\[（-]*(?:applies\s+to\s*(?:[\/／]btw\b|(?:all |new )?messages?\b)|takes effect (?:after|on)\b).*$/i, "");
     const match = label.match(/(?:\(\s*|\b)(extra\s+high|very\s+high|xhigh|minimal|medium|extended|max(?:imum)?|high|low|off|none|auto)(?:\s+thinking)?(?:\s*\)|\b)|(?:思考(?:强度)?\s*[：:]\s*)?(极低|极高|最高|自动|关闭)(?=\s|[）)]|$)|(?:思考(?:强度)?\s*[：:]\s*)(低|中|高)/i);
     const word = match?.slice(1).find(Boolean)?.toLowerCase().replace(/\s+/g, " ");
     const thinking = ({

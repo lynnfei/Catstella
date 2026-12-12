@@ -207,10 +207,30 @@
    const group=state==="idle"?this.groupFor(text):null;
    return{text,categoryKey:group?.key||null,categoryLabel:group?.label||null};
   }
-  sayAmbient(previous,now=new Date(),{form=null,honorificMode=null}={}){
+  sayAmbient(previous,now=new Date(),{form=null,honorificMode=null,pats=null}={}){
    const ctx={form,honorificMode};
    const period=ambientPeriod(now.getHours());
    const pool=period?filterEntries(cleanEntries(this.lines?.ambient?.[period]),ctx):[];
+   const {headPatDay:day,headPatToday:today,headPatTotal:total}=pats||{};
+   const localDay=[now.getFullYear(),now.getMonth()+1,now.getDate()].join("-");
+   const validDay=typeof day==="string"&&/^\d{4}-\d{1,2}-\d{1,2}$/.test(day)&&day.split("-").map(Number).join("-")===localDay;
+   // One shared ticket for the entire count category. Even a large custom pack
+   // cannot outvote regular lines. Do not announce the same count twice.
+   if(validDay&&Number.isSafeInteger(today)&&today>=12&&
+      this.lastPatCount!==localDay+":"+today&&!this.lastAmbientWasPat&&
+      this.random()<0.8/((pool.length||4)+0.8)){
+    const milestone=Number.isSafeInteger(total)&&total>=today&&(total===50||total%100===0);
+    const categories=milestone?["petReflection","petDaily"]:["petDaily"];
+    for(const category of categories){
+     const entries=filterEntries(cleanEntries(this.lines?.[category]),ctx)
+      .filter(e=>!e.text.includes("{count}")||(Number.isSafeInteger(total)&&total>=today));
+     if(!entries.length)continue;
+     this.lastPatCount=localDay+":"+today;
+     this.lastAmbientWasPat=true;
+     return this._pickFromPool(category,entries,{form}).replaceAll("{today}",String(today)).replaceAll("{count}",String(total));
+    }
+   }
+   this.lastAmbientWasPat=false;
    if(pool.length){
     return this._pickFromPool("ambient:"+period,pool,{form,avoid:previous});
    }

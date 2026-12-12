@@ -271,10 +271,10 @@ test('model labels omit accessibility notes before extracting thinking on both d
   const { readFileSync } = require('node:fs');
   const { extractModelInfo } = require('../src/adapters/host-quota.cjs');
   const rustSource = readFileSync(require.resolve('../../src-tauri/src/host_orchestrator.rs'), 'utf8');
-  const rustParsers = Array.from(rustSource.matchAll(/function extractModelInfo\(doc=document\)\{[\s\S]*?\n\}/g),
-    ([source]) => require('node:vm').runInNewContext('(' + source + ')'));
-  assert.equal(rustParsers.length, 2);
-  for (const parse of [extractModelInfo, ...rustParsers]) {
+  const source = readFileSync(require.resolve('../../src-tauri/src/host-model.js'), 'utf8');
+  const parseHost = require('node:vm').runInNewContext('(' + source + ')');
+  assert.equal(rustSource.split('include_str!("host-model.js")').length - 1, 2, 'focus and quota share one parser');
+  for (const parse of [extractModelInfo, parseHost]) {
     for (const [aria, label, model, thinking] of [
       ['Model, current: Claude Sonnet 4.6 (High). Applies to /btw and messages sent after this turn', '', 'Claude Sonnet 4.6', 'High'],
       ['', 'GPT-5.2 — Applies to new messages with Max reasoning', 'GPT-5.2', '默认'],
@@ -285,5 +285,19 @@ test('model labels omit accessibility notes before extracting thinking on both d
       assert.equal(result.modelName, model);
       assert.equal(result.thinking, thinking);
     }
+  }
+  const { resolveSideQuotaMetrics } = require('../src/renderer/side-quota.js');
+  for (const note of ['.Applies to /btw and messages sent after this turn',
+    '\u200bApplies to /btw and messages sent after this turn',
+    '\n(Applies to ／btw and messages sent after this turn)', ' — Applies to new messages with Max reasoning']) {
+    const modelName = 'Claude Opus 4.6' + note;
+    const selection = {getAttribute: () => 'Model, current: Orchestrator Claude Opus 4.6 (High)' + note, innerText:''};
+    const result = parseHost({querySelector: () => selection});
+    assert.equal(result.modelName, 'Claude Opus 4.6');
+    assert.equal(result.thinking, 'High');
+    assert.equal(result.orchestrator, true);
+    const metrics = resolveSideQuotaMetrics({settings:{sideQuotaSource:'agy'},
+      quotaWindows:{modelInfo:{modelName, thinking:'High'+note}}});
+    assert.equal(metrics.modelLabel,'Claude Opus 4.6 · High');
   }
 });

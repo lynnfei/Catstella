@@ -220,7 +220,6 @@ test('explicit host docking stays at the same side after resizing',()=>{
 test('pet reflection dialogue contains count placeholders and honors honorific substitution',()=>{
  const dialogue=require('../assets/dialogue/zh-CN.json');
  const {formatLine}=require('../src/renderer/personality.js');
- const {HeadPatDialogue}=require('../src/renderer/pet-behavior.js');
  for(const [category,field] of [['petReflection','count'],['petDaily','today']]){
   assert.ok(dialogue.lines[category].length>=4);
   for(const line of dialogue.lines[category]){
@@ -230,20 +229,27 @@ test('pet reflection dialogue contains count placeholders and honors honorific s
  }
  assert.equal(formatLine('{user:杂鱼君}，人类历史。',{mode:'custom',name:'  '}),'杂鱼君，人类历史。');
  assert.equal(formatLine('{user}，AGY 模型步骤 #{step}',{mode:'zayu'},{step:7}),'杂鱼君，AGY 模型步骤 #7');
- let now=0;
- const talk=new HeadPatDialogue(()=>now);
- // Early rapid taps must not blurt today's count before sustained patting.
- for(let i=1;i<=11;i++)assert.equal(talk.next({total:19+i,today:i},true),null);
- assert.deepEqual(talk.next({total:31,today:12},true),{category:'petDaily',fields:{count:31,today:12}});
- for(let total=32;total<=36;total++)assert.equal(talk.next({total,today:total-19},true),null);
- now=20_000;
- assert.deepEqual(talk.next({total:37,today:18},true),{category:'petReflection',fields:{count:37,today:18}});
- // Elapsed active stretch (15s+, >=6 session taps, >=8 today) also unlocks the quip.
- let delayedNow=0;
- const delayedTalk=new HeadPatDialogue(()=>delayedNow);
- for(let i=1;i<=5;i++)assert.equal(delayedTalk.next({total:7+i,today:4+i},true),null);
- delayedNow=16_000;
- assert.deepEqual(delayedTalk.next({total:13,today:10},true),{category:'petDaily',fields:{count:13,today:10}});
+});
+
+test('pat counts only enter idle draws after twelve local-day taps, with less weight than one regular line',()=>{
+ const {Personality}=require('../src/renderer/personality.js');
+ const noon=new Date(2026,11,4,12);
+ const lines={ambient:{lunch:['one','two','three','four']},petDaily:['today {today} · {user}'],petReflection:['total {count}']};
+ const pats={headPatToday:12,headPatTotal:36,headPatDay:'2026-12-4'};
+ const pick=(overrides={},random=0,now=noon,book=lines)=>new Personality(book,()=>random).sayAmbient(null,now,{pats:{...pats,...overrides}});
+ assert.equal(pick(),'today 12 · {user}');
+ assert.equal(pick({headPatDay:'2026-12-04'},0.16),'today 12 · {user}');
+ assert.ok(lines.ambient.lunch.includes(pick({},0.17)));
+ assert.equal(pick({headPatTotal:100}),'total 100');
+ for(const count of [0,11,-1,'12',NaN,12.5])assert.equal(pick({headPatToday:count}),'one');
+ assert.equal(pick({headPatDay:''}),'one');
+ assert.equal(pick({},0,new Date(2026,11,5,0,0),{...lines,idle:['regular']}),'regular');
+ assert.equal(pick({},0,noon,{...lines,petDaily:[]}),'one');
+ const p=new Personality(lines,()=>0);
+ assert.equal(p.sayAmbient(null,noon,{pats}),'today 12 · {user}');
+ assert.equal(p.sayAmbient(null,noon,{pats}),'one');
+ assert.equal(p.sayAmbient(null,noon,{pats}),'two');
+ assert.equal(p.sayAmbient(null,noon,{pats:{...pats,headPatToday:13}}),'today 13 · {user}');
 });
 
 test('categorized idle chatter supports explicit topic filtering, anti-repeat group rotation and late-night bias',()=>{

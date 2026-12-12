@@ -51,82 +51,12 @@ const APPEARANCE_KEYS: &[&str] = &[
     "outputMode",
 ];
 
-pub const EXTRACT_MODEL_INFO_JS: &str = r#"function extractModelInfo(doc=document){
- if(typeof doc==='undefined'||!doc||typeof doc.querySelector!=='function')return null;
- const candidates=[
-  doc.querySelector('[data-testid="model-selector-trigger"]'),
-  doc.querySelector('button[aria-label*="model" i][aria-label*="current:" i],button[aria-label*="模型"][aria-label*="当前："]'),
-  doc.querySelector('button[aria-label*="current:"],button[aria-label*="当前："]')
- ];
- const modelBtn=candidates.find(el=>{
-  if(!el)return false;
-  if(typeof el.getAttribute!=='function')return true;
-  if(el.getAttribute('data-testid')==='permissions-selector-trigger')return false;
-  const a=el.getAttribute('aria-label')||'';
-  return !/(?:permission|权限)/i.test(a);
- })||null;
- if(!modelBtn)return null;
- const aria=modelBtn.getAttribute('aria-label')||'';
- const currentMatch=aria.match(/(?:current:|当前[：:])\s*(.+)$/i);
- const fullText=(currentMatch?.[1]||modelBtn.innerText||'').replace(/\s+/g,' ').trim()
-  .replace(/(?:[.!。]|\s[–—-])?\s+(?:applies to\s+(?:\/btw\b|(?:all |new )?messages?\b)|takes effect (?:after|on)\b).*$/i,'').trim();
- if(!fullText)return null;
- const parenMatch=fullText.match(/\(\s*(Extra\s+High|Very\s+High|XHigh|Extra|High|Medium|Low|Minimal|Max|None|Off|Extended|Auto)(?:\s+thinking)?\s*\)/i);
- const wordMatch=parenMatch?null:fullText.match(/\b(Extra\s+High|Very\s+High|XHigh|Extra|High|Medium|Low|Minimal|Max|None|Off|Extended|Auto)\b/i);
- const matched=parenMatch||wordMatch;
- const thinking=matched?matched[1].replace(/\s+/g,' ').trim():null;
- const rawModelName=matched?(fullText.slice(0,matched.index)+' '+fullText.slice(matched.index+matched[0].length)).replace(/\s{2,}/g,' ').trim():fullText;
- let orchestrator=false;
- let modelName=rawModelName;
- if(/^Orchestrator(?:\s+|$)/i.test(modelName)){
-  orchestrator=true;
-  const rest=modelName.replace(/^Orchestrator\s*/i,'').trim();
-  if(rest){
-   const unwrapped=rest.match(/^\(([^()]+)\)$/);
-   modelName=unwrapped?unwrapped[1].trim():rest;
-  }
- }
- return {modelName,thinking:thinking||"默认",orchestrator,fullText};
-}"#;
-
-pub const QUOTA_AND_MODEL_EVAL_JS: &str = r#"(async()=>{
-function extractModelInfo(doc=document){
- if(typeof doc==='undefined'||!doc||typeof doc.querySelector!=='function')return null;
- const candidates=[
-  doc.querySelector('[data-testid="model-selector-trigger"]'),
-  doc.querySelector('button[aria-label*="model" i][aria-label*="current:" i],button[aria-label*="模型"][aria-label*="当前："]'),
-  doc.querySelector('button[aria-label*="current:"],button[aria-label*="当前："]')
- ];
- const modelBtn=candidates.find(el=>{
-  if(!el)return false;
-  if(typeof el.getAttribute!=='function')return true;
-  if(el.getAttribute('data-testid')==='permissions-selector-trigger')return false;
-  const a=el.getAttribute('aria-label')||'';
-  return !/(?:permission|权限)/i.test(a);
- })||null;
- if(!modelBtn)return null;
- const aria=modelBtn.getAttribute('aria-label')||'';
- const currentMatch=aria.match(/(?:current:|当前[：:])\s*(.+)$/i);
- const fullText=(currentMatch?.[1]||modelBtn.innerText||'').replace(/\s+/g,' ').trim()
-  .replace(/(?:[.!。]|\s[–—-])?\s+(?:applies to\s+(?:\/btw\b|(?:all |new )?messages?\b)|takes effect (?:after|on)\b).*$/i,'').trim();
- if(!fullText)return null;
- const parenMatch=fullText.match(/\(\s*(Extra\s+High|Very\s+High|XHigh|Extra|High|Medium|Low|Minimal|Max|None|Off|Extended|Auto)(?:\s+thinking)?\s*\)/i);
- const wordMatch=parenMatch?null:fullText.match(/\b(Extra\s+High|Very\s+High|XHigh|Extra|High|Medium|Low|Minimal|Max|None|Off|Extended|Auto)\b/i);
- const matched=parenMatch||wordMatch;
- const thinking=matched?matched[1].replace(/\s+/g,' ').trim():null;
- const rawModelName=matched?(fullText.slice(0,matched.index)+' '+fullText.slice(matched.index+matched[0].length)).replace(/\s{2,}/g,' ').trim():fullText;
- let orchestrator=false;
- let modelName=rawModelName;
- if(/^Orchestrator(?:\s+|$)/i.test(modelName)){
-  orchestrator=true;
-  const rest=modelName.replace(/^Orchestrator\s*/i,'').trim();
-  if(rest){
-   const unwrapped=rest.match(/^\(([^()]+)\)$/);
-   modelName=unwrapped?unwrapped[1].trim():rest;
-  }
- }
- return {modelName,thinking:thinking||"默认",orchestrator,fullText};
-}
+// Focus changes and full quota refreshes must parse the same control identically.
+pub const EXTRACT_MODEL_INFO_JS: &str = include_str!("host-model.js");
+pub const QUOTA_AND_MODEL_EVAL_JS: &str = concat!(
+    "(async()=>{\n",
+    include_str!("host-model.js"),
+    r#"
 function readHostQuota(){
  const empty=()=>({fiveHour:null,weekly:null,fiveHourReset:"",weeklyReset:""});
  const resetText=(desc,remainingFraction)=>{
@@ -236,7 +166,8 @@ async function queryHostQuota(readCache){
  return readCache();
 }
 return {modelInfo:extractModelInfo(),...(await queryHostQuota(readHostQuota))};
-})()"#;
+})()"#
+);
 
 struct WakeSignal {
     mu: Mutex<u64>,

@@ -2,16 +2,15 @@
  const api=window.widgetApi,$=id=>document.getElementById(id),mascot=$("mascot"),motion=$("motion"),sleepShell=motion.parentElement;
  let snapshot,selected="quota",closed=true,temporary=null,timeout,pointer=null,gesture=0,currentSound=null,hit=null;
  let tapTimer=null,artRenderSequence=0,artReadyNotified=false;
- let personality,talkState,talkLine,talkFields=undefined,sideQuota=null,autoHide,hideAnimation,lastBubbleOpen=null,lastBubbleView,lastTalkMode=null;
+ let personality,talkState,talkLine,sideQuota=null,autoHide,hideAnimation,lastBubbleOpen=null,lastBubbleView,lastTalkMode=null;
  let modelTalkTimer,modelTalkKey,modelTalkTemplate;
- let patReflection,patReflectionTimer,lastTalkClick=-Infinity,tapChain=Promise.resolve();
+ let lastTalkClick=-Infinity,tapChain=Promise.resolve();
  let alertState,alertTimer;
  let consecutiveClicks=0;
  let lastDragQuipAt=0,lastUrgentActivityKey=null,turnQuotaStart=null,turnQuotaStep=null,lastTurnDoneKey=null,longThinkTimer=0,longThinkKey=null,lastQuotaWarnTier="normal",lastQuotaWarnAt=0;
  const talkCtx=()=>({form:snapshot?.settings?.characterPack||"gemini-star-v1",honorificMode:snapshot?.settings?.userHonorificMode||"none"});
  function armBubble(){clearTimeout(autoHide);const focus=document.activeElement;if(!closed&&!(temporary&&temporary===ambientMessage)&&!($("bubble").contains(focus)&&focus.matches(":focus-visible")))autoHide=setTimeout(()=>{closed=true;consecutiveClicks=0;render();},6500);}
  const {formatLine}=window.CatstellaDialogue;
- const headPatDialogue=new window.CatstellaHeadPatDialogue();
  const formatTalk=(line,fields)=>formatLine(line,{mode:snapshot?.settings.userHonorificMode,name:snapshot?.settings.customHonorific},fields);
  function bubbleVisibility(open){const bubble=$("bubble");if(lastBubbleOpen===open)return;lastBubbleOpen=open;clearTimeout(hideAnimation);bubble.inert=!open;bubble.setAttribute("aria-hidden",String(!open));if(open){bubble.hidden=false;void bubble.offsetWidth;requestAnimationFrame(()=>{if(lastBubbleOpen)bubble.dataset.open="true";});}else{bubble.dataset.open="false";hideAnimation=setTimeout(()=>{if(!lastBubbleOpen)bubble.hidden=true;},snapshot?.settings.reducedMotion?0:180);}}
  const PetBehavior=window.CatstellaPetBehavior;
@@ -37,7 +36,6 @@
   const act=snapshot?.modelActivity;
   const isModelThinking=act&&act.kind==="model-running"&&act.waitingUser!==true;
   talkState=preferredState||(isModelThinking?"thinking":(snapshot.persistentState||snapshot.state));
-  talkFields=undefined;
   const effectiveState=talkState==="offline"&&(Math.random()<0.35?"offline":"idle")||talkState;
   talkLine=personality.say(effectiveState,talkCtx());
   if(express)pet.show(personality.expressionFor(talkLine),"dialogue");
@@ -261,11 +259,11 @@
       thinking.className="thinking-badge";
       tag.replaceChildren(left,thinking);
      }
-     const rawModel=q.modelInfo.modelName||"";
+     const rawModel=window.CatstellaSideQuota.cleanModelLabel(q.modelInfo.modelName)||"Antigravity";
      const isOrch=Boolean(q.modelInfo.orchestrator||/^orchestrator(?:\s+|$)/i.test(rawModel)||/^orchestrator(?:\s+|$)/i.test(q.modelInfo.fullText||""));
      const stripped=isOrch?rawModel.replace(/^Orchestrator\s*/i,"").replace(/^\(([^()]+)\)$/,"$1").trim():rawModel;
      const model=stripped||rawModel;
-     const thinking="思考: "+q.modelInfo.thinking;
+     const thinking="思考: "+(window.CatstellaSideQuota.cleanModelLabel(q.modelInfo.thinking)||"默认");
      const orchEl=tag.firstElementChild?.firstElementChild;
      const nameEl=tag.firstElementChild?.lastElementChild;
      tag.dataset.orchestrator=String(isOrch);
@@ -364,7 +362,7 @@
   }else if(selected==="latest"){
    const r=l.latest;$("title").textContent="最近模型步骤";$("value").hidden=false;$("value").textContent=format(r?.tokens.total);$("detail").hidden=false;$("detail").textContent=r?"输入 "+format(r.tokens.input)+" · 输出 "+format(r.tokens.output):"尚无数值记录";
    $("meta").hidden=false;$("meta").textContent=r?"本机记录":"等待真实会话记录";
-  }else{$("title").textContent="喵言喵语";$("value").hidden=false;$("value").classList.add("agy-phrase");const nextTalkState=snapshot.persistentState||snapshot.state;if(!talkLine){chooseTalk();}else if(talkState!==nextTalkState){talkState=nextTalkState;if(closed)chooseTalk();}const statusLine=modelTalk();const patLine=!statusLine&&patReflection?.line;const talkMode=statusLine?"model":(patLine?"pat":"idle");if(!closed&&lastTalkMode==="model"&&talkMode!=="model"&&!temporary)armBubble();lastTalkMode=talkMode;$("value").textContent=statusLine||formatTalk(patLine||talkLine,patLine?patReflection.fields:talkFields);$("meta").hidden=false;$("meta").textContent=statusLine?"本机 Antigravity 日志":"点点本喵，再聊一句";}
+  }else{$("title").textContent="喵言喵语";$("value").hidden=false;$("value").classList.add("agy-phrase");const nextTalkState=snapshot.persistentState||snapshot.state;if(!talkLine){chooseTalk();}else if(talkState!==nextTalkState){talkState=nextTalkState;if(closed)chooseTalk();}const statusLine=modelTalk();const talkMode=statusLine?"model":"idle";if(!closed&&lastTalkMode==="model"&&talkMode!=="model"&&!temporary)armBubble();lastTalkMode=talkMode;$("value").textContent=statusLine||formatTalk(talkLine);$("meta").hidden=false;$("meta").textContent=statusLine?"本机 Antigravity 日志":"点点本喵，再聊一句";}
   if(selected!=="talk"){lastTalkMode=null;$("value").classList.remove("agy-phrase");}
  }
  function message(title,body,detail="",ms=4500,meta="",kind="notice"){clearAmbient();clearTimeout(timeout);if(ms>0)clearTimeout(autoHide);temporary={title,body,detail,meta,kind};closed=false;render();if(ms>0)timeout=setTimeout(()=>{temporary=null;if(!closed)armBubble();render();},ms);}
@@ -373,7 +371,7 @@
   Object.assign(snapshot.settings,patch);
   if(api.rememberBubble)api.rememberBubble(patch);else void api.save(patch);
  }
- function select(delta){const pages=getPages();clearTimeout(patReflectionTimer);patReflection=null;talkFields=undefined;armBubble();clearTimeout(timeout);temporary=null;closed=false;selected=pages[(pages.indexOf(selected)+delta+pages.length)%pages.length];if(selected==="talk")chooseTalk(true);rememberBubble({bubblePage:selected});render();}
+ function select(delta){const pages=getPages();armBubble();clearTimeout(timeout);temporary=null;closed=false;selected=pages[(pages.indexOf(selected)+delta+pages.length)%pages.length];if(selected==="talk")chooseTalk(true);rememberBubble({bubblePage:selected});render();}
  $("prev").onclick=()=>select(-1);$("next").onclick=()=>select(1);$("close").onclick=()=>{clearTimeout(autoHide);closed=true;consecutiveClicks=0;render();};$("toggle").onclick=()=>{closed=!closed;if(!snapshot.settings.bubbleOn)rememberBubble({bubbleOn:true});armBubble();render();};$("settings").onclick=()=>api.command("settings");
 /* @byok-dev-start */
  if($("byok-panel"))$("byok-panel").onclick=()=>api.command("byok-ping-active");
@@ -391,24 +389,6 @@
   const x=event.clientX-area.left,y=event.clientY-area.top;
   return x>=area.width*.07&&x<=area.width*.93&&y>=area.height*.035&&y<=area.height*.80;
  }
- function canOfferHeadPat(){
-  return Boolean(snapshot&&!closed&&snapshot.settings.bubbleOn&&selected==="talk"&&!temporary&&!document.hidden&&
-   !modelTalk()&&["idle","offline"].includes(snapshot.persistentState||snapshot.state));
- }
- function applyPatOffer(offer){
-  if(!offer||!snapshot?.dialogue[offer.category]?.length)return false;
-  const line=personality.say(offer.category,talkCtx());
-  talkState=snapshot.persistentState||snapshot.state;
-  talkLine=line;
-  talkFields=offer.fields;
-  patReflection={line,fields:offer.fields};
-  clearTimeout(patReflectionTimer);
-  patReflectionTimer=setTimeout(()=>{
-   // Unlock head tapping while keeping the already-shown line on screen until next click or auto-hide.
-   patReflection=null;
-  },5500);
-  return true;
- }
  function animatePress(pressed){motion.dataset.pressed=String(pressed);}
  const pointerDistance=event=>Math.hypot(event.clientX-pointer.x,event.clientY-pointer.y);
  function cancelPointerPress(){
@@ -419,14 +399,7 @@
   animatePress(false);
   api.pointer("cancel");
  }
- function willLandOnTalk(){
-  const action=snapshot?.settings?.clickCatAction||"talk";
-  if(action==="talk")return true;
-  if(closed)return false;
-  const pages=getPages();
-  return pages[(pages.indexOf(selected)+1)%pages.length]==="talk";
- }
- function activate(head=false,patCounts=null){
+ function activate(head=false){
   const action = snapshot?.settings?.clickCatAction || "talk";
   if (action === "cyclePages") {
     if (closed) {
@@ -440,10 +413,7 @@
       const target=pages[(pages.indexOf(selected)+1)%pages.length];
       if(target==="talk"){
        selected="talk";
-       if(head&&patCounts){
-        const offer=headPatDialogue.next(patCounts,canOfferHeadPat());
-        if(!applyPatOffer(offer))chooseTalk(true);
-       }else chooseTalk(true);
+       chooseTalk(true);
        rememberBubble({bubblePage:"talk"});armBubble();clearTimeout(timeout);temporary=null;closed=false;render();
        return;
       }
@@ -454,10 +424,6 @@
 
   // Default action === "talk": single click immediately speaks 喵言喵语 / head-pat reaction!
   const alreadyTalk=!closed&&selected==="talk";
-  if(head&&alreadyTalk&&patReflection){
-   if(patCounts)headPatDialogue.next(patCounts,false);
-   return;
-  }
   const throttled=head&&alreadyTalk&&performance.now()-lastTalkClick<180;
   closed = false;
   clearTimeout(timeout);
@@ -466,12 +432,6 @@
   selected = "talk";
   consecutiveClicks++;
   armBubble();
-  const offer=head&&patCounts?headPatDialogue.next(patCounts,canOfferHeadPat()):null;
-  if(applyPatOffer(offer)){
-   rememberBubble({ bubblePage: "talk", bubbleOn: true });
-   render();
-   return;
-  }
   if(throttled)return;
   if(head)lastTalkClick=performance.now();
   // Head tap occasionally surfaces petting/proud lines when idle
@@ -539,18 +499,13 @@
    if(pet.activity(true)||sleeping||pet.rest!=="awake")return;
    if(!head){activate(false);return;}
    if(pet.tap()==="proud")api.pointer("pet");
-   if(!willLandOnTalk()){
-    activate(true);
-    tapChain=tapChain.then(async()=>{
-     const counts=await api.pointer("head-pat").catch(()=>null);
-     if(counts)headPatDialogue.next(counts,false);
-    });
-   }else{
-    tapChain=tapChain.then(async()=>{
-     const counts=await api.pointer("head-pat").catch(()=>null);
-     activate(true,counts);
-    });
-   }
+   // Keep the tap response immediate. Only the idle scheduler may speak counts.
+   activate(true);
+   tapChain=tapChain.then(async()=>{
+    const counts=await api.pointer("head-pat").catch(()=>null);
+    if(!counts?.day||!snapshot)return;
+    Object.assign(snapshot.settings,{headPatDay:counts.day,headPatToday:counts.today,headPatTotal:counts.total});
+   });
   }
  }
  motion.addEventListener("pointerup",event=>release(false,event));
@@ -661,7 +616,7 @@
      onOpenQuota:source=>{
       const target=source==="web"&&hasWebData()?"webQuota":"quota";
       selected=target;closed=false;
-      clearTimeout(patReflectionTimer);patReflection=null;talkFields=undefined;
+
       temporary=null;clearTimeout(timeout);clearAmbient();
       if(snapshot)snapshot={...snapshot,settings:{...snapshot.settings,bubbleOn:true,bubblePage:target}};
       armBubble();
@@ -681,7 +636,7 @@
  const readyForAmbient=()=>ambientAllowed()&&closed&&!pointer&&!temporary;
  const chatter=new window.CatstellaChatter({
   allowed:async()=>readyForAmbient()&&await api.canChatter()&&readyForAmbient(),
-  pick:previous=>personality?.sayAmbient(previous,new Date(),talkCtx()),
+  pick:previous=>personality?.sayAmbient(previous,new Date(),{...talkCtx(),pats:snapshot?.settings}),
   speak:(line=window.CatstellaChatter.pickLine())=>{
    message("喵言喵语",line,"",0,"","talk");
    ambientMessage=temporary;
@@ -708,5 +663,5 @@
  });
  const initial=await api.get();
  snapshot??=initial;personality=new window.StarPersonality(snapshot.dialogue,Math.random,snapshot.dialogueTags);selected=snapshot.settings.bubblePage;scheduleModelTalk();syncDialogueDirector();syncChatter();render();
- window.addEventListener("beforeunload",()=>{chatter.configure(false);clearTimeout(ambientTimer);clearTimeout(timeout);clearTimeout(autoHide);clearTimeout(hideAnimation);clearTimeout(modelTalkTimer);clearTimeout(patReflectionTimer);clearTimeout(alertTimer);clearTimeout(longThinkTimer);pet.dispose();stopSound();});
+ window.addEventListener("beforeunload",()=>{chatter.configure(false);clearTimeout(ambientTimer);clearTimeout(timeout);clearTimeout(autoHide);clearTimeout(hideAnimation);clearTimeout(modelTalkTimer);clearTimeout(alertTimer);clearTimeout(longThinkTimer);pet.dispose();stopSound();});
 })();

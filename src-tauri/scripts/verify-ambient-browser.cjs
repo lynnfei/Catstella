@@ -131,8 +131,26 @@ async function expectPhrase(page, period) {
     assert.deepEqual(errors, []);
     await page.close();
 
+    const quip = await openPet(browser, { width: 272, height: 580 },
+      Date.parse('2026-12-04T11:20:00+08:00'), true);
+    await quip.page.evaluate(() => fixture.patch({ settings: {
+      headPatDay: '2026-12-4', headPatToday: 12, headPatTotal: 37,
+      userHonorificMode: 'custom', customHonorific: '船长'
+    } }));
+    await advance(quip.page, idle);
+    const countLine = await quip.page.locator('#value').textContent();
+    assert.match(countLine, /12 次/);
+    assert.match(countLine, /船长/);
+    assert.doesNotMatch(countLine, /[{}]/);
+    await advance(quip.page, 4600);
+    await advance(quip.page, idle - 4600);
+    await expectPhrase(quip.page, 'lunch');
+    assert.deepEqual(quip.errors, []);
+    await quip.page.close();
+
     const midnight = await openPet(browser, { width: 272, height: 580 },
       Date.parse('2026-12-04T23:55:00+08:00'), true);
+    await midnight.page.evaluate(() => fixture.patch({settings:{headPatDay:'2026-12-4',headPatToday:100,headPatTotal:100}}));
     await advance(midnight.page, idle);
     await expectPhrase(midnight.page, 'lateNight');
     await midnight.page.evaluate(() => fixture.patch({ settings: { ambientChatter: false } }));

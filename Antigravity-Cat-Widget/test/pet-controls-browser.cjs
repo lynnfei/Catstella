@@ -61,6 +61,8 @@ const types = { '.html': 'text/html', '.css': 'text/css', '.cjs': 'text/javascri
     const drag = await page.evaluate(() => window.calls.drag);
     assert.deepEqual(drag[0], ['start']);
     assert.deepEqual(drag.at(-1), ['end', -50, -35]);
+    // A drag over 28 px can show its own temporary line for 2200 ms.
+    await page.locator('#bubble[data-open=false]').waitFor({ state:'attached' });
     assert.equal(await page.locator('#bubble').getAttribute('data-open'), 'false');
     assert.ok(!(await page.evaluate(() => window.calls.gestures)).includes('pet'));
     assert.ok(!(await page.evaluate(() => window.calls.gestures)).includes('head-pat'));
@@ -94,11 +96,11 @@ const types = { '.html': 'text/html', '.css': 'text/css', '.cjs': 'text/javascri
     assert.doesNotMatch(await page.locator('#value').innerText(), /3 次/);
     for(let i=0;i<9;i++)await page.mouse.click(x,y);
     const quip = await page.locator('#value').innerText();
-    assert.match(quip,/12 次/);
+    assert.doesNotMatch(quip,/12 次|\{today\}|\{count\}/);
     for(let i=0;i<3;i++)await page.mouse.click(x,y);
-    assert.equal(await page.locator('#value').innerText(),quip);
+    assert.doesNotMatch(await page.locator('#value').innerText(),/1[2-5] 次/);
     assert.equal(await page.evaluate(() => calls.gestures.filter(action=>action==='head-pat').length),15);
-    assert.equal(await page.evaluate(() => calls.preferences.length),2,'a burst changes only quota and talk preferences');
+    assert.deepEqual(await page.evaluate(() => calls.preferences), [], 'tapping in talk mode must not rewrite the selected page');
     assert.equal(await page.evaluate(() => window.calls.animations.filter(a=>a.id==='catstella-quota-success').length),0);
     await page.evaluate(() => window.react({source:'quota-refresh'}));
     assert.equal(await page.evaluate(() => window.calls.animations.filter(a=>a.id==='catstella-quota-success').length),1);
@@ -107,11 +109,13 @@ const types = { '.html': 'text/html', '.css': 'text/css', '.cjs': 'text/javascri
       window.setHonorific('指挥官');
       window.setActivity({ kind:'model-running', stepIndex:9 });
     });
-    assert.match(await page.locator('#value').innerText(), /步骤 #9/);
-    assert.match(await page.locator('#value').innerText(), /指挥官/);
+    assert.doesNotMatch(await page.locator('#value').innerText(), /步骤 #9/);
     await page.evaluate(() => window.setActivity({ kind:'model-done', stepIndex:9, expiresAt:Date.now()+500 }));
-    assert.match(await page.locator('#value').innerText(), /模型步骤 #9 完成/);
-    await page.waitForFunction(() => !document.querySelector('#value').textContent.includes('#9'));
+    assert.doesNotMatch(await page.locator('#value').innerText(), /模型步骤 #9 完成/);
+    await page.evaluate(() => window.setActivity({kind:'model-running', stepIndex:10, waitingUser:true}));
+    assert.equal(await page.locator('#title').innerText(), '需要你确认喵');
+    assert.match(await page.locator('#value').innerText(), /指挥官/);
+    await page.evaluate(() => window.setActivity(null));
     const ordinaryFont=await page.locator('#value').evaluate(n=>getComputedStyle(n).fontSize);
     // Ambient speech must not depend on which quota/statistics page came before it.
     await page.locator('#next').click();
@@ -125,7 +129,7 @@ const types = { '.html': 'text/html', '.css': 'text/css', '.cjs': 'text/javascri
     }
     assert.deepEqual(errors, []);
 
-    // Verify head-pat reflection never flashes to another talk line before auto-hide closes the bubble.
+    // Reaching the old threshold must not announce a count or interrupt normal auto-hide.
     const stablePage = await browser.newPage({ viewport: { width: 410, height: 650 }, reducedMotion: 'reduce' });
     stablePage.on('pageerror', err => errors.push(err.message));
     await stablePage.clock.install();
@@ -164,8 +168,7 @@ const types = { '.html': 'text/html', '.css': 'text/css', '.cjs': 'text/javascri
       await stablePage.clock.runFor(220);
     }
     const lockedQuip = await stablePage.locator('#value').innerText();
-    assert.match(lockedQuip, /12 次/);
-    // Past 5500ms patReflection unlock: displayed text must NOT snap to another talk line before closing.
+    assert.doesNotMatch(lockedQuip, /12 次/);
     await stablePage.clock.runFor(5700);
     assert.equal(await stablePage.locator('#bubble').getAttribute('data-open'), 'true');
     assert.equal(await stablePage.locator('#value').innerText(), lockedQuip);

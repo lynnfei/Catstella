@@ -243,10 +243,18 @@
 
   const supportArgon = true;
 
+  // A snapshot can predate the host parser (or arrive from a browser companion).
+  function cleanModelLabel(value) {
+    return typeof value === "string" ? value.replace(/[\u200b-\u200f\u2060\u2066-\u2069\ufeff]/g, "")
+      .replace(/\s+/g, " ")
+      .replace(/[\s.!。:：,，;；–—|·(\[（-]*(?:applies\s+to\s*(?:[\/／]btw\b|(?:all |new )?messages?\b)|takes effect (?:after|on)\b).*$/i, "")
+      .trim() : "";
+  }
+
   function resolveHostQuotaPool(quota = {}, { shareArgonFiveHour = false } = {}) {
     const q = quota || {};
     const gemini = q.gemini || q;
-    const name = q.modelInfo?.modelName || "";
+    const name = cleanModelLabel(q.modelInfo?.modelName);
     const percent = (value) => Number.isFinite(value) && value >= 0 && value <= 100 ? value : null;
     const claude = q.claudeGpt;
     const isArgon = supportArgon && /argon/i.test(name);
@@ -314,7 +322,7 @@
     const mode = s.sideQuotaMode === "used" ? "used" : "remaining";
 
     if (source === "web") {
-      const modelLabel = wq?.lastModel || (wc.online ? "Gemini Web" : "Web 缓存");
+      const modelLabel = cleanModelLabel(wq?.lastModel) || (wc.online ? "Gemini Web" : "Web 缓存");
       const sourceBadge = wc.online
         ? (isUsedMode(mode) ? "Web · 已用" : "Web · 剩余")
         : (wq ? (isUsedMode(mode) ? "缓存 · 已用" : "缓存 · 剩余") : "Web 未连接");
@@ -332,7 +340,7 @@
       };
     }
 
-    const rawAgyModel = q.modelInfo?.modelName || (manual ? "手动记录" : "Antigravity");
+    const rawAgyModel = cleanModelLabel(q.modelInfo?.modelName) || (manual ? "手动记录" : "Antigravity");
     const isOrchestrator = !manual && Boolean(
       q.modelInfo?.orchestrator ||
       /^orchestrator(?:\s+|$)/i.test(rawAgyModel) ||
@@ -341,7 +349,7 @@
     const agyModel = isOrchestrator
       ? (rawAgyModel.replace(/^Orchestrator\s*/i, "").replace(/^\(([^()]+)\)$/, "$1").trim() || rawAgyModel)
       : rawAgyModel;
-    const thinkingRaw = q.modelInfo?.thinkingLevel || q.modelInfo?.thinking;
+    const thinkingRaw = cleanModelLabel(q.modelInfo?.thinkingLevel || q.modelInfo?.thinking);
     const thinking = thinkingRaw && thinkingRaw !== "默认" ? ` · ${thinkingRaw}` : "";
     const modelOrchestrator = isOrchestrator;
     const orchestrator = modelOrchestrator && (fg === "host" || fg === "unknown");
@@ -1295,6 +1303,7 @@
     formatPctText,
     resolveGaugeAppearance,
     applyGaugeAppearance,
+    cleanModelLabel,
     resolveHostQuotaPool,
     resolveSideQuotaMetrics,
     computeSidePlacement,
