@@ -215,16 +215,19 @@ function installCatstellaPie(config, env = globalThis) {
     shadow = wheel.attachShadow({mode:"open"});
     const style = doc.createElement("style");
     style.textContent = [
-      ":host{position:fixed;inset:0;pointer-events:none;z-index:2147483647;color:#f5efff;font:13px/1.45 Inter,Segoe UI,Microsoft YaHei UI,sans-serif}",
+      ":host{position:fixed;inset:0;pointer-events:none;z-index:2147483647;color:#f3f2f7;font:13px/1.45 Inter,Segoe UI,Microsoft YaHei UI,sans-serif}",
       "[hidden]{display:none!important}svg,.panel,.toast{position:fixed}svg{width:320px;height:320px;overflow:hidden}",
-      "path{fill:#262332;stroke:#504864;stroke-width:.8;opacity:.86;transition:opacity 100ms ease}",
-      "path.on{fill:#645080;stroke:#caa6fc;opacity:1}text{fill:#f5efff;text-anchor:middle;dominant-baseline:central}circle{fill:#1a1723;opacity:.96}",
-      ".panel,.toast{box-sizing:border-box;background:#201c2a;border:1px solid #504864;border-radius:14px;padding:8px;box-shadow:0 12px 28px #100d19a8}",
+      ".slice{fill:#22202b;stroke:#504963;stroke-width:1;opacity:.94;transition:opacity 100ms ease}",
+      ".on .slice{fill:#493869;stroke:#bda3f8;opacity:1}.glyph{fill:none;stroke:#bda3f8;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}.on .glyph{stroke:#fff}",
+      "text{fill:#f3f2f7;text-anchor:middle;dominant-baseline:central;font-weight:600}.num{fill:#b5afc6;font:11px Segoe UI,sans-serif}.on .num{fill:#e9deff}",
+      "circle{fill:#17161e;stroke:#504963}.center{fill:#c3bed1;font-size:11px}svg.ready .center{fill:#fff}svg.ready circle{fill:#5a3c8f;stroke:#bda3f8}",
+      ".panel,.toast{box-sizing:border-box;background:#191820;border:1px solid #4b4761;border-radius:16px;padding:8px;box-shadow:0 8px 22px #100d194d}",
       ".panel{pointer-events:auto;overflow:auto;scrollbar-width:thin;overscroll-behavior:contain;width:min(224px,calc(100vw - 16px));max-height:calc(100vh - 16px)}",
-      ".panel b{display:block;padding:3px 6px;color:#e6cef9}.panel button{display:block;width:100%;margin:2px 0;border:1px solid transparent;text-align:left;color:inherit;background:#2a2436;border-radius:7px;padding:6px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:inherit}",
-      ".panel button.on{border-color:#caa6fc;background:#523e69}.panel small{display:block;padding:4px 6px;color:#c2b4d1}",
+      ".panel b{display:block;padding:3px 7px 5px;color:#d3c2ff}.panel button{display:block;box-sizing:border-box;width:100%;margin:3px 0;border:1px solid transparent;text-align:left;color:inherit;background:#2a2836;border-radius:9px;padding:6px 8px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:inherit}",
+      ".panel button::before{content:attr(data-key);display:inline-block;min-width:18px;text-align:center;margin-right:9px;font:11px/18px Segoe UI,sans-serif;color:#c5bfd6;background:#39364a;border-radius:5px}",
+      ".panel button.on{border-color:#bda3f8;background:#493869}.panel button.on::before{background:#ceb9ff;color:#191820}.panel small{display:block;padding:4px 7px 1px;color:#b5afc6}",
       ".toast{bottom:16px;right:16px;max-width:calc(100vw - 32px)}",
-      "@media(prefers-reduced-motion:reduce){path{transition:none}} :host([data-reduced-motion]) path{transition:none}",
+      "@media(prefers-reduced-motion:reduce){.slice{transition:none}} :host([data-reduced-motion]) .slice{transition:none}",
     ].join("\n");
     ring = doc.createElementNS("http://www.w3.org/2000/svg", "svg");
     ring.setAttribute("viewBox", "0 0 320 320");
@@ -258,14 +261,31 @@ function installCatstellaPie(config, env = globalThis) {
     return el;
   }
 
-  function drawRing() {
-    const elements = categories.flatMap((name, index) => {
+  function buildRing() {
+    const glyphs = [
+      "M12 2 2 7l10 5 10-5ZM2 12l10 5 10-5M2 17l10 5 10-5",
+      "M4 6l6 6-6 6M12 18h8",
+      "M5 4h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-8l-5 4v-4H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2ZM8 9h8M8 13h5",
+      "M3 11V3l6 4a12 12 0 0 1 6 0l6-4v8c2 8-3 10-9 10S1 19 3 11ZM8 12v2m8-2v2m-5 2h2"
+    ];
+    const elements = categories.map((name, index) => {
       const [dx, dy] = directions[index];
-      return [svg("path",{d:sector(index),class:menu.category === index ? "on" : ""}),
-        svg("text",{x:radius+100*dx,y:radius+100*dy}, name)];
+      const x = radius + 98*dx, y = radius + 98*dy;
+      const group = svg("g",{});
+      group.append(svg("path",{d:sector(index),class:"slice"}),
+        svg("path",{class:"glyph",d:glyphs[index],transform:"translate(" + (x-12) + " " + (y-23) + ")"}),
+        svg("text",{x,y:y+14}, name),
+        svg("text",{x:radius+140*dx,y:radius+140*dy,class:"num"}, String(index+1)));
+      return group;
     });
     ring.replaceChildren(...elements, svg("circle",{cx:160,cy:160,r:37}),
-      svg("text",{x:160,y:160},"松手确认"));
+      svg("text",{x:160,y:160,class:"center"},"松手取消"));
+  }
+
+  function updateCenter() {
+    const ready = menu.leaf >= 0;
+    ring.classList.toggle("ready", ready);
+    ring.lastElementChild.textContent = ready ? "松手确认" : "松手取消";
   }
 
   function candidates(category) {
@@ -299,7 +319,8 @@ function installCatstellaPie(config, env = globalThis) {
       button.type = "button";
       button.tabIndex = -1;
       button.dataset.pieLeaf = String(index);
-      button.textContent = (index + 1) + "  " + leaf.label;
+      button.dataset.key = String(index + 1);
+      button.textContent = leaf.label;
       button.title = leaf.label;
       button.classList.toggle("on", index === menu.leaf);
       return button;
@@ -322,13 +343,16 @@ function installCatstellaPie(config, env = globalThis) {
     menu.pages = Math.max(1, Math.ceil(menu.rows.length / pageSize));
     menu.anchor = point;
     menu.leaf = -1;
-    drawRing();
+    if (!ring.childElementCount) buildRing();
+    categories.forEach((_, i) => ring.children[i].classList.toggle("on", i === category));
+    updateCenter();
     drawPanel();
   }
 
   function selectLeaf(index) {
     if (menu.leaf === index) return;
     menu.leaf = index;
+    updateCenter();
     for (const button of panel.querySelectorAll("[data-pie-leaf]")) {
       button.classList.toggle("on", Number(button.dataset.pieLeaf) === index);
     }
@@ -338,6 +362,7 @@ function installCatstellaPie(config, env = globalThis) {
     if (menu.pages < 2) return;
     menu.page = (menu.page + direction + menu.pages) % menu.pages;
     menu.leaf = -1;
+    updateCenter();
     drawPanel();
   }
 

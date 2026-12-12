@@ -79,8 +79,14 @@ module.exports = async function verifyPieMenu(browser) {
     await page.mouse.move(500,300);
     await panel.waitFor();
     assert.deepEqual(await ring.boundingBox(),box);
+    assert.equal(await ring.locator('.slice').count(),4);
+    assert.equal(await ring.locator('.center').textContent(),'松手取消');
     await page.keyboard.down('q');
     await page.keyboard.press('1');
+    assert.equal(await ring.locator('.center').textContent(),'松手确认');
+    if (process.env.CATSTELLA_TEST_SCREENSHOTS) {
+      await page.screenshot({path:path.join(process.env.CATSTELLA_TEST_SCREENSHOTS, 'wheel.png'), animations:'disabled'});
+    }
     assert.equal(await editor.inputValue(),'prePOST');
     await release();
     assert.equal(await editor.inputValue(),'pre\n/plan\nPOST');
