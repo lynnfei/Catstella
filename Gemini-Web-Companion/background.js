@@ -234,21 +234,84 @@ let wallpaperFetchInFlight = false;
 let syncInFlight = null;
 let syncQueued = false;
 let requestedWallpaper = null;
-let latestWebQuota = null;
-const tabFocusMap = new Map(); // tabId -> { active, ts }
+// A heartbeat proves tab liveness, not quota freshness. Keep both clocks separate.
+const tabFocusMap = new Map();
+const TAB_TTL = 15000;
+const QUOTA_TTL = 5 * 60 * 1000;
+let focusOrder = 0;
 
-function hasGeminiTab(flag) {
-  const now = Date.now();
-  for (const [tabId, info] of tabFocusMap.entries()) {
-    if (now - info.ts > 15000) {
-      tabFocusMap.delete(tabId);
-      continue;
-    }
-    if (info[flag]) return true;
+function pruneTabs(now) {
+  for (const [id, tab] of tabFocusMap) {
+    if (now - tab.ts > TAB_TTL) tabFocusMap.delete(id);
   }
-  return false;
 }
 
+function recordHeartbeat(id, message) {
+  const now = Date.now();
+  pruneTabs(now);
+  if (!Number.isInteger(id) || id === usageFallbackTabId) return;
+  const sent = Number.isFinite(message.sentAt) ? Math.min(now, message.sentAt) : now;
+  const previous = tabFocusMap.get(id);
+  if (now - sent > TAB_TTL || sent < (previous?.ts ?? 0)) return;
+  const tab = previous && previous.scope === message.scope ? previous : { scope: message.scope, order: 0 };
+  tab.ts = sent;
+  tab.visible = typeof message.visible === 'boolean' ? message.visible : !!message.active;
+  tab.active = tab.visible && !!message.active;
+  if (tab.active) {
+    // A delayed focus event cannot supersede a newer focus, even after its blur.
+    const tabs = [...tabFocusMap.values()];
+    if (tabs.some(other => other.focusedAt > sent)) tab.active = false;
+    else {
+      for (const other of tabs) if (other !== tab) other.active = false;
+      tab.focusedAt = sent;
+      tab.order = ++focusOrder;
+    }
+  }
+  const q = message.webQuota;
+  if (q && typeof q === 'object') {
+    const keepOfficial = q.displaySource === 'estimate' && tab.quota?.displaySource === 'official'
+      && now - tab.sample < QUOTA_TTL && !(tab.reset <= now);
+    if (keepOfficial) {
+      tab.quota = { ...tab.quota, sessionTurns: q.sessionTurns, sessionTokensEst: q.sessionTokensEst };
+    } else {
+      tab.quota = q;
+      tab.sample = Number.isFinite(message.quotaAt) ? Math.min(sent, message.quotaAt) : sent;
+      tab.weekSample = Number.isFinite(message.weekQuotaAt) ? Math.min(sent, message.weekQuotaAt) : tab.sample;
+      tab.reset = message.resetAt ?? Infinity;
+      tab.weekReset = message.weekResetAt ?? Infinity;
+    }
+  }
+  tabFocusMap.set(id, tab);
+}
+
+function desktopQuota() {
+  const now = Date.now();
+  pruneTabs(now);
+  let owner;
+  for (const tab of tabFocusMap.values()) {
+    if (!tab.visible && !tab.order) continue;
+    if (!owner || tab.order > owner.order) owner = tab;
+  }
+  // An empty object explicitly clears the previous snapshot on older desktop bridges.
+  if (!owner?.quota) return {};
+  const q = { ...owner.quota };
+  const stale = now - owner.sample >= QUOTA_TTL;
+  if (stale || owner.reset <= now) {
+    q.fiveHourUsedPct = q.fiveHourRemainingPct = null;
+    q.displaySource = 'pending';
+    q.resetHint = '等待更新';
+  }
+  if (now - owner.weekSample >= QUOTA_TTL || owner.weekReset <= now) {
+    q.weeklyUsedPct = q.weeklyRemainingPct = null;
+    q.weeklyResetHint = '等待更新';
+  }
+  return q;
+}
+
+function hasGeminiTab(flag) {
+  pruneTabs(Date.now());
+  return [...tabFocusMap.values()].some(tab => tab[flag]);
+}
 const isAnyGeminiTabFocused = () => hasGeminiTab('active');
 const isAnyGeminiTabVisible = () => hasGeminiTab('visible');
 
@@ -456,7 +519,7 @@ async function performDesktopSync(patch = null) {
       client: 'gemini-web-companion',
       webActive: isAnyGeminiTabFocused(),
       webVisible: isAnyGeminiTabVisible(),
-      webQuota: latestWebQuota || undefined,
+      webQuota: desktopQuota(),
       includeAgyQuota: pendingBefore.syncAgyUsage !== false,
       patch: Object.keys(effectivePatch).length ? effectivePatch : undefined
     };
@@ -518,10 +581,11 @@ async function performDesktopSync(patch = null) {
 
 // ---- 隐藏 /usage 兜底标签页管理 ----
 let usageFallbackTabId = null;
+let usageRequester = null;
 let lastUsageFallbackAt = 0;
 
-const createUsageTab = () => new Promise(resolve => {
-  const properties = { url: 'https://gemini.google.com/usage', active: false };
+const createUsageTab = scope => new Promise(resolve => {
+  const properties = { url: 'https://gemini.google.com/usage' + (scope ? '?authuser=' + scope : ''), active: false };
   try {
     if (isGecko) Promise.resolve(extApi.tabs.create(properties)).then(resolve, () => resolve(null));
     else extApi.tabs.create(properties, tab => { resolve(extApi.runtime.lastError ? null : tab); });
@@ -621,7 +685,8 @@ extApi.runtime.onMessage.addListener((message, sender, sendResponse) => {
       return;
     }
     lastUsageFallbackAt = now;
-    createUsageTab().then(tab => {
+    const scope = /^\d{1,4}$/.test(message.scope) ? String(message.scope) : '';
+    createUsageTab(scope).then(tab => {
       if (!Number.isInteger(tab?.id)) {
         lastUsageFallbackAt = 0;
         sendResponse({ ok: false, reason: 'tab-create-failed' });
@@ -629,6 +694,7 @@ extApi.runtime.onMessage.addListener((message, sender, sendResponse) => {
       }
       const id = tab.id;
       usageFallbackTabId = id;
+      usageRequester = { id: sender?.tab?.id, scope };
       sendResponse({ ok: true, tabId: id });
       setTimeout(() => {
         if (usageFallbackTabId === id) closeUsageTab(id);
@@ -638,7 +704,17 @@ extApi.runtime.onMessage.addListener((message, sender, sendResponse) => {
   }
 
   if (message.type === 'KG_USAGE_FALLBACK_DONE') {
-    if (usageFallbackTabId !== null && sender?.tab?.id === usageFallbackTabId) closeUsageTab(usageFallbackTabId);
+    if (usageFallbackTabId !== null && sender?.tab?.id === usageFallbackTabId) {
+      if (Number.isInteger(usageRequester?.id) && message.quota && message.scope === usageRequester.scope) {
+        try {
+          const result = extApi.tabs.sendMessage(usageRequester.id, {
+            type: 'KG_USAGE_RESULT', scope: message.scope, quota: message.quota
+          });
+          result?.catch?.(() => {});
+        } catch {}
+      }
+      closeUsageTab(usageFallbackTabId);
+    }
     sendResponse({ ok: true });
     return;
   }
@@ -646,11 +722,7 @@ extApi.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (message.type === 'KG_TAB_HEARTBEAT') {
     maybeCheckUpdate();
     void checkLocalWallpaperCycle().catch(() => {});
-    const tabId = sender?.tab?.id ?? 'default';
-    tabFocusMap.set(tabId, { active: !!message.active, visible: typeof message.visible === 'boolean' ? message.visible : !!message.active, ts: Date.now() });
-    if (message.webQuota && typeof message.webQuota === 'object') {
-      latestWebQuota = message.webQuota;
-    }
+    recordHeartbeat(sender?.tab?.id, message);
     syncWithDesktop().then((res) => sendResponse(res || { ok: false })).catch(() => sendResponse({ ok: false }));
     return true;
   }
@@ -709,6 +781,7 @@ if (extApi && extApi.tabs && extApi.tabs.onRemoved) {
   try {
     extApi.tabs.onRemoved.addListener((tabId) => {
       if (usageFallbackTabId === tabId) usageFallbackTabId = null;
+      if (usageRequester?.id === tabId) usageRequester = null;
       if (tabFocusMap.has(tabId)) {
         tabFocusMap.delete(tabId);
         syncWithDesktop();

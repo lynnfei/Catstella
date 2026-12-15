@@ -5,6 +5,20 @@ const path = require('node:path');
 const vm = require('node:vm');
 const source = name => fs.readFileSync(path.join(__dirname, '..', name), 'utf8');
 
+test('pat counts are eligible only for a lower-weight idle draw on the same day', () => {
+  const Chatter = require('../content/ambient.js');
+  const pick = Chatter.createPatPicker();
+  const now = new Date(2026,11,12,23,59);
+  const counts = {headPatDay:'2026-12-12',headPatTotal:43,headPatToday:12};
+  assert.equal(pick({...counts,headPatToday:11},now,6,()=>0),null);
+  assert.equal(pick(counts,now,6,()=>0.12),null);
+  assert.deepEqual(pick(counts,now,6,()=>0.11),{category:'petDaily',fields:{count:43,today:12}});
+  assert.equal(pick({...counts,headPatToday:13},now,6,()=>0),null);
+  assert.equal(pick(counts,now,6,()=>0),null);
+  assert.equal(pick({...counts,headPatToday:13},new Date(2026,11,13),6,()=>0),null);
+  assert.equal(pick({...counts,headPatToday:13,headPatTotal:50},now,6,()=>0).category,'petReflection');
+});
+
 test('web pet behavior accepts only short, stationary clicks', () => {
   const ctx = vm.createContext({});
   vm.runInContext(source('content/pet-behavior.js'), ctx);
@@ -151,7 +165,8 @@ test('a slow wallpaper transfer does not block focus/visibility synchronization'
   releaseImage();
 });
 
-function appearanceBridgeFixture() {
+function appearanceBridgeFixture(DateClass = Date) {
+  let removed;
   let handler, online = true, rejectWrite = false, invalidReply = false, gate, worker;
   const store = { character: 'lin-cat', customCharacter: 'data:image/png;base64,web', wallpaperId: 'custom:online-one' };
   const desktop = { characterPack: 'gemini-star-v1', agyQuota: { fiveHour: 75 } };
@@ -173,8 +188,8 @@ function appearanceBridgeFixture() {
         Object.assign(store, structuredClone(value));
         cb();
       }
-    } }, tabs: { onRemoved: { addListener() {} } } };
-    worker = vm.createContext({ chrome: api, Date, URL, AbortController, Uint8Array, btoa,
+    } }, tabs: { onRemoved: { addListener(fn) { removed = fn; } } } };
+    worker = vm.createContext({ chrome: api, Date: DateClass, URL, AbortController, Uint8Array, btoa,
       setTimeout: callback => callback.name === 'flushHeadPats' ? setTimeout(callback,0) : 1,
       clearTimeout: timer => { if (typeof timer === 'object') clearTimeout(timer); },
       fetch: async (_url, options) => {
@@ -208,13 +223,82 @@ function appearanceBridgeFixture() {
   const patch = value => send({ type: 'KG_BRIDGE_PATCH', patch: value });
   boot();
   const settle = () => vm.runInContext('(async () => { while (syncInFlight) await syncInFlight; })()', worker);
-  return { boot, ping, patch, send, settle, store, desktop, sync, stateWrites, requests, pauseNextResponse,
+  return { boot, ping, patch, send, settle, close: id => removed(id), store, desktop, sync, stateWrites, requests, pauseNextResponse,
     cycle:()=>vm.runInContext('checkLocalWallpaperCycle()',worker),
     setOnline: value => { online = value; },
     invalidReply: value => { invalidReply = value; },
     rejectWrite: value => { rejectWrite = value; }
   };
 }
+
+test('tab owner survives blur, ignores late heartbeats and leaves no quota after expiry', async () => {
+  let now = 600000;
+  const bridge = appearanceBridgeFixture(class extends Date { static now() { return now; } });
+  await bridge.settle();
+  const beat = async (id, active, pct, options = {}) => {
+    await bridge.send({ type: 'KG_TAB_HEARTBEAT', active, visible: true, sentAt: now,
+      webQuota: { displaySource: 'official', fiveHourUsedPct: pct }, ...options }, { tab: { id } });
+    await bridge.settle();
+    return bridge.requests.at(-1);
+  };
+  await beat(1, true, 42);
+  assert.equal((await beat(2, false, 87)).webQuota.fiveHourUsedPct, 42);
+  await beat(1, false, 42);
+  assert.equal((await beat(2, false, 87)).webActive, false);
+  assert.equal(bridge.requests.at(-1).webQuota.fiveHourUsedPct, 42);
+  now += 100;
+  assert.equal((await beat(2, true, 0)).webQuota.fiveHourUsedPct, 0);
+  assert.equal((await beat(1, true, 30, { sentAt: now - 50 })).webQuota.fiveHourUsedPct, 0);
+  assert.equal((await beat(2, true, 87, { sentAt: now - 1 })).webQuota.fiveHourUsedPct, 0);
+  await beat(2, false, 0);
+  const late = await beat(1, true, 30, { sentAt: now - 20 });
+  assert.equal(late.webActive, false);
+  assert.equal(late.webQuota.fiveHourUsedPct, 0);
+  bridge.close(2);
+  await bridge.settle();
+  assert.equal(bridge.requests.at(-1).webQuota.fiveHourUsedPct, 30);
+  now += 16000;
+  assert.deepEqual((await beat(3, false, 99, { visible: false })).webQuota, {});
+});
+
+test('samples age independently of liveness, account changes discard old official readings', async () => {
+  let now = 600000;
+  const bridge = appearanceBridgeFixture(class extends Date { static now() { return now; } });
+  await bridge.settle();
+  const beat = async (scope, displaySource, fiveHourUsedPct, extra = {}) => {
+    await bridge.send({ type: 'KG_TAB_HEARTBEAT', scope, active: true,
+      webQuota: { displaySource, fiveHourUsedPct, weeklyUsedPct: 0 }, ...extra });
+    await bridge.settle();
+    return bridge.requests.at(-1).webQuota;
+  };
+  await beat('1', 'official', 42);
+  assert.equal((await beat('1', 'estimate', 3)).fiveHourUsedPct, 42);
+  assert.equal((await beat('2', 'estimate', 3)).fiveHourUsedPct, 3);
+  const stale = await beat('2', 'official', 77, { quotaAt: now - 300000, weekQuotaAt: now });
+  assert.equal(stale.fiveHourUsedPct, null);
+  assert.equal(stale.weeklyUsedPct, 0);
+  assert.equal((await beat('2', 'official', 77, { resetAt: now })).fiveHourUsedPct, null);
+  assert.equal((await beat('2', 'official', 0)).fiveHourUsedPct, 0);
+});
+
+test('payload keeps zeroes and unknowns distinct and never reports a source label as a model', () => {
+  const widget = source('content/widget.js');
+  const payload = vm.runInNewContext('(' + widget.slice(widget.indexOf('function buildWebQuotaPayload('),
+    widget.indexOf('async function initWidget(')).trim() + ')');
+  const q = payload({ turns: 7, realQuota: { currentUsagePercent: 0, displaySource: 'official' } });
+  assert.equal(q.sessionTurns, 7);
+  assert.equal(q.window5hTotal, null);
+  assert.equal(q.dailyTotal, null);
+  assert.equal(q.sessionTokensEst, null);
+  assert.equal(q.lastModel, null);
+  assert.equal(q.displaySource, 'official');
+  assert.equal(q.fiveHourRemainingPct, 100);
+  const r = payload({ dailyTotal: 12, window5hTotal: 0, turns: 0, realQuota: { fiveResetEpoch: 1, currentUsagePercent: 45 } });
+  assert.equal(r.sessionTurns, 0);
+  assert.equal(r.window5hTotal, 0);
+  assert.equal(r.dailyTotal, 12);
+  assert.equal(r.fiveHourUsedPct, null);
+});
 
 test('head pats are counted once across tabs and persisted without accepting other origins', async () => {
   const bridge = appearanceBridgeFixture();
@@ -378,6 +462,23 @@ function trackerFixture(DateClass = Date) {
   vm.runInContext(source('content/tracker.js'), context);
   return { tracker: window.__KIMINO_TRACKER__, window, document, callbacks, intervals, timeouts, context };
 }
+
+test('changing numeric account on the same conversation drops both old quota windows', () => {
+  const { tracker, window } = trackerFixture();
+  const calls = [];
+  tracker.refreshUsageLedger = reason => calls.push(reason);
+  tracker.mergeQuota({ currentUsagePercent: 42, weeklyUsagePercent: 55 });
+  window.location.pathname = '/u/2/app/fixture';
+  tracker.checkRoute();
+  assert.equal(tracker.currentScope, '2');
+  assert.equal(tracker.sessionData.realQuota.currentUsagePercent, undefined);
+  assert.equal(tracker.sessionData.realQuota.weeklyUsagePercent, undefined);
+  assert.deepEqual(calls, ['page-load']);
+  window.location.pathname = '/app/fixture';
+  window.location.search = '?authuser=2';
+  tracker.checkRoute();
+  assert.equal(calls.length, 1);
+});
 
 test('independent quota boundaries refresh on return from a hidden tab and reject unconfirmed periods', () => {
   let now = Date.UTC(2026, 10, 6, 9);
@@ -545,12 +646,13 @@ test('interceptor passes host requests through, ignores metadata and emits no co
 for (const gecko of [false, true]) {
   test(`hidden quota fallback uses ${gecko ? 'Promise' : 'callback'} tabs and only closes its own page`, async () => {
     let handler;
-    const removed = [];
+    const removed = [], delivered = [];
     const api = {
       runtime: { ...(gecko ? { getBrowserInfo() {} } : {}), onMessage: { addListener(fn) { handler = fn; } }, onInstalled: { addListener() {} } },
       storage: { local: { get(keys, callback) { if (gecko) return Promise.resolve({}); callback({}); }, set(value, callback) { if (gecko) return Promise.resolve(); callback(); } } },
       tabs: {
         create(properties, callback) { assert.equal(properties.active, false); if (gecko) { assert.equal(callback, undefined); return Promise.resolve({ id: 123 }); } callback({ id: 123 }); },
+        sendMessage(id, body) { delivered.push([id, body.quota.currentUsagePercent]); },
         remove(id) { removed.push(id); return Promise.resolve(); },
         onRemoved: { addListener() {} }
       }
@@ -565,7 +667,8 @@ for (const gecko of [false, true]) {
     assert.equal(response.tabId, 123);
     handler({ type: 'KG_USAGE_FALLBACK_DONE' }, { tab: { id: 1 } }, () => {});
     assert.deepEqual(removed, []);
-    handler({ type: 'KG_USAGE_FALLBACK_DONE' }, { tab: { id: 123 } }, () => {});
+    handler({ type: 'KG_USAGE_FALLBACK_DONE', quota: { currentUsagePercent: 0 }, scope: '' }, { tab: { id: 123 } }, () => {});
+    assert.deepEqual(delivered, [[1, 0]]);
     assert.deepEqual(removed, [123]);
   });
 }

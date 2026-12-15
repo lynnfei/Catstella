@@ -21,11 +21,11 @@
   let usingDesktopWallpaper = false;
   let baseLayer = null;
   let wallpaperSrc = null; // 自定义或同步壁纸 dataURL，或 null（用默认）
-  let skinCurrentlyEnabled = true;
+  let skinCurrentlyEnabled = false;
   let currentSkinOpacity = 0.88;
   let opacityRevision = 0;
   let blurRevision = 0;
-  const fixedFade = window.KiminoFixedFade ? new window.KiminoFixedFade(() => scheduleGeometry()) : null;
+  let fixedFade = null;
 
   const isGeckoEngine = () => document.documentElement?.dataset?.kgEngine === 'gecko' ||
     (/\bGecko\/\d/i.test(navigator.userAgent || '') && !/AppleWebKit|Chrome/i.test(navigator.userAgent || '')) ||
@@ -65,6 +65,7 @@
     currentSkinOpacity = typeof opacity === 'number' ? opacity : 0.88;
     try {
       if (enabled) {
+        if (!fixedFade && window.KiminoFixedFade) fixedFade = new window.KiminoFixedFade(scheduleGeometry);
         const mountRoot = document.documentElement || document.body;
         // 基底层：全窗基底色（z -100000，位于壁纸之下；body 保持透明不遮挡）
         if (!baseLayer || !baseLayer.isConnected) {
@@ -103,8 +104,9 @@
         if (!document.documentElement.classList.contains('kimino-dream-active')) {
           document.documentElement.classList.add('kimino-dream-active');
         }
-        syncHomeState();
+        startSkin();
       } else {
+        stopSkin();
         wallpaperController?.stop();
         if (wallpaperEl) {
           wallpaperEl.style.display = 'none';
@@ -228,7 +230,6 @@
     if (usingDesktop || previousBlurRevision === blurRevision) setWallpaperBlur(usingDesktop ? 0 : res?.wallpaperBlur);
     const desktopOpacity = Number.isFinite(desktop?.opacity) ? Math.max(0,Math.min(1,desktop.opacity / 100)) : null;
     applySkin(isEnabled, desktopOpacity ?? (previousOpacityRevision === opacityRevision ? opacity : currentSkinOpacity));
-    if (isEnabled) schedule();
   };
 
   // Surface discovery is incremental. CSS owns appearance, JS owns only geometry/semantics.
@@ -291,8 +292,10 @@
         mr.toggleAttribute('data-kg-thinking-only', thinkingOnly);
       }
     });
-    const rt = queryComposerTextarea();
-    if (rt && (root === document || root.contains(rt) || rt.closest('[data-kg="composer"]') === root)) {
+    const rt = root === document ? queryComposerTextarea() :
+      root.closest?.('input-area-v2, input-container')?.querySelector('rich-textarea:not(.edit-rich-textarea)') ||
+      root.querySelector('rich-textarea:not(.edit-rich-textarea)');
+    if (rt) {
       const composer = rt.closest('input-area-v2') || climbToPainted(rt) || rt;
       mark(composer, 'composer');
     }
@@ -317,32 +320,45 @@
     tagExpandButtons(root);
   };
 
-  let columnWidth = 720;
-  const sizedCards = new Map();
+  // A single inherited value sizes existing and virtualized replies. Never hold references to
+  // old cards or overwrite the host's inline styles. Height-only changes don't resize a column.
+  let columnAnchor = null, navAnchor = null, columnObserver = null;
+  let composerAnchor = null, chatAnchor = null;
+  const watchWidths = (column, nav) => {
+    if (!window.ResizeObserver || (column === columnAnchor && nav === navAnchor)) return;
+    columnObserver?.disconnect();
+    columnAnchor = column;
+    navAnchor = nav;
+    const widths = new WeakMap();
+    columnObserver = new ResizeObserver(entries => {
+      for (const { target, contentRect } of entries) {
+        const width = contentRect.width;
+        if (widths.has(target) && widths.get(target) !== width) scheduleGeometry();
+        widths.set(target, width);
+      }
+    });
+    if (column) columnObserver.observe(column);
+    if (nav) columnObserver.observe(nav);
+  };
   const updateGeometry = () => {
     if (!skinCurrentlyEnabled) return;
     // Read all shared geometry before any writes. Unchanged widths never invalidate layout.
     const uq = document.querySelector('user-query');
     const rt = queryComposerTextarea();
     const pill = rt?.closest('input-area-v2');
+    const nav = document.querySelector('bard-sidenav');
+    composerAnchor = rt;
+    chatAnchor = uq || document.querySelector('model-response');
+    watchWidths(uq || pill, nav);
     const measured = uq ? uq.getBoundingClientRect().width : (pill ? pill.getBoundingClientRect().width + 48 : 720);
-    columnWidth = measured >= 480 && measured <= 880 ? Math.round(measured) : 720;
-    updatePaneGeometry();
-    for (const card of sizedCards.keys()) if (!card.isConnected) sizedCards.delete(card);
-    document.querySelectorAll('model-response').forEach(card => {
-      const value = columnWidth + 'px';
-      const current = card.style.getPropertyValue('max-width');
-      const saved = sizedCards.get(card);
-      if (!saved || current !== saved.written) {
-        sizedCards.set(card, { value: current, priority: card.style.getPropertyPriority('max-width'), written: value });
-      } else saved.written = value;
-      if (current !== value) card.style.setProperty('max-width', value, 'important');
-    });
+    const width = measured >= 480 && measured <= 880 ? Math.round(measured) : 720;
+    updatePaneGeometry(nav);
+    setStyleVar(document.documentElement, '--kg-column-width', width + 'px');
+    syncHomeState();
     fixedFade?.update(wallpaperEl, currentSkinOpacity, rt);
   };
-  const updatePaneGeometry = () => {
+  const updatePaneGeometry = (nav) => {
     if (!wallpaperEl || !skinCurrentlyEnabled) return;
-    const nav = document.querySelector('bard-sidenav');
     const left = Math.max(0, Math.round(nav ? nav.getBoundingClientRect().right : 0));
     const values = { left: left + 'px', top: '0px', width: Math.max(240, window.innerWidth - left) + 'px', height: window.innerHeight + 'px', right: 'auto', bottom: 'auto', 'border-radius': '22px', 'box-shadow': 'inset 0 0 0 1px rgba(174, 142, 218, 0.14)' };
     for (const [key, value] of Object.entries(values)) {
@@ -366,11 +382,12 @@
     const wait = animGateUntil - performance.now();
     if (wait > 0) { annotateTimer = setTimeout(flushAnnotations, wait + 16); return; }
     document.documentElement.toggleAttribute('data-kg-usage-page', location.pathname === '/usage');
-    const roots = [...dirtyRoots];
+    for (const root of dirtyRoots) {
+      let parent = root.parentNode;
+      while (parent && !dirtyRoots.has(parent)) parent = parent.parentNode;
+      if (!parent) annotate(root);
+    }
     dirtyRoots.clear();
-    roots.filter(root => !roots.some(other => other !== root && other.contains(root))).forEach(root => annotate(root));
-    syncHomeState();
-    updateGeometry();
   };
   const enterAnimGate = (button) => {
     if (!skinCurrentlyEnabled) return;
@@ -492,12 +509,16 @@
     }
   };
   const anchors = 'user-query, model-response, message-content, response-footer, .response-footer, input-area-v2, input-container, rich-textarea, bard-sidenav, aside[aria-label="Notifications"], details, model-thoughts, .thought-container, .thought-box, .thinking-container';
+  const layoutShells = 'input-area-v2, input-container, rich-textarea:not(.edit-rich-textarea), bard-sidenav, infinite-scroller.chat-history, .gem-banner-container, .inline-upgrade-banner-row, [data-test-id="gem-banner-description-input"]';
   const queueMutation = (mutation) => {
     const parent = mutation.target.nodeType === 1 ? mutation.target : mutation.target.parentElement;
     if (!parent || parent.closest('#kimino-companion-root')) return;
     if (activeAtPane && mutation.removedNodes?.length && !activeAtPane.isConnected) {
       clearAtMentionsPlacement();
     }
+    if (mutation.removedNodes.length && ((chatAnchor && !chatAnchor.isConnected) ||
+        (composerAnchor && !composerAnchor.isConnected) || (navAnchor && !navAnchor.isConnected) ||
+        parent.closest('input-container, input-area-v2'))) scheduleGeometry();
     const inOverlay = parent === document.body || !!parent.closest?.('.cdk-overlay-container');
     const inMsgContent = !!parent.closest?.('message-content');
     for (const node of mutation.addedNodes) {
@@ -518,9 +539,18 @@
       if (inMsgContent && node.childElementCount === 0 && node.tagName !== 'BUTTON' && node.getAttribute('role') !== 'button') {
         continue;
       }
-      const queryControl = node.matches('button, [role="button"]') && node.closest('user-query, model-response');
+      // Streaming toolbars and code buttons have no bearing on shared chat geometry.
+      if (node.matches('button, [role="button"]') && node.closest('user-query, model-response')) {
+        tagExpandButtons(node);
+        continue;
+      }
+      if (!inMsgContent && (node.matches(layoutShells) || node.querySelector(layoutShells) ||
+          (!chatAnchor && (node.matches('user-query, model-response') || node.querySelector('user-query, model-response'))) ||
+          (chatAnchor?.localName !== 'user-query' && (node.matches('user-query') || node.querySelector('user-query'))))) {
+        scheduleGeometry();
+      }
       const quotaSurface = location.pathname === '/usage' && (node.matches('li, section') || node.querySelector('li, section'));
-      if (!queryControl && !quotaSurface && !node.matches(anchors) && !node.querySelector(anchors + ', button, [role="button"]')) continue;
+      if (!quotaSurface && !node.matches(anchors) && !node.querySelector(anchors + ', button, [role="button"]')) continue;
       // CSS already covers recreated bubbles/buttons in the first frame. Mark only this subtree.
       const scope = node.closest('user-query, model-response, input-area-v2, input-container, bard-sidenav') || node;
       schedule(scope);
@@ -533,13 +563,15 @@
     if (annotateTimer !== null) clearTimeout(annotateTimer);
     annotateTimer = null;
     dirtyRoots.clear();
-    for (const [card, saved] of sizedCards) {
-      if (card.style.getPropertyValue('max-width') !== saved.written) continue;
-      if (saved.value) card.style.setProperty('max-width', saved.value, saved.priority);
-      else card.style.removeProperty('max-width');
-    }
-    sizedCards.clear();
+    columnObserver?.disconnect();
+    columnObserver = columnAnchor = navAnchor = composerAnchor = chatAnchor = null;
+    document.documentElement.style.removeProperty('--kg-column-width');
+    document.documentElement.removeAttribute('data-kg-usage-page');
+    activeToast?.removeAttribute('data-kg-copy-toast');
+    activeToast = copyAnchor = null;
+    animGateUntil = 0;
     fixedFade?.destroy();
+    fixedFade = null;
   };
 
   let geometryTimer = null;
@@ -549,6 +581,77 @@
       geometryTimer = null;
       updateGeometry();
     }, 16);
+  };
+
+  // Only the preference subscription survives native mode. A single scope owns all
+  // page work, including SPA recovery, so toggling repeatedly cannot stack listeners.
+  let skinScope = null;
+  const stopSkin = () => {
+    skinScope?.abort();
+    skinScope = null;
+  };
+  const startSkin = () => {
+    if (skinScope) return;
+    skinScope = new AbortController();
+    const { signal } = skinScope;
+    const ensureSkinAlive = () => {
+      if (!skinCurrentlyEnabled) return;
+      if (!document.documentElement.classList.contains('kimino-dream-active') ||
+          !baseLayer?.isConnected || !wallpaperEl?.isConnected) {
+        applySkin(true, currentSkinOpacity);
+        scheduleGeometry();
+      }
+    };
+    let observedBody = null;
+    const htmlObserver = new MutationObserver(() => {
+      ensureSkinAlive();
+      if (document.body !== observedBody && document.readyState !== 'loading') start();
+    });
+    htmlObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['class'], childList: true });
+    const observer = new MutationObserver(records => records.forEach(queueMutation));
+    const start = () => {
+      if (!document.body || signal.aborted) return;
+      observer.disconnect();
+      observedBody = document.body;
+      observer.observe(observedBody, { childList: true, subtree: true });
+      document.documentElement.toggleAttribute('data-kg-usage-page', location.pathname === '/usage');
+      annotate();
+      updateGeometry();
+      placeAtMentionsPanel();
+    };
+    const recover = () => {
+      ensureSkinAlive();
+      if (!document.hidden) scheduleGeometry();
+    };
+    window.addEventListener('focus', recover, { signal });
+    document.addEventListener('visibilitychange', () => {
+      wallpaperController?.setVisible(!document.hidden);
+      recover();
+    }, { signal });
+    window.addEventListener('resize', () => {
+      scheduleGeometry();
+      placeCopyToast();
+      if (activeAtPane?.isConnected) scheduleAtMentions();
+    }, { passive: true, signal });
+    window.addEventListener('popstate', () => { schedule(); scheduleGeometry(); }, { signal });
+    signal.addEventListener('abort', () => {
+      observer.disconnect();
+      htmlObserver.disconnect();
+    }, { once: true });
+    // 收起/展开切换 → 进入动画禁窗（捕获阶段，键盘 Enter 触发的 click 同样命中）
+    document.addEventListener('click', (ev) => {
+      const control = ev.target?.closest?.('user-query button, user-query [role="button"]');
+      const label = control?.getAttribute('aria-label') || control?.getAttribute('title') || '';
+      if (/复制|複製|\bcopy\b/i.test(label)) {
+        copyAnchor = control;
+        copyAt = performance.now();
+      }
+      const b = ev.target && ev.target.closest && ev.target.closest('.luminous-toggle-button, [data-kg-expand-btn="true"]');
+      if (b && !b.closest('bard-sidenav') && !b.closest('[data-test-id="side-nav"]')) enterAnimGate(b);
+    }, { capture: true, passive: true, signal });
+
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start, { once: true, signal });
+    else start();
   };
 
   // ============ 启动 ============
@@ -583,80 +686,5 @@
       console.warn('[Catstella] 初始化皮肤配置异常，使用默认参数兜底:', err);
       applySkin(true, 0.88);
     }
-    try {
-      annotate();
-      syncHomeState();
-      updateGeometry();
-      placeAtMentionsPanel();
-
-      // 自愈守护：防止窗口失焦、切换标签页或 SPA 重置 html.class 时主题/壁纸脱落
-      const ensureSkinAlive = () => {
-        if (!skinCurrentlyEnabled) return;
-        if (
-          !document.documentElement.classList.contains('kimino-dream-active') ||
-          !baseLayer || !baseLayer.isConnected ||
-          !wallpaperEl || !wallpaperEl.isConnected
-        ) {
-          applySkin(skinCurrentlyEnabled, currentSkinOpacity);
-          updatePaneGeometry();
-          schedule();
-          scheduleGeometry();
-        }
-      };
-      const htmlAttrMo = new MutationObserver(() => {
-        if (skinCurrentlyEnabled && !document.documentElement.classList.contains('kimino-dream-active')) {
-          applySkin(skinCurrentlyEnabled, currentSkinOpacity);
-        }
-      });
-      if (document.documentElement) {
-        htmlAttrMo.observe(document.documentElement, { attributes: true, attributeFilter: ['class', 'style'] });
-      }
-      window.addEventListener('focus', ensureSkinAlive);
-      document.addEventListener('visibilitychange', () => {
-        wallpaperController?.setVisible(!document.hidden);
-        ensureSkinAlive();
-      });
-      // 收起/展开切换 → 进入动画禁窗（捕获阶段，键盘 Enter 触发的 click 同样命中）
-      document.addEventListener('click', (ev) => {
-        const control = ev.target?.closest?.('user-query button, user-query [role="button"]');
-        const label = control?.getAttribute('aria-label') || control?.getAttribute('title') || '';
-        if (/复制|複製|\bcopy\b/i.test(label)) {
-          copyAnchor = control;
-          copyAt = performance.now();
-        }
-        const b = ev.target && ev.target.closest && ev.target.closest('.luminous-toggle-button, [data-kg-expand-btn="true"]');
-        if (b && !b.closest('bard-sidenav') && !b.closest('[data-test-id="side-nav"]')) enterAnimGate(b);
-      }, { capture: true, passive: true });
-
-      const mo = new MutationObserver(muts => {
-        if (skinCurrentlyEnabled) muts.forEach(queueMutation);
-      });
-      const start = () => {
-        const t = document.body;
-        if (t) {
-          mo.observe(t, { childList: true, subtree: true });
-          schedule();
-
-        } else {
-          setTimeout(start, 500);
-        }
-      };
-      if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start);
-      else start();
-      setInterval(() => {
-        if (!skinCurrentlyEnabled) return;
-        if (!baseLayer?.isConnected || !wallpaperEl?.isConnected || !document.documentElement.classList.contains('kimino-dream-active')) {
-          applySkin(true, currentSkinOpacity);
-        }
-        scheduleGeometry(); // Recovery only; no periodic full-page annotation.
-      }, 15000);
-      window.addEventListener('resize', scheduleGeometry);
-      window.addEventListener('resize', placeCopyToast, { passive: true });
-      window.addEventListener('resize', () => {
-        if (activeAtPane?.isConnected) scheduleAtMentions();
-      }, { passive: true });
-      window.addEventListener('popstate', () => schedule());
-    } catch (e) {}
-    console.log('[Catstella] Dream Skin 增量标注就绪 (engine=' + (isGeckoEngine() ? 'gecko' : 'chromium') + ') 喵～✨');
   })();
 })();

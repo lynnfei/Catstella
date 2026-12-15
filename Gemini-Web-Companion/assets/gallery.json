@@ -8,15 +8,6 @@
       "width": 1672,
       "height": 941,
       "size": 151952
-    },
-    {
-      "id": "aica-starship",
-      "name": "霓音 · 星舱漫游",
-      "src": "assets/wallpapers/aica-starship.webp",
-      "sha256": "813302806fb43a959afac9e9b5d34f2117fcdbd0fcfb2df6095e9a30f79dc8a7",
-      "width": 1672,
-      "height": 941,
-      "size": 126326
     }
   ],
   "characters": [
@@ -24,11 +15,6 @@
       "id": "gemini-star-v1",
       "name": "星语",
       "description": "星空魔女 · 紫发异色瞳"
-    },
-    {
-      "id": "lin-cat",
-      "name": "霓音",
-      "description": "粉色猫娘 · 全息航行服"
     }
   ]
 }

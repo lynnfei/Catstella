@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
-  "name": "Catstella · Gemini Web Companion",
-  "version": "1.5.4",
-  "description": "Gemini 网页端专属桌宠挂件与星语毛玻璃主题 (Dream Skin)。支持与 Catstella 桌面套件双端联动、官方用量双周期同步与跨浏览器兼容。",
+  "name": "Catstella — Companion for Gemini",
+  "version": "1.6.0",
+  "description": "Unofficial open-source companion for Gemini Web (not affiliated with Google): desktop pet, Dream Skin themes, and optional local Catstella desktop sync.",
   "icons": {
     "16": "assets/icons/icon-16.png",
     "48": "assets/icons/icon-48.png",
@@ -13,14 +13,19 @@
   ],
   "host_permissions": [
     "*://gemini.google.com/*",
-    "http://127.0.0.1/*",
-    "https://api.github.com/*",
-    "https://raw.githubusercontent.com/*"
+    "http://127.0.0.1:3921/*",
+    "http://127.0.0.1:3922/*",
+    "http://127.0.0.1:3923/*",
+    "https://api.github.com/repos/lynnfei/Catstella/*",
+    "https://raw.githubusercontent.com/lynnfei/Catstella/*"
   ],
   "browser_specific_settings": {
     "gecko": {
       "id": "kimino-gemini-companion@antigravity",
-      "strict_min_version": "109.0"
+      "strict_min_version": "128.0",
+      "data_collection_permissions": {
+        "required": ["none"]
+      }
     }
   },
   "background": {
@@ -77,17 +82,14 @@
   "web_accessible_resources": [
     {
       "resources": [
-        "assets/*",
-        "assets/*/*",
-        "assets/*/*/*",
         "assets/characters/gemini-star-v1/*",
-        "assets/characters/lin-cat/*",
         "assets/wallpapers/*",
         "assets/audio/*",
         "assets/dialogue/*",
         "assets/icons/*",
         "assets/manifest.json",
-        "content/*",
+        "assets/gallery.json",
+        "content/interceptor.js",
         "online/content-hub.css"
       ],
       "matches": [

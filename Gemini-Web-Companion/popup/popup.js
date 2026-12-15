@@ -43,7 +43,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   const btnResetPos = document.getElementById('btn-reset-pos');
   const btnRefresh = document.getElementById('btn-refresh');
   const currentLabel = document.getElementById('character-current');
-  const names = { 'gemini-star-v1': '星语', 'lin-cat': '霓音' };
+  const names = { 'gemini-star-v1': '星语', 'lin-cat': '霓音', 'genai-pink': '霓音' };
 
   const renderFromStorage = async () => {
     if (!api) return;

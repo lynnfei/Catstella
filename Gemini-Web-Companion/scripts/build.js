@@ -211,7 +211,6 @@ ffManifest.web_accessible_resources = [
       "assets/*/*",
       "assets/*/*/*",
       "assets/characters/gemini-star-v1/*",
-      "assets/characters/lin-cat/*",
       "assets/wallpapers/*",
       "assets/audio/*",
       "assets/dialogue/*",

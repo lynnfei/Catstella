@@ -16,6 +16,12 @@ async function main() {
       contentType: 'text/html',
       body: '<!doctype html><html><body><main>fixture</main></body></html>'
     }));
+    let packReads = 0, missingPack = false;
+    await page.route('https://interaction.test/assets/dialogue/en-US.json', route => {
+      packReads++;
+      if (missingPack) return route.fulfill({status:404,body:'missing'});
+      return route.fulfill({ path: path.join(source, '../assets/dialogue/en-US.json'), contentType: 'application/json' });
+    });
     await page.goto('https://interaction.test/app/fixture');
     await page.evaluate(() => {
       Math.random = () => .99; // A tap must animate even when no expression is drawn.
@@ -53,7 +59,7 @@ async function main() {
         agyBridgeState: null
       };
       window.KIMINO_API = {
-        getURL: () => 'data:image/svg+xml,' + encodeURIComponent(
+        getURL: path => path === 'assets/dialogue/en-US.json' ? '/' + path : 'data:image/svg+xml,' + encodeURIComponent(
           '<svg xmlns="http://www.w3.org/2000/svg" width="200" height="240"><rect width="200" height="240" fill="#8b6fd3"/></svg>'
         ),
         storageGet: async () => window.state,
@@ -61,13 +67,27 @@ async function main() {
           window.storageWrites.push(value);
           if (window.failStorage) return false;
           Object.assign(window.state,value);
+          if (value.dialogueLocale) notifyStorage({dialogueLocale:{newValue:value.dialogueLocale}}, 'local');
           return true;
         },
         onChanged: listener => { window.notifyStorage = listener; },
-        sendMessage: async message => message.type === 'KG_HEAD_PAT' ? { total: ++window.headPatTotal,today:window.headPatTotal } : null
+        sendMessage: async message => {
+          if (message.type !== 'KG_HEAD_PAT') return null;
+          const today = ++window.headPatTotal, now = new Date();
+          notifyStorage({
+            headPatToday:{newValue:today},headPatTotal:{newValue:today},
+            headPatDay:{newValue:[now.getFullYear(),now.getMonth()+1,now.getDate()].join('-')}
+          },'local');
+          return {total:today,today};
+        }
       };
     });
     await page.addScriptTag({ path: path.join(source, 'ambient.js') });
+    await page.evaluate(() => {
+      window.CatstellaChatter = class extends window.CatstellaChatter {
+        constructor(options) { super(options); window.chatterForTest = this; }
+      };
+    });
     await page.addScriptTag({ path: path.join(source, 'pet-behavior.js') });
     await page.addScriptTag({ path: path.join(source, 'interaction-audio.js') });
     await page.addScriptTag({ path: path.join(source, 'usage-viewer.js') });
@@ -119,14 +139,27 @@ async function main() {
     await page.emulateMedia({ reducedMotion: 'no-preference' });
     const targetX=moved.x+moved.width/2,targetY=moved.y+65;
     await page.mouse.click(targetX,targetY);
-    const quip=await page.locator('.kimino-dialogue').innerText();
-    assert.match(quip,/3 次/);
+    const dialogue = page.locator('.kimino-dialogue');
+    assert.doesNotMatch(await dialogue.innerText(), /\d+ 次/);
     for(let i=0;i<12;i++)await page.mouse.click(targetX,targetY);
-    assert.equal(await page.locator('.kimino-dialogue').innerText(),quip);
+    assert.doesNotMatch(await dialogue.innerText(), /\d+ 次/);
     assert.deepEqual(await page.evaluate(() => [
       headPatTotal,audioInstances,startedAnimations.filter(a => a.id === 'catstella-head-tap').length,
       startedAnimations.filter(a => a.id === 'catstella-head-spark').length
     ]),[15,2,1,3]);
+    assert.equal(await page.evaluate(() => chatterForTest.enabled),false);
+    await page.evaluate(() => {
+      Math.random = () => 0;
+      notifyStorage({ambientChatter:{newValue:true}},'local');
+      chatterForTest.reset(0);
+    });
+    await page.waitForFunction(() => document.querySelector('#kimino-companion-root')
+      .shadowRoot.querySelector('.kimino-dialogue').textContent.includes('15 次'));
+    await page.evaluate(() => {
+      notifyStorage({ambientChatter:{newValue:false}},'local');
+      Math.random = () => .99;
+    });
+    assert.doesNotMatch(await dialogue.innerText(), /\d+ 次/);
     assert.match(await page.locator('.kimino-sprite').evaluate(el => getComputedStyle(el).filter), /drop-shadow\(rgba\(189, 162, 242/);
     const sync = page.locator('.btn-sync-quota');
     await sync.click();
@@ -152,7 +185,44 @@ async function main() {
     await page.mouse.up();
     const bubble = await page.locator('.kimino-bubble').boundingBox();
     assert.ok(bubble && bubble.x >= 0 && bubble.y >= 0, 'the bubble remains reachable at the top-left dock');
+    const english = JSON.parse(fs.readFileSync(path.join(source, '../assets/dialogue/en-US.json'), 'utf8'));
+    const phrases = Object.values(english.lines).flatMap(list => Array.isArray(list) ? list : Object.values(list).flat());
+    for (const viewport of [{width:390,height:700},{width:1000,height:800}]) {
+      await page.setViewportSize(viewport);
+      const overflow = await dialogue.evaluate((el, phrases) => {
+        const saved = el.textContent, failures = [];
+        for (const phrase of phrases) {
+          el.textContent = phrase.replaceAll('{user}', 'W'.repeat(16)).replace(/\{(count|today|step)\}/g,'9999');
+          if (!el.clientWidth || el.scrollWidth > el.clientWidth+1 || el.scrollHeight > el.clientHeight+1 || /[{}]/.test(el.textContent)) failures.push(phrase);
+        }
+        el.textContent = saved;
+        return failures;
+      },phrases);
+      assert.deepEqual(overflow, []);
+    }
     await page.locator('.btn-open-settings').click();
+    const language = page.locator('#kg-dialogue-locale');
+    assert.equal(await language.inputValue(), 'zh-CN');
+    assert.equal(packReads, 0);
+    await language.selectOption('en-US');
+    await page.locator('.kimino-dialogue[lang="en-US"]').waitFor({state:'attached',timeout:3000});
+    assert.equal(packReads, 1);
+    assert.doesNotMatch(await dialogue.textContent(), /[一-龥{}]/);
+    assert.match(await page.evaluate(() => chatterForTest.pick()), /[A-Za-z]/);
+    await page.evaluate(() => emitTracker({rateLimited:true, fatiguePercent:100, status:'rate_limited'}));
+    await page.waitForFunction(() => document.querySelector('#kimino-companion-root').shadowRoot
+      .querySelector('.kimino-dialogue').textContent.includes('human'), null, {timeout:3000});
+    await page.evaluate(() => notifyStorage({ userHonorificMode:{newValue:'custom'},customHonorific:{newValue:'Alex'} }, 'local'));
+    assert.match(await dialogue.textContent(), /Alex/);
+    await language.selectOption('zh-CN');
+    await page.locator('.kimino-dialogue[lang="zh-CN"]').waitFor({state:'attached'});
+    assert.match(await dialogue.textContent(), /Alex/);
+    missingPack = true;
+    await language.selectOption('en-US');
+    await page.getByText('英文台词载入失败，暂用中文。').waitFor({state:'attached',timeout:3000});
+    assert.equal(await dialogue.getAttribute('lang'), 'zh-CN');
+    await language.selectOption('zh-CN');
+    await page.evaluate(() => emitTracker({status:'idle',activity:null}));
     assert.deepEqual(await page.locator('.kg-seg-btn').allTextContents(), ['双端同显','仅桌面端']);
     assert.equal(await page.locator('.kg-seg-btn.active').getAttribute('data-mode'), 'both');
     await page.evaluate(()=>emitTracker({fatiguePercent:25,realQuota:{weeklyUsagePercent:40,displaySource:'official'}}));

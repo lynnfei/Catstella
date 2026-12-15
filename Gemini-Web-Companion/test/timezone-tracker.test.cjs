@@ -5,11 +5,20 @@ const vm = require('node:vm');
 
 console.log('🧪 开始测试 Gemini-Web-Companion 时区智能推断与修正...');
 
+// The inference window is relative to "now". Reproduce the stated UTC+8
+// scenario in this test process even on a different date or CI time zone.
+process.env.TZ = 'Asia/Shanghai';
+class FixtureDate extends Date {
+  static now() { return Date.UTC(2026, 10, 3, 8, 35); }
+  constructor(...args) { super(...(args.length ? args : [FixtureDate.now()])); }
+}
+
 // 模拟浏览器环境
 const code = fs.readFileSync(path.join(__dirname, '../content/tracker.js'), 'utf8');
 
 // 提取 KiminoTracker 类定义
 const ctx = {
+  Date: FixtureDate,
   window: {
     addEventListener: () => {},
     location: { pathname: '/app/test-chat', href: 'https://gemini.google.com/app/test-chat' },
@@ -57,7 +66,7 @@ assert.strictEqual(r1.rawDisplay, '11月3日09:37');
 console.log('   -> 解析结果:', r1.display, 'epoch:', r1.resetAt?.toISOString(), 'isUtcCorrected:', r1.isUtcCorrected);
 assert.ok(r1.resetAt && typeof r1.resetAt.getTime === 'function', 'resetAt 应为 Date');
 // 在本地时区下，小时数应转换
-const expectedLocalH = new Date(Date.UTC(new Date().getFullYear(), 10, 3, 9, 37)).getHours();
+const expectedLocalH = new Date(Date.UTC(new FixtureDate().getFullYear(), 10, 3, 9, 37)).getHours();
 assert.strictEqual(r1.resetAt.getHours(), expectedLocalH, `本地小时应为 ${expectedLocalH}`);
 
 // 场景 2: 用户在东八区，Google 输入框上方提示条返回 "用量限额将在9:37 上午 重置"
@@ -72,7 +81,7 @@ console.log('测试 3: 相对时间 "用量限额将在 2小时30分钟后 重�
 const r3 = tracker.parseResetHint('用量限额将在 2小时30分钟后 重置');
 assert.ok(r3, '应成功匹配相对时间');
 assert.strictEqual(r3.isUtcCorrected, false);
-const diffMin = Math.round((r3.resetAt.getTime() - Date.now()) / 60000);
+const diffMin = Math.round((r3.resetAt.getTime() - FixtureDate.now()) / 60000);
 assert.ok(diffMin >= 149 && diffMin <= 151, `相对时间差应在 150 分钟左右，实际 ${diffMin}`);
 
 // 场景 4: 限流状态识别
@@ -124,9 +133,9 @@ assert.strictEqual(qEn.weeklyPct, 64);
 console.log('测试 9: 账本权威时间纠偏 (03:37 -> 02:37 本地时间)');
 tracker.sessionData.realQuota = {
   currentResetTime: '02:37',
-  fiveResetEpoch: Date.now() + 2 * 3600 * 1000,
+  fiveResetEpoch: FixtureDate.now() + 2 * 3600 * 1000,
   isReal: true,
-  fetchedAt: Date.now()
+  fetchedAt: FixtureDate.now()
 };
 
 // 模拟 DOM 文本节点与容器

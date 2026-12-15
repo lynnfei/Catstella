@@ -835,56 +835,83 @@
 .hub-issue-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; }
 .hub-issue-status { color: var(--hub-muted); font-size: 12px; }
 
-/* Web Companion Dark Astral Velvet Theme Override */
+/* Web Companion Bento HUD Theme Override (aligned with desktop hud-base.css) */
 .hub-web .catstella-hub {
-  --hub-ink: #f4eeff;
-  --hub-muted: #c4b4de;
-  --hub-accent: #e2caff;
-  --hub-line: #523e6c;
-  --hub-line-strong: #6d538f;
-  --hub-paper: #2a203b;
-  --hub-soft: #37294d;
-  --hub-panel: #221932;
-  --hub-shadow-card: 0 8px 22px rgba(8, 4, 18, 0.36);
-  --hub-shadow-hover: 0 16px 34px rgba(6, 3, 16, 0.56), 0 0 0 1px rgba(192, 132, 252, 0.35);
+  --hub-ink: #F3F2F7;
+  --hub-muted: #9E9BAE;
+  --hub-accent: #A78BFA;
+  --hub-accent-2: #C084FC;
+  --hub-line: #39364A;
+  --hub-line-strong: #4B4761;
+  --hub-paper: #22202B;
+  --hub-soft: #2A2836;
+  --hub-panel: #191820;
+  --hub-shadow-card: 0 2px 10px rgba(8, 6, 18, 0.24);
+  --hub-shadow-hover: 0 8px 22px rgba(8, 6, 18, 0.36), 0 0 0 1px rgba(167, 139, 250, 0.34);
 }
 .hub-web .hub-tabs {
-  background: rgba(18, 12, 30, 0.55);
-  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.35);
+  background: #312E3F;
+  box-shadow: none;
 }
 .hub-web .hub-hero {
-  background:
-    radial-gradient(110% 120% at 8% 6%, rgba(126, 68, 180, 0.55), transparent 70%),
-    radial-gradient(90% 90% at 92% 90%, rgba(56, 189, 248, 0.2), transparent 65%),
-    linear-gradient(118deg, #3a2754 0%, #342146 55%, #271d3d 100%);
-  box-shadow: 0 14px 36px rgba(8, 4, 20, 0.48), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  background: linear-gradient(132deg, #242034 0%, #2C2442 60%, #1F2238 100%);
+  box-shadow: none;
+  border: 1px solid var(--hub-line);
 }
 .hub-web .hub-hero-copy .hub-eyebrow {
-  background: rgba(255, 255, 255, 0.12);
-  border-color: rgba(226, 202, 255, 0.24);
+  background: rgba(167, 139, 250, 0.16);
+  border-color: rgba(167, 139, 250, 0.32);
 }
 .hub-web .hub-hero-stage {
-  background: rgba(28, 20, 44, 0.72);
-  border-left-color: rgba(110, 84, 144, 0.4);
+  background: rgba(25, 24, 32, 0.72);
+  border-left-color: var(--hub-line);
 }
 .hub-web .hub-hero-controls {
-  background: rgba(34, 24, 52, 0.85);
-  border-top-color: rgba(110, 84, 144, 0.4);
+  background: var(--hub-paper);
+  border-top-color: var(--hub-line);
 }
 .hub-web .hub-art {
-  background: radial-gradient(circle at 55% 37%, #583d75 0%, #2f2040 100%);
+  background: radial-gradient(circle at 55% 37%, #3A3252 0%, #22202B 100%);
 }
 .hub-web .hub-card {
-  box-shadow: var(--hub-shadow-card), inset 0 1px 0 rgba(255, 255, 255, 0.07);
+  box-shadow: var(--hub-shadow-card);
 }
 .hub-web .hub-dialog {
-  box-shadow: 0 24px 70px rgba(5, 2, 14, 0.75), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  box-shadow: 0 18px 46px rgba(6, 4, 14, 0.54);
 }
 .hub-web .hub-meta-chip {
-  background: rgba(255, 255, 255, 0.06);
+  background: var(--hub-soft);
 }
 .hub-web .hub-credit-card {
-  background: rgba(55, 41, 77, 0.72);
+  background: var(--hub-soft);
+}
+
+@media (prefers-color-scheme: light) {
+  .hub-web .catstella-hub {
+    --hub-ink: #1C1B20;
+    --hub-muted: #6C6974;
+    --hub-accent: #7C3AED;
+    --hub-accent-2: #6366F1;
+    --hub-line: #D4D0C8;
+    --hub-line-strong: #BDB8AF;
+    --hub-paper: #FAF9F6;
+    --hub-soft: #ECEAE6;
+    --hub-panel: #F3F1ED;
+    --hub-shadow-card: 0 2px 8px rgba(28, 27, 32, 0.06);
+    --hub-shadow-hover: 0 8px 20px rgba(28, 27, 32, 0.12), 0 0 0 1px rgba(124, 58, 237, 0.24);
+  }
+  .hub-web .hub-tabs {
+    background: #DEDAD2;
+  }
+  .hub-web .hub-hero {
+    background: linear-gradient(132deg, #F5F2FA 0%, #ECE7F6 60%, #E7ECF7 100%);
+  }
+  .hub-web .hub-hero-stage {
+    background: rgba(250, 249, 246, 0.85);
+  }
+  .hub-web .hub-art {
+    background: radial-gradient(circle at 55% 37%, #ECE6F7 0%, #DFD9EB 100%);
+  }
 }
 
 @media (max-width: 680px) {
@@ -896,6 +923,45 @@
   .hub-hero-picture > .hub-art { max-height: 190px; }
   .hub-grid { grid-template-columns: 1fr; }
 }
+/* The pet owns the viewport. Keep navigation in its scrolling region. */
+.catstella-hub[data-embedded]:has(.hub-dialog[open]) > :not(dialog) { display: none; }
+.catstella-hub[data-embedded]:has(.hub-immersive[open]) > .hub-dialog { display: none; }
+.catstella-hub[data-embedded] .hub-immersive {
+  position: relative;
+  margin: 0;
+  width: 100%;
+  height: clamp(480px, 80dvh, 548px);
+  box-shadow: none;
+}
+.catstella-hub[data-embedded] .hub-imm-top { flex-wrap: wrap-reverse; }
+.catstella-hub[data-embedded] .hub-imm-title-box { min-width: 0; overflow-wrap: anywhere; }
+.catstella-hub[data-embedded] .hub-imm-dock { max-height: 52%; overflow: auto; }
+.catstella-hub[data-embedded] .hub-dialog {
+  position: static;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  width: 100%;
+  max-width: none;
+  max-height: none;
+  overflow: visible;
+  background: transparent;
+  box-shadow: none;
+}
+.catstella-hub[data-embedded] .hub-detail-split { grid-template-columns: minmax(0,1fr); gap: 10px; }
+.catstella-hub[data-embedded] .hub-detail-head { flex-wrap: wrap; margin-bottom: 6px; }
+.catstella-hub[data-embedded] .hub-detail-head h2 { font-size: 17px; overflow-wrap: anywhere; }
+.catstella-hub[data-embedded] .hub-detail-art { height: clamp(136px, 32dvh, 224px); }
+.catstella-hub[data-embedded] .hub-detail-actions { flex-wrap: wrap; }
+.catstella-hub[data-embedded] .hub-grid { gap: 12px; grid-template-columns: repeat(auto-fit,minmax(min(100%,198px),1fr)); }
+.catstella-hub[data-embedded] .hub-tools { gap: 6px; margin-bottom: 9px; }
+.catstella-hub[data-embedded] .hub-tabs { margin-bottom: 10px; }
+.catstella-hub[data-embedded] .hub-search { flex: 1 1 140px; }
+.catstella-hub[data-embedded] .hub-card { box-shadow: none; }
+.catstella-hub[data-embedded] .hub-card-info { padding: 10px; }
+.catstella-hub[data-embedded] .hub-hero { margin-bottom: 12px; }
+.catstella-hub[data-embedded] .hub-hero-copy { padding: 12px; }
+
 @media (prefers-reduced-motion: reduce) {
   .hub-card, .hub-button, .hub-art img { transition: none; }
   .hub-card:hover, .hub-card:focus-within, .hub-button:active, .hub-cover:hover img { transform: none; }

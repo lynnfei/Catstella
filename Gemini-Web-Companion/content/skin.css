@@ -66,6 +66,11 @@ html[data-kg-wallpaper-blurred] :is(#kimino-dream-wallpaper, #kimino-static-fade
   clip-path: inset(0 round 22px);
 }
 
+/* Shared by every themed surface, including nested controls and pinned alerts. */
+html.kimino-dream-active[data-kimino-style="solid"] {
+  --kg-filter-override: none;
+}
+
 /* 基底层：全窗基底色（z -100000，垫在壁纸 -99999 之下）
    ⚠️ body 必须保持透明——body 不透明背景会盖住负 z-index 的壁纸/基底层 */
 html.kimino-dream-active,
@@ -200,8 +205,8 @@ html.kimino-dream-active bard-sidenav {
   background-image: radial-gradient(ellipse at 0 0, rgba(168, 142, 229, 0.12), transparent 65%),
                     repeating-linear-gradient(135deg, transparent 0 38px, rgba(185, 148, 238, 0.03) 38px 39px) !important;
   border-right: 1px solid rgba(174, 142, 218, 0.22) !important;
-  backdrop-filter: blur(20px) saturate(120%) !important;
-  -webkit-backdrop-filter: blur(20px) saturate(120%) !important;
+  backdrop-filter: var(--kg-filter-override, blur(20px) saturate(120%)) !important;
+  -webkit-backdrop-filter: var(--kg-filter-override, blur(20px) saturate(120%)) !important;
 }
 
 html.kimino-dream-active :is(
@@ -287,14 +292,14 @@ html.kimino-dream-active .user-query-bubble-with-background,
 html.kimino-dream-active [data-kg="bubble"] {
   background-color: rgba(24, 18, 36, 0.76) !important;
   background-image: none !important;
-  backdrop-filter: blur(25px) saturate(140%) !important;
-  -webkit-backdrop-filter: blur(25px) saturate(140%) !important;
+  backdrop-filter: var(--kg-filter-override, blur(25px) saturate(140%)) !important;
+  -webkit-backdrop-filter: var(--kg-filter-override, blur(25px) saturate(140%)) !important;
   border: 1px solid rgba(174, 142, 218, 0.28) !important;
   border-radius: 22px !important;
   box-shadow: 0 4px 16px rgba(16, 12, 27, 0.18) !important;
 }
 
-/* 用户气泡下方的操作按钮（复制、编辑等水晶微光药丸） */
+/* Small controls already have a layered tint. Avoid a separate live backdrop per button. */
 html.kimino-dream-active user-query :is(button, [role="button"]):is(
   [aria-label*="复制"],
   [aria-label*="编辑"],
@@ -310,8 +315,8 @@ html.kimino-dream-active user-query :is(button, [role="button"]):is(
   background-color: rgba(38, 28, 54, 0.72) !important;
   background-image: linear-gradient(135deg, rgba(120, 90, 175, 0.35), rgba(30, 20, 48, 0.75)) !important;
   border: 1px solid rgba(190, 160, 240, 0.35) !important;
-  backdrop-filter: blur(12px) !important;
-  -webkit-backdrop-filter: blur(12px) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
   color: #ede6fc !important;
   padding: 0 !important;
   margin: 0 3px !important;
@@ -380,8 +385,8 @@ html.kimino-dream-active model-response,
 html.kimino-dream-active [data-kg="card"] {
   display: block !important;
   background-color: rgba(24, 18, 36, 0.76) !important;
-  backdrop-filter: blur(25px) saturate(140%) !important;
-  -webkit-backdrop-filter: blur(25px) saturate(140%) !important;
+  backdrop-filter: var(--kg-filter-override, blur(25px) saturate(140%)) !important;
+  -webkit-backdrop-filter: var(--kg-filter-override, blur(25px) saturate(140%)) !important;
   border: 1px solid rgba(174, 142, 218, 0.16) !important;
   border-radius: 22px !important;
   box-shadow: 0 4px 16px rgba(16, 12, 27, 0.18) !important;
@@ -389,7 +394,7 @@ html.kimino-dream-active [data-kg="card"] {
   margin: 14px auto !important;
   box-sizing: border-box !important;
   width: 100% !important;
-  max-width: min(768px, 100%) !important;
+  max-width: min(var(--kg-column-width, 768px), 100%) !important;
 }
 
 /* Keep native disclosure geometry. Tint only the outer thought surface. */
@@ -455,7 +460,7 @@ html.kimino-dream-active :is(
 html.kimino-dream-active li.x9f619.x1gbzdpk,
 html.kimino-dream-active [data-kg="usage-card"] {
   background-color: rgba(var(--kg-palette-card-rgb, 38, 33, 50), 0.66) !important;
-  backdrop-filter: blur(16px) !important;
+  backdrop-filter: var(--kg-filter-override, blur(16px)) !important;
   border: 1px solid rgba(174, 142, 218, 0.22) !important;
   border-radius: 12px !important;
   box-shadow: 0 4px 16px rgba(16, 12, 27, 0.18) !important;
@@ -523,7 +528,7 @@ html.kimino-dream-active [data-kg="composer"] {
   background-color: rgba(var(--kg-palette-rgb, 33, 30, 45), 0.72) !important;
   --kg-composer-fill: linear-gradient(165deg, rgba(var(--kg-palette-glass-rgb, 75, 62, 84), .55), rgba(var(--kg-palette-shade-rgb, 23, 18, 31), .72));
   background-image: var(--kg-composer-fill) !important;
-  backdrop-filter: blur(22px) saturate(125%) !important;
+  backdrop-filter: var(--kg-filter-override, blur(22px) saturate(125%)) !important;
   box-shadow: inset 0 1px 0 rgba(227, 212, 255, 0.16), inset 0 0 0 1px rgba(200, 175, 230, 0.18), 0 10px 30px rgba(16, 12, 27, 0.15) !important;
 }
 
@@ -581,8 +586,8 @@ html.kimino-dream-active :is(input-area-v2, [data-kg="composer"], .input-area-co
   background-image: linear-gradient(135deg, rgba(120, 95, 175, 0.25), rgba(30, 20, 48, 0.70)) !important;
   border: 1px solid rgba(190, 160, 240, 0.35) !important;
   border-radius: 14px !important;
-  backdrop-filter: blur(12px) !important;
-  -webkit-backdrop-filter: blur(12px) !important;
+  backdrop-filter: var(--kg-filter-override, blur(12px)) !important;
+  -webkit-backdrop-filter: var(--kg-filter-override, blur(12px)) !important;
   color: #ede6fc !important;
 }
 html.kimino-dream-active :is(input-area-v2, [data-kg="composer"], .input-area-container, .input-area) :is(.quote, .quote-container, .quoted-text, .quoted-text-container, .citation, .citation-container, .reply, .reply-container, .snippet, .snippet-container, .selection, .selection-container, .attachment, .attachment-container, .gem-attachment, mat-chip) :is(.quote, .quote-container, .quoted-text, .quoted-text-container, .citation, .citation-container, .reply, .reply-container, .snippet, .snippet-container, .selection, .selection-container, .attachment, .attachment-container, .gem-attachment, mat-chip) {
@@ -665,8 +670,8 @@ html.kimino-dream-active .edit-form.rich-edit-form {
   box-sizing: border-box !important;
   background-color: rgba(24, 18, 36, 0.76) !important;
   background-image: none !important;
-  backdrop-filter: blur(25px) saturate(140%) !important;
-  -webkit-backdrop-filter: blur(25px) saturate(140%) !important;
+  backdrop-filter: var(--kg-filter-override, blur(25px) saturate(140%)) !important;
+  -webkit-backdrop-filter: var(--kg-filter-override, blur(25px) saturate(140%)) !important;
   border: 1px solid rgba(174, 142, 218, 0.28) !important;
   box-shadow: 0 4px 16px rgba(16, 12, 27, 0.18) !important;
 }
@@ -778,7 +783,7 @@ html.kimino-dream-active :is(
 html.kimino-dream-active [role="dialog"]:not(:has(img, canvas, video)) {
   background-color: rgba(24, 20, 36, 0.90) !important;
   border-color: rgba(174, 142, 218, 0.22) !important;
-  backdrop-filter: blur(10px) !important;
+  backdrop-filter: var(--kg-filter-override, blur(10px)) !important;
   box-shadow: 0 8px 28px rgba(21, 16, 31, 0.22) !important;
 }
 html.kimino-dream-active :is(pre, code, .code-block, table):not(:is(pre, code, .code-block, table) *) {
@@ -818,8 +823,8 @@ html.kimino-dream-active .cdk-overlay-pane[data-kg-at-placement] :is(#at-mention
 }
 html.kimino-dream-active :is(#at-mentions-v2-panel, .at-mentions-v2-panel) {
   background-color: rgba(var(--kg-palette-rgb, 24, 20, 36), 0.94) !important;
-  backdrop-filter: blur(20px) saturate(135%) !important;
-  -webkit-backdrop-filter: blur(20px) saturate(135%) !important;
+  backdrop-filter: var(--kg-filter-override, blur(20px) saturate(135%)) !important;
+  -webkit-backdrop-filter: var(--kg-filter-override, blur(20px) saturate(135%)) !important;
   border: 1px solid rgba(var(--kg-palette-accent-rgb, 189, 162, 242), 0.28) !important;
   border-radius: 18px !important;
   box-shadow: 0 12px 34px rgba(10, 8, 20, 0.48), inset 0 1px 0 rgba(255, 255, 255, 0.08) !important;
@@ -865,7 +870,7 @@ html.kimino-dream-active .at-mentions-v2-item-subtitle {
    ================================================================ */
 html.kimino-dream-active .cdk-overlay-backdrop.image-expansion-dialog-backdrop {
   background-color: rgba(16, 12, 27, 0.62) !important;
-  backdrop-filter: blur(18px) saturate(120%) !important;
+  backdrop-filter: var(--kg-filter-override, blur(18px) saturate(120%)) !important;
 }
 
 html.kimino-dream-active .image-expansion-dialog {
@@ -882,7 +887,7 @@ html.kimino-dream-active .image-expansion-dialog button {
   border: 1px solid rgba(200, 175, 230, 0.35) !important;
   color: #f1edfa !important;
   border-radius: 14px !important;
-  backdrop-filter: blur(12px) !important;
+  backdrop-filter: var(--kg-filter-override, blur(12px)) !important;
   box-shadow: 0 4px 14px rgba(16, 12, 27, 0.45) !important;
 }
 
@@ -956,8 +961,7 @@ html.kimino-dream-active :is(.luminous-toggle-container, .text-fade-out, .fade-m
   -webkit-mask-image: none !important;
 }
 
-/* 对话滚动视口：严禁在祖先滚动容器挂全局 mask-image（Gecko/Firefox 下会创建隔离层破坏子孙气泡的 GPU backdrop-filter 毛玻璃采样；且会受限于 scrollHeight 溢出盒高度）
-   平滑毛玻璃渐隐由 skin.js 的 Liquid Glass 引擎按单卡动态注入，完美规避祖先渲染隔离 */
+/* The fade belongs to its own fixed wallpaper plane, never to the scroll viewport. */
 html.kimino-dream-active infinite-scroller {
   -webkit-mask-image: none !important;
   mask-image: none !important;
@@ -968,8 +972,8 @@ html.kimino-dream-active infinite-scroller {
 html.kimino-dream-active :is(.gem-banner-container, .inline-upgrade-banner-row) {
   background-color: rgba(38, 26, 54, 0.78) !important;
   background-image: linear-gradient(135deg, rgba(145, 105, 205, 0.25), rgba(30, 20, 48, 0.78)) !important;
-  backdrop-filter: blur(18px) saturate(130%) !important;
-  -webkit-backdrop-filter: blur(18px) saturate(130%) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
   border: 1px solid rgba(210, 180, 255, 0.35) !important;
   box-shadow: 0 4px 18px rgba(16, 10, 28, 0.40) !important;
   border-radius: 16px !important;
@@ -1056,9 +1060,15 @@ html.kimino-dream-active input-area-v2 :is(.input-area-container, .input-area, .
   box-shadow: none !important;
 }
 
-/* Gecko/Firefox WebRender offload: any backdrop-filter on scrolling/fixed chat surfaces
-   breaks Picture Caching and triggers per-card GPU framebuffer readbacks. Keep translucent
-   tinted glass appearance with zero backdrop-filter (Chromium keeps full live blur). */
+/* Firefox still drops frames on long conversations with blurred outer shadows,
+   even with backdrop-filter disabled. Keep the radius, inner fill and border. */
+html.kimino-dream-active[data-kg-engine="gecko"] :is(
+  .user-query-bubble-with-background, [data-kg="bubble"], model-response, [data-kg="card"]
+) {
+  box-shadow: none !important;
+}
+
+/* Keep glass tints on Gecko without a live backdrop. Chromium keeps full live blur. */
 html.kimino-dream-active[data-kg-engine="gecko"]:not([data-kimino-style="solid"]) :is(
   .user-query-bubble-with-background,
   [data-kg="bubble"],

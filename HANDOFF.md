@@ -1,5 +1,22 @@
 # Catstella Web · 当前交接说明
 
+## 2026-12-10 · Gemini Web 主题滚动卡顿排查（待修）
+
+用户反馈开启 Web 主题后滑屏明显卡顿。本次只排查和记录。基线为 Web 工作树 feat/browser-extension 的 df3e7c9，扩展源码 1.5.4。manifest.json 实际加载 Gemini-Web-Companion/content/ 下的 skin.js、skin.css、fade.js 和 wallpaper.js。两个本地 dist 目录的清单仍标 1.5.3，四个主题文件与源码 SHA-256 一致。实际浏览器装载的版本、配置和会话尚待确认。
+
+### 已确认的问题
+
+1. **增量标注之后仍全量扫描消息列。** [skin.js](Gemini-Web-Companion/content/skin.js#L322) 的 updateGeometry 每次都会读取现有会话与面板几何，并遍历所有 model-response 做宽度检查，即使列宽没变。本应局部处理的节点新增由 body 观察器接收，通过 queueMutation 和 60 ms 合并后的 flushAnnotations 到达该路径（同文件 356–374、493–527、631–652 行）。复现是在滚动时每四帧向一个回复尾部追加一个按钮，共 25 次。两轮玻璃主题均出现 8 次整列查询及 48 次矩形读取，匹配的原生模式均为 0。Edge 主线程累积任务时长约 153.8–164.8 ms 对 77.0–93.3 ms，脚本约 12.5–14.7 ms 对 6.5–7.2 ms。该样本未发生样式写入，去掉重复写入本身无法覆盖这个开销。优先在长会话流式更新或滚动触发节点插入时复测。
+2. **纯色模式仍有模糊残留。** [skin.css](Gemini-Web-Companion/content/skin.css#L532) 的纯色覆盖去掉了对话卡片、主侧栏和输入框的玻璃，但用户消息的复制按钮仍是 12 px，固定额度横幅仍是 18 px（313、971–972 行）。Gecko 的补充规则（1062–1083 行）明确排除了 solid，因此连 Gecko 玻璃模式已关掉的这两处模糊，在 Gecko 分流的纯色模式中也会保留。这个差异已用 Edge 切换 UA 走真实 Gecko 分支后核对计算样式。该项验证的是样式覆盖范围，Firefox 渲染耗时仍待实测。
+3. **Chromium 玻璃与固定壁纸渐隐仍有绘制成本候选。** 用户气泡、模型卡片各有 25 px 实时 backdrop-filter，固定输入框有 22 px，见 [skin.css](Gemini-Web-Companion/content/skin.css#L286) 的 286–291、379–384、520–527 行。另有独立的固定渐隐层克隆壁纸，见 [fade.js](Gemini-Web-Companion/content/fade.js#L46)。自定义壁纸模糊还能同时命中主壁纸与渐隐副本（skin.css 64–65 行），且它与 Gecko 的卡片毛玻璃降级是两条路径。静态对照中，单独禁用消息卡片模糊、跳过渐隐层、把壁纸模糊设为 18 px，都未稳定改变帧间隔 P95。这些路径仍需实际会话的光栅和合成轨迹来判断影响。
+
+### 证据与复测边界
+
+- 使用 Edge 158.0.4370.61 无头浏览器，1365×900、80 轮隔离会话、同一张内置 WebP、关闭轮播与壁纸切换动画，每次 rAF 推进 85 px，取 100 个帧间隔。两轮顺序互逆。静态滚动和追加节点对照的帧间隔 P95 都在 6.2–6.3 ms，没有 30 ms 以上的间隔。静态场景未观察到主题的整列查询、布局读取或样式写入。两轮无页面脚本错误。
+- 本轮重现了额外主线程工作与样式残留。用户描述的严重滑屏卡顿未在隔离页面重现。未接触登录会话或现有扩展配置。原生 Firefox 隔离进程两次因 Marionette 报“Browsing context has been discarded”而无法取得数据，Edge 的 Gecko 分流只用于检查计算样式。
+- 下次在用户实际浏览器和长会话中记下版本、主题模式、壁纸模糊、是否在生成回复。以同一页面依次比较原生／纯色／玻璃，分别录制稳定滑动和滚动同时新增节点。主线程跟踪核对 flushAnnotations、updateGeometry、布局和样式，合成跟踪核对卡片与固定横幅模糊及壁纸渐隐层。现有 skin-browser.cjs 的滚动断言只验证样式写入和渐隐层样式稳定，仍需加帧间隔或输入轨迹回归。
+- 如需重放本轮夹具，在本机临时目录 catstella-web-scroll-0a484380404845e1b125eeb1c5d39d7f 运行 node fixture.cjs。追加 gecko-css 可重放样式分流对照。原始读数为该目录的 edge.json 和 gecko-css.json。
+
 2026-11-26 音效追加：已复现并修复“单击无声、快连点后才出声”。撤销上轮的 5 秒闲置暂停和等待 resume 后按 150ms 丢弃点击的方案；输入事件内立即提交音源，普通页面交互提前准备设备，只有隐藏页面或关闭音效才停止/暂停。新原生 Firefox 测试不预热，首次单击及 6 秒可见闲置后单击均检测到真实 PCM，后者约 11ms；全新浏览器音频设备冷启动仍有约 517ms 一次性成本，不等于已消除所有首次出声延迟。旧预热调度的 0–1ms 结果不能作为实际出声速度。29 项单测、Edge 交互及隔离扩展回归通过，两端本地加载目录已热更新，Firefox 需重载扩展并刷新页面。详细现行规则见桌面 `src-tauri/HANDOFF.md` 末尾“单击丢声追加修复”。
 
 2026-11-26 Firefox ↔ Tauri 联动修复追加：按实际 `browser` 命名空间调用 Promise API；随后在真实 Firefox 161 复现内容脚本 `globalThis`/`window` 导出差异造成的 `PetBehavior is undefined`，已修复 `pet-behavior.js` 与 `ambient.js`，用户反馈 Web 恢复。新增 `content/interaction-audio.js`：两个短音效预解码、同步热路径、迟到请求取消、闲置暂停及原播放器降级。29 项 Web 单测、Edge 交互/隔离扩展回归通过；`test/firefox-native.cjs` 使用独立临时 Firefox 配置验证真实设置点击、可见心跳及原生音频解码/连续点击，设备预热后音源内部调度为 0–1ms（非实际出声延迟）。该测试使用隔离 HTTP 桥接夹具，真实 Rust 消息通道由桌面 `src-tauri/scripts/verify-web-bridge.cjs` 验证。Firefox/Chromium 加载目录均已热更新，需重新加载扩展并刷新 Gemini 生效。Firefox 使用 `D:/Catstella/tools/sync-local-runtime.cjs --web --firefox`，Chromium 沿用 `--web`。详细记录和备份位置在桌面 `src-tauri/HANDOFF.md` 第 7 节末尾。未封包、未推送。

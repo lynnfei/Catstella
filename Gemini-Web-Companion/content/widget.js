@@ -556,23 +556,53 @@
       border-radius: 4px;
     }
 
-    /* ========= 全新重绘设置面板 (Star-Nebula Glass v2) ========= */
+    /* ========= Bento HUD 同步设置浮窗 (Desktop Bento 风格对齐) ========= */
     .kimino-settings {
+      --bento-panel: #191820;
+      --bento-card: #22202B;
+      --bento-card-2: #2A2836;
+      --bento-ink: #F3F2F7;
+      --bento-soft: #9E9BAE;
+      --bento-line: #39364A;
+      --bento-line-strong: #4B4761;
+      --bento-chip: #312E3F;
+      --bento-accent: #A78BFA;
+      --bento-accent-ink: #130F21;
+      --bento-accent-bg: rgba(167, 139, 250, 0.16);
+      --bento-accent-ring: rgba(167, 139, 250, 0.34);
       position: fixed;
       box-sizing: border-box;
       flex-direction: column;
-      width: min(344px, calc(100vw - 16px));
-      background: linear-gradient(165deg, rgba(28, 20, 48, 0.96) 0%, rgba(18, 13, 34, 0.97) 100%);
-      backdrop-filter: blur(26px) saturate(150%);
-      -webkit-backdrop-filter: blur(26px) saturate(150%);
-      border: 1px solid rgba(196, 168, 250, 0.38);
-      border-radius: 20px;
-      box-shadow: 0 20px 52px rgba(6, 3, 18, 0.72), inset 0 1px 0 rgba(245, 230, 255, 0.22);
-      color: #f3eeff;
+      width: min(404px, calc(100vw - 16px));
+      background: var(--bento-panel);
+      border: 1px solid var(--bento-line);
+      border-radius: 18px;
+      box-shadow: 0 18px 42px rgba(8, 6, 18, 0.44);
+      color: var(--bento-ink);
+      color-scheme: dark;
       z-index: 20;
-      font-size: 12.5px;
+      font: 12.5px/1.5 "Inter", "Segoe UI", "Microsoft YaHei UI", system-ui, sans-serif;
       overflow: hidden;
       transform-origin: bottom right;
+    }
+
+    @media (prefers-color-scheme: light) {
+      .kimino-settings {
+        --bento-panel: #ECEAE6;
+        --bento-card: #F3F1ED;
+        --bento-card-2: #FAF9F6;
+        --bento-ink: #1C1B20;
+        --bento-soft: #6C6974;
+        --bento-line: #D4D0C8;
+        --bento-line-strong: #BDB8AF;
+        --bento-chip: #DEDAD2;
+        --bento-accent: #7C3AED;
+        --bento-accent-ink: #FFFFFF;
+        --bento-accent-bg: rgba(124, 58, 237, 0.11);
+        --bento-accent-ring: rgba(124, 58, 237, 0.28);
+        color-scheme: light;
+        box-shadow: 0 16px 38px rgba(28, 27, 32, 0.18), 0 2px 6px rgba(28, 27, 32, 0.08);
+      }
     }
 
     :host([data-kg-engine="gecko"]) .kimino-bubble,
@@ -586,9 +616,9 @@
       flex: none;
       align-items: center;
       justify-content: space-between;
-      padding: 13px 15px 10px;
-      border-bottom: 1px solid rgba(185, 155, 234, 0.16);
-      background: linear-gradient(90deg, rgba(139, 92, 246, 0.14), rgba(56, 189, 248, 0.06));
+      padding: 12px 14px 10px;
+      border-bottom: 1px solid var(--bento-line);
+      background: var(--bento-card);
     }
 
     .kg-set-brand {
@@ -601,8 +631,8 @@
     .kg-set-title {
       font-weight: 700;
       font-size: 13.5px;
-      color: #f5f3ff;
-      letter-spacing: 0.2px;
+      color: var(--bento-ink);
+      letter-spacing: -0.01em;
       white-space: nowrap;
     }
 
@@ -611,75 +641,75 @@
       padding: 2px 8px;
       border-radius: 999px;
       font-weight: 600;
-      border: 1px solid rgba(255, 255, 255, 0.14);
-      background: rgba(255, 255, 255, 0.07);
-      color: #cbd5e1;
+      border: 1px solid var(--bento-line);
+      background: var(--bento-card-2);
+      color: var(--bento-soft);
       white-space: nowrap;
     }
 
     .kg-bridge-pill.online {
-      background: rgba(16, 185, 129, 0.18);
-      border-color: rgba(52, 211, 153, 0.42);
-      color: #a7f3d0;
+      background: rgba(16, 185, 129, 0.16);
+      border-color: rgba(16, 185, 129, 0.42);
+      color: #10b981;
     }
 
     .kg-btn-close {
       width: 26px;
       height: 26px;
-      border-radius: 8px;
-      border: 1px solid rgba(255, 255, 255, 0.14);
-      background: rgba(255, 255, 255, 0.08);
-      color: #e9d5ff;
+      border-radius: 999px;
+      border: 1px solid var(--bento-line);
+      background: var(--bento-card-2);
+      color: var(--bento-soft);
       font-size: 13px;
       line-height: 1;
       display: inline-flex;
       align-items: center;
       justify-content: center;
       cursor: pointer;
-      transition: all 0.18s ease;
+      transition: background-color 0.16s ease, border-color 0.16s ease, color 0.16s ease;
       flex-shrink: 0;
     }
 
     .kg-btn-close:hover {
-      background: rgba(244, 63, 94, 0.32);
-      border-color: rgba(251, 113, 133, 0.65);
-      color: #fff;
-      transform: scale(1.05);
+      background: rgba(239, 68, 68, 0.16);
+      border-color: rgba(239, 68, 68, 0.48);
+      color: #ef4444;
     }
 
-    /* Segmented Tabs */
+    /* Segmented Bento Tabs */
     .kg-tabs {
       display: grid;
       flex: none;
       grid-template-columns: repeat(3, 1fr);
       gap: 4px;
       margin: 10px 14px 6px;
-      padding: 4px;
-      background: rgba(11, 8, 22, 0.55);
-      border: 1px solid rgba(185, 155, 234, 0.16);
+      padding: 3px;
+      background: var(--bento-chip);
+      border: 1px solid var(--bento-line);
       border-radius: 12px;
     }
 
     .kg-tab-btn {
       background: transparent;
-      border: none;
-      color: #b8a9d9;
+      border: 1px solid transparent;
+      color: var(--bento-soft);
       font-size: 11.5px;
       font-weight: 600;
       padding: 6px 4px;
       border-radius: 9px;
       cursor: pointer;
-      transition: all 0.18s ease;
+      transition: background-color 0.16s ease, color 0.16s ease, border-color 0.16s ease;
     }
 
     .kg-tab-btn:hover {
-      color: #ede9fe;
+      color: var(--bento-ink);
     }
 
     .kg-tab-btn.active {
-      background: linear-gradient(135deg, rgba(139, 92, 246, 0.52), rgba(168, 85, 247, 0.38));
-      color: #ffffff;
-      box-shadow: 0 2px 10px rgba(124, 58, 237, 0.32), inset 0 1px 0 rgba(255, 255, 255, 0.22);
+      background: var(--bento-card-2);
+      color: var(--bento-accent);
+      border-color: var(--bento-line);
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12);
     }
 
     .kg-tab-body {
@@ -688,7 +718,7 @@
       padding: 6px 14px 14px;
       overflow-y: auto;
       scrollbar-width: thin;
-      scrollbar-color: rgba(167, 139, 250, 0.4) transparent;
+      scrollbar-color: var(--bento-line-strong) transparent;
     }
 
     .kg-tab-pane {
@@ -700,20 +730,21 @@
     .kg-tab-pane.active {
       display: flex;
     }
-    .kg-tab-pane[data-entering] { animation: kg-tab-enter 170ms ease-out both; }
+    .kg-tab-pane[data-entering] { animation: kg-tab-enter 160ms ease-out both; }
     @keyframes kg-tab-enter {
-      from { opacity: .18; transform: translateY(6px); }
+      from { opacity: .24; transform: translateY(4px); }
       to { opacity: 1; transform: translateY(0); }
     }
     @media (prefers-reduced-motion: reduce) {
       .kg-tab-pane[data-entering] { animation: none; }
+      .kimino-settings, .kimino-settings * { transition: none !important; }
     }
 
     .kg-card {
-      background: rgba(255, 255, 255, 0.045);
-      border: 1px solid rgba(190, 160, 245, 0.16);
+      background: var(--bento-card);
+      border: 1px solid var(--bento-line);
       border-radius: 14px;
-      padding: 10px 12px;
+      padding: 11px 12px;
       display: flex;
       flex-direction: column;
       gap: 8px;
@@ -725,12 +756,12 @@
       justify-content: space-between;
       font-size: 11.5px;
       font-weight: 700;
-      color: #d8b4fe;
+      color: var(--bento-ink);
     }
 
     .kg-card-hint {
-      font-size: 10.5px;
-      color: #a395c4;
+      font-size: 11px;
+      color: var(--bento-soft);
       line-height: 1.45;
     }
 
@@ -751,22 +782,21 @@
 
     .kg-row-label > span {
       font-size: 12px;
-      color: #f1ebff;
+      color: var(--bento-ink);
       font-weight: 500;
     }
 
     .kg-row-label > small {
-      font-size: 10px;
-      color: #9f8ec2;
+      font-size: 10.5px;
+      color: var(--bento-soft);
     }
 
     .kg-skin-style {
-      color-scheme: dark;
-      color: #f1ebff;
-      background: #211932;
-      border: 1px solid #57436f;
-      border-radius: 7px;
-      padding: 4px 6px;
+      color: var(--bento-ink);
+      background: var(--bento-card-2);
+      border: 1px solid var(--bento-line);
+      border-radius: 8px;
+      padding: 4px 8px;
       font: inherit;
     }
 
@@ -789,10 +819,10 @@
       position: absolute;
       inset: 0;
       cursor: pointer;
-      background: rgba(55, 45, 82, 0.85);
-      border: 1px solid rgba(255, 255, 255, 0.14);
+      background: var(--bento-chip);
+      border: 1px solid var(--bento-line-strong);
       border-radius: 999px;
-      transition: all 0.22s ease;
+      transition: background-color 0.2s ease, border-color 0.2s ease;
     }
 
     .kg-switch-track::before {
@@ -803,14 +833,14 @@
       left: 2px;
       top: 2px;
       border-radius: 50%;
-      background: #f8fafc;
-      box-shadow: 0 2px 5px rgba(0, 0, 0, 0.35);
-      transition: transform 0.22s cubic-bezier(0.2, 0.9, 0.3, 1.2);
+      background: #ffffff;
+      box-shadow: 0 1px 4px rgba(0, 0, 0, 0.28);
+      transition: transform 0.2s cubic-bezier(0.2, 0.9, 0.3, 1.2);
     }
 
     .kg-switch input:checked + .kg-switch-track {
-      background: linear-gradient(135deg, #8b5cf6, #a855f7);
-      border-color: rgba(216, 180, 254, 0.55);
+      background: var(--bento-accent);
+      border-color: var(--bento-accent);
     }
 
     .kg-switch input:checked + .kg-switch-track::before {
@@ -822,29 +852,32 @@
       display: grid;
       grid-template-columns: repeat(2, 1fr);
       gap: 4px;
-      background: rgba(12, 9, 24, 0.55);
+      background: var(--bento-chip);
       padding: 3px;
       border-radius: 10px;
-      border: 1px solid rgba(255, 255, 255, 0.1);
+      border: 1px solid var(--bento-line);
     }
 
     .kg-seg-btn {
       background: transparent;
-      border: none;
-      color: #b8a9d9;
+      border: 1px solid transparent;
+      color: var(--bento-soft);
       font-size: 11px;
       padding: 5px 4px;
       border-radius: 7px;
       cursor: pointer;
-      transition: all 0.18s;
-      font-weight: 500;
+      transition: background-color 0.16s ease, color 0.16s ease, border-color 0.16s ease;
+      font-weight: 600;
+    }
+
+    .kg-seg-btn:hover {
+      color: var(--bento-ink);
     }
 
     .kg-seg-btn.active {
-      background: rgba(167, 139, 250, 0.3);
-      color: #fff;
-      font-weight: 600;
-      box-shadow: inset 0 0 0 1px rgba(196, 181, 253, 0.45);
+      background: var(--bento-card-2);
+      color: var(--bento-accent);
+      border-color: var(--bento-line);
     }
 
     /* Slider */
@@ -859,24 +892,25 @@
       justify-content: space-between;
       align-items: center;
       font-size: 12px;
-      color: #f1ebff;
+      color: var(--bento-ink);
     }
 
     .kg-val {
-      color: #d8b4fe;
+      color: var(--bento-accent);
       font-weight: 700;
       font-size: 11.5px;
+      font-variant-numeric: tabular-nums;
     }
 
     .kg-range {
       width: 100%;
-      accent-color: #a855f7;
+      accent-color: var(--bento-accent);
       height: 5px;
       cursor: pointer;
     }
     .kg-color-input {
-      width: 44px; height: 30px; padding: 2px; border: 1px solid rgba(190, 160, 245, 0.35);
-      border-radius: 8px; background: rgba(255, 255, 255, 0.06); cursor: pointer;
+      width: 44px; height: 30px; padding: 2px; border: 1px solid var(--bento-line-strong);
+      border-radius: 8px; background: var(--bento-card-2); cursor: pointer;
     }
 
     /* Sync Banner inside Character / Wallpaper Tabs */
@@ -885,80 +919,72 @@
       align-items: center;
       justify-content: space-between;
       gap: 8px;
-      padding: 8px 10px;
-      border-radius: 11px;
-      background: rgba(139, 92, 246, 0.14);
-      border: 1px solid rgba(167, 139, 250, 0.3);
-      font-size: 11px;
-      color: #ede9fe;
+      padding: 9px 11px;
+      border-radius: 12px;
+      background: var(--bento-accent-bg);
+      border: 1px solid var(--bento-accent-ring);
+      font-size: 11.5px;
+      color: var(--bento-ink);
     }
 
     .kg-mode-banner.independent {
-      background: rgba(56, 189, 248, 0.1);
-      border-color: rgba(56, 189, 248, 0.28);
+      background: var(--bento-card-2);
+      border-color: var(--bento-line);
     }
 
     .kg-mode-banner b, .kg-mode-banner small { display: block; overflow-wrap: anywhere; }
-    .kg-mode-banner small { margin-top: 3px; font-size: 10px; font-weight: 400; color: #c5b8da; }
+    .kg-mode-banner small { margin-top: 3px; font-size: 10.5px; font-weight: 400; color: var(--bento-soft); }
     .kg-mode-banner > div:first-child { min-width: 0; }
     .kg-mode-actions { display: flex; flex: none; flex-direction: column; align-items: stretch; gap: 4px; }
     .kg-tab-pane [hidden], .kg-settings-feedback[hidden] { display: none !important; }
-    .kg-settings-feedback { flex: none; margin: 0 14px 8px; color: #fbc4bc; font-size: 11px; }
-    .kg-store {
-      position: fixed; width: min(980px, calc(100vw - 24px)); max-height: min(800px, calc(100dvh - 24px));
-      margin: auto; padding: 0; border: 1px solid rgba(216, 180, 254, 0.38); border-radius: 24px; overflow: hidden;
-      color: #f6f0ff;
-      background:
-        radial-gradient(120% 80% at 15% 0%, rgba(217, 70, 239, 0.16) 0%, transparent 55%),
-        radial-gradient(100% 70% at 90% 100%, rgba(56, 189, 248, 0.12) 0%, transparent 55%),
-        linear-gradient(165deg, rgba(30, 21, 50, 0.98) 0%, rgba(18, 12, 34, 0.99) 100%);
-      font: 13px/1.55 system-ui,sans-serif;
-      box-shadow: 0 28px 90px rgba(6, 3, 18, 0.82), inset 0 1px 0 rgba(255, 240, 255, 0.22);
-      color-scheme: dark;
-    }
-    .kg-store::backdrop { background: rgba(12, 7, 24, 0.72); backdrop-filter: blur(8px); }
-    .kg-store[open] { display: flex; flex-direction: column; }
+    .kg-settings-feedback { flex: none; margin: 0 14px 8px; color: #ef4444; font-size: 11px; }
+    .kimino-settings[data-store] { width: min(528px, calc(100vw - 16px)); }
+    .kimino-settings[data-store] > :not(.kg-store) { display: none !important; }
+    .kg-store { display: none; min-height: 0; flex: 1; flex-direction: column; font: 13px/1.55 "Inter", "Segoe UI", "Microsoft YaHei UI", system-ui, sans-serif; }
+    .kimino-settings[data-store] > .kg-store { display: flex; }
     .kg-store-head {
-      flex: none; padding: 14px 20px; display: flex; align-items: center; justify-content: space-between; gap: 10px;
-      border-bottom: 1px solid rgba(216, 180, 254, 0.22);
-      background: linear-gradient(180deg, rgba(255, 255, 255, 0.05), rgba(255, 255, 255, 0));
+      flex: none; padding: 11px 14px; display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      border-bottom: 1px solid var(--bento-line);
+      background: var(--bento-card);
     }
-    .kg-store-head h2 { margin: 0; font-size: 17px; font-weight: 800; letter-spacing: -0.01em; color: #fae8ff; }
-    .kg-store-scroll { min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 16px clamp(12px,3vw,24px); }
-    .kg-store-maintenance { margin: 14px 0 4px; padding-top: 12px; border-top: 1px solid rgba(216, 180, 254, 0.2); }
-    .kg-store-maintenance summary { cursor: pointer; margin-bottom: 7px; font-weight: 600; color: #e9d5ff; }
+    .kg-store-head h2 { margin: 0; font-size: 14.5px; font-weight: 700; letter-spacing: -0.01em; color: var(--bento-ink); }
+    .kg-store-scroll { overflow-anchor: none; min-height: 0; flex: 1; overflow: auto; overscroll-behavior: contain; padding: 12px 14px; scrollbar-width: thin; }
+    .kg-store-scroll:has(.hub-dialog[open]) .kg-store-maintenance { display:none; }
+    .kg-tab-body { overscroll-behavior: contain; }
+    .kg-store-maintenance { margin: 14px 0 4px; padding-top: 12px; border-top: 1px solid var(--bento-line); }
+    .kg-store-maintenance summary { cursor: pointer; margin-bottom: 7px; font-weight: 600; color: var(--bento-ink); }
     .kg-store-maintenance .btn-row { display: flex; gap: 8px; margin-top: 8px; }
     .kg-store-head button, .kg-store-maintenance button {
-      border: 1px solid rgba(216, 180, 254, 0.34); border-radius: 999px; padding: 6px 14px; color: #f5f0ff;
-      background: rgba(58, 41, 84, 0.78); font: inherit; font-weight: 600; cursor: pointer;
-      transition: background 0.18s ease, border-color 0.18s ease, transform 0.18s ease;
+      border: 1px solid var(--bento-line); border-radius: 999px; padding: 5px 13px; color: var(--bento-ink);
+      background: var(--bento-card-2); font: inherit; font-size: 12px; font-weight: 600; cursor: pointer;
+      transition: background-color 0.16s ease, border-color 0.16s ease, color 0.16s ease;
     }
     .kg-store-head button:hover, .kg-store-maintenance button:hover {
-      background: rgba(147, 51, 234, 0.46); border-color: rgba(232, 121, 249, 0.68); transform: translateY(-1px);
+      background: var(--bento-accent-bg); border-color: var(--bento-accent); color: var(--bento-accent);
     }
-    .kg-store-maintenance .hint { color: #c8b9df; }
+    .kg-store-maintenance .hint { color: var(--bento-soft); }
     .kg-char-card:focus-visible, .kg-thumb:focus-visible, .kg-thumb-del:focus-visible {
-      outline: 2px solid var(--kg-palette-accent, #bda2f2);
+      outline: 2px solid var(--bento-accent);
       outline-offset: 2px;
     }
 
     .kg-mini-btn {
-      background: rgba(255, 255, 255, 0.1);
-      border: 1px solid rgba(255, 255, 255, 0.18);
-      color: #f3e8ff;
-      border-radius: 8px;
-      padding: 4px 9px;
+      background: var(--bento-card-2);
+      border: 1px solid var(--bento-line);
+      color: var(--bento-ink);
+      border-radius: 999px;
+      padding: 4px 10px;
       font-size: 11px;
       font-weight: 600;
       cursor: pointer;
       white-space: nowrap;
-      transition: all 0.18s;
+      transition: background-color 0.16s ease, border-color 0.16s ease, color 0.16s ease;
     }
 
     .kg-mini-btn:hover {
-      background: rgba(192, 132, 252, 0.32);
-      border-color: #c084fc;
-      color: #fff;
+      background: var(--bento-accent-bg);
+      border-color: var(--bento-accent);
+      color: var(--bento-accent);
     }
 
     /* Character Cards */
@@ -970,46 +996,44 @@
 
     .kg-char-card {
       position: relative;
-      border-radius: 12px;
+      border-radius: 13px;
       padding: 10px 8px 8px;
-      background: rgba(255, 255, 255, 0.04);
-      border: 1px solid rgba(255, 255, 255, 0.12);
+      background: var(--bento-card-2);
+      border: 1px solid var(--bento-line);
       display: flex;
       flex-direction: column;
       align-items: center;
       gap: 4px;
       cursor: pointer;
-      transition: all 0.18s ease;
+      transition: background-color 0.16s ease, border-color 0.16s ease;
       text-align: center;
     }
 
     .kg-char-card:hover {
-      background: rgba(167, 139, 250, 0.12);
-      border-color: rgba(196, 181, 253, 0.38);
+      border-color: var(--bento-accent);
     }
 
     .kg-char-card.kg-active {
-      background: rgba(139, 92, 246, 0.22);
-      border-color: #c084fc;
-      box-shadow: 0 0 0 1px rgba(192, 132, 252, 0.45);
+      background: var(--bento-accent-bg);
+      border-color: var(--bento-accent);
+      box-shadow: 0 0 0 1px var(--bento-accent-ring);
     }
 
     .kg-char-card img {
       height: 58px;
       width: auto;
       object-fit: contain;
-      filter: drop-shadow(0 4px 10px rgba(0, 0, 0, 0.4));
     }
 
     .kg-char-name {
       font-size: 12px;
-      font-weight: 600;
-      color: #f5f3ff;
+      font-weight: 650;
+      color: var(--bento-ink);
     }
 
     .kg-char-desc {
-      font-size: 10px;
-      color: #a395c4;
+      font-size: 10.5px;
+      color: var(--bento-soft);
     }
 
     .kg-active-badge {
@@ -1017,10 +1041,10 @@
       top: 6px;
       right: 6px;
       font-size: 9.5px;
-      padding: 1px 6px;
+      padding: 1px 7px;
       border-radius: 999px;
-      background: rgba(168, 85, 247, 0.85);
-      color: #fff;
+      background: var(--bento-accent);
+      color: var(--bento-accent-ink);
       font-weight: 700;
     }
 
@@ -1041,21 +1065,20 @@
       display: block;
       width: 100%;
       padding: 0;
-      border-radius: 10px;
+      border-radius: 11px;
       overflow: hidden;
       cursor: pointer;
-      border: 1px solid rgba(255, 255, 255, 0.14);
+      border: 1px solid var(--bento-line);
       aspect-ratio: 16 / 9;
-      background: rgba(0, 0, 0, 0.35);
-      transition: all 0.18s ease;
+      background: var(--bento-card-2);
+      transition: border-color 0.16s ease, box-shadow 0.16s ease;
     }
 
     .kg-thumb-slot { position: relative; min-width: 0; }
     .kg-thumb .kg-active-badge { top: 4px; left: 4px; right: auto; }
 
     .kg-thumb:hover {
-      border-color: rgba(196, 181, 253, 0.5);
-      transform: translateY(-1px);
+      border-color: var(--bento-accent);
     }
 
     .kg-thumb img {
@@ -1070,18 +1093,18 @@
       left: 0;
       right: 0;
       bottom: 0;
-      padding: 3px 6px;
+      padding: 3px 7px;
       font-size: 10px;
       color: #f8fafc;
-      background: linear-gradient(transparent, rgba(10, 6, 22, 0.85));
+      background: linear-gradient(transparent, rgba(14, 13, 18, 0.84));
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
     }
 
     .kg-thumb.kg-active {
-      border-color: #c084fc;
-      box-shadow: 0 0 0 2px rgba(192, 132, 252, 0.5);
+      border-color: var(--bento-accent);
+      box-shadow: 0 0 0 2px var(--bento-accent-ring);
     }
 
     .kg-thumb-del {
@@ -1107,27 +1130,32 @@
 
     .kg-btn-wide {
       flex: 1;
-      background: rgba(255, 255, 255, 0.08);
-      border: 1px solid rgba(255, 255, 255, 0.15);
-      color: #ede9fe;
+      background: var(--bento-card-2);
+      border: 1px solid var(--bento-line);
+      color: var(--bento-ink);
       border-radius: 10px;
       padding: 7px 10px;
       cursor: pointer;
       font-size: 11.5px;
       font-weight: 600;
-      transition: all 0.18s;
+      transition: background-color 0.16s ease, border-color 0.16s ease, color 0.16s ease;
     }
 
     .kg-btn-wide:hover {
-      background: rgba(167, 139, 250, 0.25);
-      border-color: #c084fc;
-      color: #fff;
+      background: var(--bento-accent-bg);
+      border-color: var(--bento-accent);
+      color: var(--bento-accent);
     }
 
     .kg-btn-wide.primary {
-      background: linear-gradient(135deg, rgba(124, 58, 237, 0.75), rgba(168, 85, 247, 0.75));
-      border-color: rgba(216, 180, 254, 0.45);
-      color: #fff;
+      background: var(--bento-accent);
+      border-color: var(--bento-accent);
+      color: var(--bento-accent-ink);
+    }
+
+    .kg-btn-wide.primary:hover {
+      filter: brightness(1.06);
+      color: var(--bento-accent-ink);
     }
   `;
 
@@ -1144,9 +1172,43 @@
   let baseFrame = 'idle';
   let latestTrackerSnapshot = null;
 
+  let english = null;
+  let localeRevision = 0;
+  async function loadDialogue(locale) {
+    const revision = ++localeRevision;
+    let pack = null;
+    if (locale === 'en-US') {
+      try {
+        const response = await fetch(api.getURL('assets/dialogue/en-US.json'));
+        const data = await response.json();
+        const valid = pool => Array.isArray(pool) && pool.length &&
+          pool.every(text => typeof text === 'string' && text.trim());
+        if (response.ok && data.locale === 'en-US' && valid(data.expressionTags?.shy) &&
+            Object.keys(EMBEDDED_DIALOGUES).every(key => valid(data.lines?.[key])) &&
+            ['morning', 'lunch', 'afternoon', 'evening', 'lateNight'].every(key => valid(data.lines?.ambient?.[key]))) {
+          pack = data;
+        }
+      } catch { /* The built-in Chinese pools remain usable offline. */ }
+    }
+    if (revision !== localeRevision) return false;
+    english = pack;
+    previousDialogues.clear();
+    return true;
+  }
+
+  function ambientPeriod(hour) {
+    if (hour >= 23 || hour < 5) return 'lateNight';
+    if (hour < 9) return 'morning';
+    if (hour >= 11 && hour < 14) return 'lunch';
+    if (hour >= 14 && hour < 17) return 'afternoon';
+    if (hour >= 17 && hour < 21) return 'evening';
+    return null;
+  }
+
   const previousDialogues = new Map();
   function getDialogue(category = 'idle') {
-    const list = EMBEDDED_DIALOGUES[category] || EMBEDDED_DIALOGUES.idle;
+    const pools = english?.lines || EMBEDDED_DIALOGUES;
+    const list = pools[category] || pools.idle;
     const available = list.filter(line => line !== previousDialogues.get(category));
     const pool = available.length ? available : list;
     const line = pool[Math.floor(Math.random() * pool.length)];
@@ -1176,18 +1238,22 @@
   }
 
   function syncedCharacter(mode = syncCharacter, state = bridgeState) {
-    const pack = mode && state?.online ? state.desktop?.characterPack : null;
-    if (!pack) return null;
-    return pack === 'gemini-star-v1' || pack === 'lin-cat' || onlineCharacterPacks[pack]?.frames?.idle ? pack : null;
+    const raw = mode && state?.online ? state.desktop?.characterPack : null;
+    if (!raw) return null;
+    if (raw === 'gemini-star-v1') return raw;
+    if (onlineCharacterPacks[raw]?.frames?.idle) return raw;
+    const alias = raw === 'genai-pink' ? 'lin-cat' : raw === 'lin-cat' ? 'genai-pink' : null;
+    return alias && onlineCharacterPacks[alias]?.frames?.idle ? alias : null;
   }
 
   function getFrameUrl(frame) {
     const desktopPack = syncedCharacter();
     const pack = desktopPack || localCharacter;
-    const frames = onlineCharacterPacks[pack]?.frames;
+    const frames = onlineCharacterPacks[pack]?.frames
+      || (pack === 'genai-pink' ? onlineCharacterPacks['lin-cat']?.frames : null)
+      || (pack === 'lin-cat' ? onlineCharacterPacks['genai-pink']?.frames : null);
     if (frames?.idle) return frames[frame] || frames.idle;
-    const normalizedPack = pack === 'lin-cat' ? 'lin-cat' : 'gemini-star-v1';
-    return api.getURL(`assets/characters/${normalizedPack}/${frame}.webp`);
+    return api.getURL(`assets/characters/gemini-star-v1/${frame}.webp`);
   }
 
   function getBarGradient(pct) {
@@ -1199,23 +1265,27 @@
   function buildWebQuotaPayload(data) {
     if (!data) return null;
     const rq = data.realQuota || {};
-    const used5h = rq.fivePending ? null : typeof rq.currentUsagePercent === 'number'
-      ? rq.currentUsagePercent
-      : (typeof data.fatiguePercent === 'number' ? data.fatiguePercent : null);
-    const usedWeek = !rq.weeklyPending && typeof rq.weeklyUsagePercent === 'number' ? rq.weeklyUsagePercent : null;
+    const count = n => Number.isSafeInteger(n) && n >= 0 ? n : null;
+    const pct = n => Number.isFinite(n) && n >= 0 && n <= 100 ? n : null;
+    const expired = epoch => Number.isFinite(epoch) && epoch <= Date.now();
+    const pending = rq.fivePending || expired(rq.fiveResetEpoch);
+    const weekPending = rq.weeklyPending || expired(rq.weeklyResetEpoch);
+    const used5h = pending ? null : pct(rq.currentUsagePercent ?? data.fatiguePercent);
+    const usedWeek = weekPending ? null : pct(rq.weeklyUsagePercent);
     return {
       fiveHourUsedPct: used5h,
       fiveHourRemainingPct: typeof used5h === 'number' ? Math.max(0, 100 - used5h) : null,
       weeklyUsedPct: usedWeek,
       weeklyRemainingPct: typeof usedWeek === 'number' ? Math.max(0, 100 - usedWeek) : null,
-      sessionTurns: data.turns || 0,
-      sessionTokensEst: data.totalTokensEst || 0,
-      window5hTotal: data.turns || 0,
-      dailyTotal: data.turns || 0,
-      displaySource: rq.displaySource || 'estimate',
-      lastModel: rq.displaySource === 'official' ? 'Google 官方账本' : 'Gemini Web',
-      resetHint: rq.fivePending ? '等待更新' : rq.currentResetTime || data.resetCountdownText || '',
-      weeklyResetHint: rq.weeklyPending ? '等待更新' : rq.weeklyResetTime || ''
+      sessionTurns: count(data.turns),
+      sessionTokensEst: count(data.totalTokensEst),
+      // Conversation length is neither a rolling nor a calendar-day counter.
+      window5hTotal: count(data.window5hTotal),
+      dailyTotal: count(data.dailyTotal),
+      displaySource: pending ? 'pending' : rq.displaySource || 'estimate',
+      lastModel: null,
+      resetHint: pending ? '等待更新' : rq.currentResetTime || data.resetCountdownText || '',
+      weeklyResetHint: weekPending ? '等待更新' : rq.weeklyResetTime || ''
     };
   }
 
@@ -1237,11 +1307,12 @@
         'enabled', 'character', 'soundEnabled', 'widgetScale', 'widgetPos',
         'bubbleVisible', 'chatTint', 'chatOpacity', 'replyOpacity', 'onlineCharacterPacks', 'syncCharacter',
         'petDisplayMode', 'agyBridgeState', 'ambientChatter', 'syncAgyUsage', 'quotaView', 'quotaDisplay', 'showAgyQuotaInCompact',
-        'syncInteraction', 'userHonorificMode', 'customHonorific'
+        'syncInteraction', 'dialogueLocale', 'userHonorificMode', 'customHonorific', 'headPatDay', 'headPatToday', 'headPatTotal'
       ]);
       config = { ...config, ...stored };
     } catch (e) {}
 
+    if (config.dialogueLocale === 'en-US') await loadDialogue(config.dialogueLocale);
     widgetEnabled = config.enabled !== false;
     localCharacter = config.character || 'gemini-star-v1';
     onlineCharacterPacks = config.onlineCharacterPacks || {};
@@ -1496,6 +1567,13 @@
                 <small class="kg-hint" style="opacity:.7">默认跟随上面的用户气泡透明度；单独拖动后仅影响模型回答的底色。点击状态文字可恢复跟随。</small>
               </div>
               <div class="kg-row">
+                <label class="kg-row-label" for="kg-dialogue-locale"><span>台词语言</span></label>
+                <select class="kg-skin-style" id="kg-dialogue-locale">
+                  <option value="zh-CN">中文</option>
+                  <option value="en-US" lang="en">English</option>
+                </select>
+              </div>
+              <div class="kg-row">
                 <label class="kg-row-label" for="kg-honorific-mode"><span>桌宠互动称呼</span><small>跟随桌面需要同步互动偏好</small></label>
                 <select class="kg-skin-style" id="kg-honorific-mode">
                   <option value="desktop">跟随桌面</option>
@@ -1626,12 +1704,13 @@
       const preference = honorificMode === 'desktop' ? desktop : { mode: honorificMode, name: honorificName };
       const address = preference?.mode === 'custom' ? readHonorificName(preference.name) : '';
       let formatted = line.template.replace(/\{user(?::([^{}]+))?\}|\{(count|today|step)\}/g, (token, fallback, key) =>
-        key ? (line.fields?.[key] ?? token) : (address || fallback || '人类'));
+        key ? (line.fields?.[key] ?? token) : (address || fallback || (english ? 'human' : '人类')));
       const resolvedHonorific = address || '';
       if (!resolvedHonorific || /[\u4e00-\u9fff]/.test(resolvedHonorific)) {
         formatted = formatted.replace(/([\u4e00-\u9fff，。！？、：；…]) +([\u4e00-\u9fff])/g, (m, a, b) =>
           (m.includes('人类') || (resolvedHonorific && m.includes(resolvedHonorific))) ? a + b : m);
       }
+      dialogueEl.lang = english ? 'en-US' : 'zh-CN';
       dialogueEl.textContent = formatted;
     }
     paintDialogue();
@@ -1796,7 +1875,7 @@
       const width = settingsPanel.offsetWidth;
       const above = rect.top - gap - margin;
       const below = innerHeight - rect.bottom - gap - margin;
-      const height = Math.max(0, Math.min(512, innerHeight - margin * 2));
+      const height = Math.max(0, Math.min(inStore() ? 656 : 512, innerHeight - margin * 2));
       const useAbove = above >= height;
       const useBelow = !useAbove && below >= height;
       const top = useAbove ? rect.top - gap - height : useBelow ? rect.bottom + gap
@@ -1838,6 +1917,7 @@
     };
     function closeSettings() {
       if (!settingsOpen) return;
+      if (inStore()) returnToSettings(false);
       settingsOpen = false;
       settingsPanel.inert = true;
       playSettingsMotion(false);
@@ -1855,7 +1935,26 @@
       void checkOnlineNotice();
     }
 
-    let onlineNoticePending = false, onlineUpdates = [], storeDialog, storeHub, storeOpening, storeOpener;
+    let onlineNoticePending = false, onlineUpdates = [], storePanel, storeHub, storeOpening, storeOpener;
+    let storeRequest = 0, settingsScroll = 0;
+    const inStore = () => settingsPanel.hasAttribute('data-store');
+    function returnToSettings(restoreFocus = true) {
+      storeRequest++;
+      settingsPanel.removeAttribute('data-store');
+      storePanel.querySelectorAll('dialog[open]').forEach(dialog => dialog.close());
+      adjustSettingsPlacement();
+      settingsPanel.querySelector('.kg-tab-body').scrollTop = settingsScroll;
+      if (restoreFocus) {
+        const target = storeOpener?.getClientRects().length ? storeOpener : settingsPanel.querySelector('.kg-tab-btn.active');
+        target?.focus({preventScroll:true});
+      }
+      storeOpener = null;
+    }
+    function storeBack() {
+      const nested = storePanel.querySelector('.hub-immersive[open]') || storePanel.querySelector('.hub-dialog[open]');
+      if (nested) nested.close();
+      else returnToSettings();
+    }
     async function checkOnlineNotice() {
       if (onlineNoticePending) return;
       onlineNoticePending = true;
@@ -1873,13 +1972,18 @@
 
     async function openOnlineStore(category = 'all', mode = 'all', opener) {
       if (typeof window.mountCatstellaStore !== 'function') return false;
-      if (!storeDialog) {
-        storeDialog = document.createElement('dialog');
-        storeDialog.className = 'kg-store hub-web';
-        storeDialog.setAttribute('aria-labelledby','kg-store-title');
-        setHTML(storeDialog,`
-          <header class="kg-store-head"><h2 id="kg-store-title">在线内容商店</h2><button type="button" autofocus>关闭商店</button></header>
-          <div class="kg-store-scroll"><div class="kg-store-content">正在加载商店…</div>
+      if (!settingsOpen) openSettings();
+      if (!storePanel) {
+        storePanel = document.createElement('section');
+        storePanel.className = 'kg-store hub-web';
+        storePanel.setAttribute('aria-labelledby','kg-store-title');
+        setHTML(storePanel,`
+          <header class="kg-store-head">
+            <button type="button" class="kg-store-back">‹ 返回</button>
+            <h2 id="kg-store-title">在线内容商店</h2>
+            <button type="button" class="kg-store-close" aria-label="关闭浮窗">✕</button>
+          </header>
+          <div class="kg-store-scroll"><div class="kg-store-content" data-embedded>正在加载商店…</div>
             <details class="kg-store-maintenance" hidden>
               <summary>更新与配色管理</summary>
               <label><input type="checkbox" id="auto-update"> 自动检查更新</label>
@@ -1887,26 +1991,31 @@
               <p><button type="button" id="restore-palette">恢复默认星轨紫配色</button></p>
             </details>
           </div>`);
-        storeDialog.querySelector('header button').onclick = () => storeDialog.close();
-        storeDialog.addEventListener('close', event => {
-          if (event.target === storeDialog) storeOpener?.focus({preventScroll:true});
-        });
-        shadow.appendChild(storeDialog);
+        storePanel.querySelector('.kg-store-back').onclick = storeBack;
+        storePanel.querySelector('.kg-store-close').onclick = () => {
+          closeSettings();
+          if (bubbleVisible) btnOpenSettings.focus({preventScroll:true});
+        };
+        settingsPanel.append(storePanel);
       }
-      if (!storeDialog.open) {
-        storeOpener = opener;
-        storeDialog.showModal();
-      }
+      if (inStore()) return true;
+      const request = ++storeRequest;
+      settingsScroll = settingsPanel.querySelector('.kg-tab-body').scrollTop;
+      storeOpener = opener;
+      settingsPanel.setAttribute('data-store','');
+      adjustSettingsPlacement();
+      storePanel.querySelector('.kg-store-back').focus({preventScroll:true});
       storeOpening ||= (async () => {
-        const scrollHost = storeDialog.querySelector('.kg-store-scroll');
-        const root = storeDialog.querySelector('.kg-store-content');
-        const maintenance = storeDialog.querySelector('.kg-store-maintenance');
+        const scrollHost = storePanel.querySelector('.kg-store-scroll');
+        const root = storePanel.querySelector('.kg-store-content');
+        const maintenance = storePanel.querySelector('.kg-store-maintenance');
         try {
           const response = await fetch(api.getURL('online/content-hub.css'));
           if (!response.ok) throw Error('store stylesheet unavailable');
           const style = document.createElement('style');
           style.textContent = await response.text();
-          storeDialog.prepend(style);
+          storePanel.querySelector('style')?.remove();
+          storePanel.prepend(style);
           storeHub = await window.mountCatstellaStore(root,{maintenance,scrollHost});
           void storeHub.load();
           maintenance.hidden = false;
@@ -1917,8 +2026,9 @@
         }
       })();
       if (!await storeOpening) { storeOpening = null; return false; }
+      if (request !== storeRequest || !inStore()) return false;
       storeHub.filter(['wallpaper','character','theme'].includes(category) ? category : 'all',mode);
-      storeDialog.querySelector('.kg-store-scroll').scrollTop = 0;
+      storePanel.querySelector('.kg-store-scroll').scrollTop = 0;
       return true;
     }
 
@@ -1934,42 +2044,60 @@
       if (spriteImg.src !== fallback) spriteImg.src = fallback;
     });
 
-    let ambientEnabled = config.ambientChatter === true;
-    let ambientTimer, previousAmbient, ambientLine, previousLine;
+    let ambientTimer, ambientLine, previousLine, ambientScope;
     const quietAmbient = () => {
       clearTimeout(ambientTimer);
       if (ambientLine && currentLine === ambientLine) paintDialogue(previousLine);
       ambientLine = null;
     };
     const Chatter = window.CatstellaChatter;
+    const pickPat = Chatter?.createPatPicker();
     const chatter = Chatter && new Chatter({
       allowed: () => widgetEnabled && bubbleVisible && !settingsOpen && !pointer &&
         !isHiddenByDesktopPriority() && !document.hidden && document.hasFocus() &&
-        trackerStatus === 'idle' && !statusLine,
-      speak: () => {
-        previousAmbient = Chatter.pickLine(previousAmbient);
+        trackerStatus === 'idle' && dialogueCategory === 'idle' && !statusLine &&
+        !(bridgeState?.online && ['model-running','model-waiting'].includes(bridgeState.desktop?.modelActivity?.kind)),
+      pick: () => {
+        const offer = pickPat(config);
+        if (offer) return { text: getDialogue(offer.category), fields: offer.fields };
+        if (english) {
+          const pool = english.lines.ambient?.[ambientPeriod(new Date().getHours())];
+          if (!pool?.length) return getDialogue('idle');
+          const choices = pool.filter(text => text !== chatter.lastLine);
+          return choices[Math.floor(Math.random() * choices.length)] || pool[0];
+        }
+        // The shared idle scheduler chooses a regular line when this returns undefined.
+      },
+      speak: line => {
         previousLine = currentLine;
-        ambientLine = { template: previousAmbient };
+        ambientLine = typeof line === 'string' ? {template:line} : {template:line.text,fields:line.fields};
         paintDialogue(ambientLine);
         ambientTimer = setTimeout(quietAmbient, 4500);
       }
     });
     const resetChatter = () => { quietAmbient(); chatter?.reset(); };
-    if (chatter) {
-      document.addEventListener('pointerdown', resetChatter, { capture: true, passive: true });
-      document.addEventListener('keydown', resetChatter, { capture: true, passive: true });
-      document.addEventListener('visibilitychange', resetChatter);
-      window.addEventListener('blur', resetChatter);
-      window.addEventListener('focus', resetChatter);
-      chatter.configure(ambientEnabled);
-    }
+    const configureChatter = enabled => {
+      if (!chatter || chatter.enabled === enabled) return;
+      chatter.configure(enabled);
+      ambientScope?.abort();
+      ambientScope = null;
+      if (!enabled) { quietAmbient(); return; }
+      ambientScope = new AbortController();
+      const { signal } = ambientScope;
+      document.addEventListener('pointerdown', resetChatter, {capture:true, passive:true, signal});
+      document.addEventListener('keydown', resetChatter, {capture:true, passive:true, signal});
+      document.addEventListener('visibilitychange', resetChatter, {signal});
+      window.addEventListener('blur', resetChatter, {signal});
+      window.addEventListener('focus', resetChatter, {signal});
+    };
+    configureChatter(config.ambientChatter === true);
 
     function nextDialogue() {
       clearTimeout(statusTimer);
       statusLine = statusSource = null;
       const line = getDialogue(dialogueCategory);
       paintDialogue({ template: line });
-      if (shyLines.has(line)) pet.show('shy', 'dialogue');
+      if (english ? english.expressionTags.shy.includes(line) : shyLines.has(line)) pet.show('shy', 'dialogue');
     }
 
     function showStatusLine(category, duration = 0, fields, source = 'web') {
@@ -1977,7 +2105,7 @@
       clearTimeout(statusTimer);
       if (statusSource === 'agy' && source !== 'agy') lastAgyTalkKey = null;
       statusSource = source;
-      statusLine = { template: getDialogue(category), fields };
+      statusLine = { category, template: getDialogue(category), fields };
       paintDialogue(statusLine);
       if (duration) statusTimer = setTimeout(() => {
         clearStatusLine();
@@ -2007,7 +2135,7 @@
         return;
       }
       if (!widgetEnabled || trackerStatus !== 'idle' || !bubbleVisible || settingsOpen || document.hidden ||
-          isHiddenByDesktopPriority() || (statusLine && statusSource !== 'agy' && statusSource !== 'pat')) return;
+          isHiddenByDesktopPriority() || (statusLine && statusSource !== 'agy')) return;
       const key = `${kind}:${stepIndex}:${expiresAt}`;
       if (key === lastAgyTalkKey) return;
       lastAgyTalkKey = key;
@@ -2016,7 +2144,6 @@
 
     let touchFeedback, sparkFeedback, sparkReduced, lastTalkClick = -Infinity;
     const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
-    const headPatDialogue = new window.CatstellaHeadPatDialogue();
     const touchSpark = wrapper.querySelector('.kimino-touch-spark');
     const replay = animation => { animation.currentTime = 0; animation.play(); };
     function showHeadFeedback(x, y) {
@@ -2046,11 +2173,8 @@
       } else replay(sparkFeedback);
     }
     async function recordHeadPat() {
-      const result = await api.sendMessage({ type: 'KG_HEAD_PAT' });
-      const available = trackerStatus === 'idle' && !statusLine && !settingsOpen && bubbleVisible &&
-        widgetEnabled && !isHiddenByDesktopPriority() && !document.hidden;
-      const offer = headPatDialogue.next(result,available);
-      if (offer) showStatusLine(offer.category,5500,offer.fields,'pat');
+      // Only committed storage changes feed idle dialogue, including taps in other tabs.
+      try { await api.sendMessage({ type: 'KG_HEAD_PAT' }); } catch {}
     }
     function activate(head) {
       if (settingsOpen) closeSettings();
@@ -2215,8 +2339,7 @@
         kgManifestCache = {
           wallpapers: [{ id: 'gemini-character-sheet-v1', name: '星语 · 星幕夜话', src: 'assets/wallpapers/gemini-sheet.webp' }],
           characters: [
-            { id: 'gemini-star-v1', name: '星语', preview: 'assets/characters/gemini-star-v1/idle.webp' },
-            { id: 'lin-cat', name: '霓音', preview: 'assets/characters/lin-cat/idle.webp' }
+            { id: 'gemini-star-v1', name: '星语', preview: 'assets/characters/gemini-star-v1/idle.webp' }
           ]
         };
       }
@@ -2239,6 +2362,7 @@
     const wallTransition = settingsPanel.querySelector('#kg-wallpaper-transition');
     const wallpaperSettings = window.KiminoWallpaperSettings;
     const blurSlider = settingsPanel.querySelector('#kg-wallpaper-blur');
+    const languageSelect = settingsPanel.querySelector('#kg-dialogue-locale');
     const honorificSelect = settingsPanel.querySelector('#kg-honorific-mode');
     const honorificInput = settingsPanel.querySelector('#kg-honorific-name');
     const kgValBlur = settingsPanel.querySelector('.kg-val-blur');
@@ -2258,7 +2382,7 @@
       'enabled', 'skinStyle', 'skinEnabled', 'quotaView', 'quotaDisplay', 'syncAgyUsage', 'showAgyQuotaInCompact', 'bubbleVisible', 'chatTint', 'chatOpacity', 'replyOpacity', 'syncChatStyle', 'ambientChatter', 'soundEnabled', 'widgetScale',
       'wallpaperOpacity', 'wallpaperBlur', 'character', 'wallpaperId', 'customWallpapers',
       'webWallpaperSlideshow','webWallpaperInterval','webWallpaperCycle','webWallpaperFit','webWallpaperTransition',
-      'userHonorificMode', 'customHonorific',
+      'dialogueLocale', 'userHonorificMode', 'customHonorific',
       'syncCharacter', 'syncWallpaper', 'petDisplayMode', 'agyBridgeState', 'agySyncedWallpaper'
     ];
     const appearanceOf = state => JSON.stringify([state?.online, state?.desktop?.characterPack,
@@ -2313,6 +2437,7 @@
         paintQuota(latestTrackerSnapshot);updateVisibilityAndBridgeUI();
         settingsPanel.querySelector('#kg-quota-style').value = st.quotaView === 'compact' ? 'compact' : 'classic';
         settingsPanel.querySelector('.kg-compact-agy-row').hidden = st.quotaView !== 'compact';
+        languageSelect.value = st.dialogueLocale === 'en-US' ? 'en-US' : 'zh-CN';
         honorificSelect.value = readHonorificMode(st.userHonorificMode);
         settingsPanel.querySelector('#kg-honorific-custom').hidden = honorificSelect.value !== 'custom';
         if (shadow.activeElement !== honorificInput) honorificInput.value = readHonorificName(st.customHonorific);
@@ -2368,8 +2493,7 @@
         if (chGrid) {
           chGrid.textContent = '';
           const builtIn = man.characters && man.characters.length ? man.characters : [
-            { id: 'gemini-star-v1', name: '星语', preview: 'assets/characters/gemini-star-v1/idle.webp' },
-            { id: 'lin-cat', name: '霓音', preview: 'assets/characters/lin-cat/idle.webp' }
+            { id: 'gemini-star-v1', name: '星语', preview: 'assets/characters/gemini-star-v1/idle.webp' }
           ];
           const chars = [...builtIn, ...Object.entries(onlineCharacterPacks).map(([id, pack]) => ({
             id, name: pack.name, description: pack.description, preview: pack.frames.idle, downloaded: true
@@ -2566,17 +2690,21 @@
 
     // 面板外部点击与 Esc 收起
     const closePanelFromOutside = (e) => {
-      if (!settingsOpen || storeDialog?.open) return;
+      if (!settingsOpen) return;
       const path = e.composedPath ? e.composedPath() : [];
       if (path.includes(settingsPanel) || path.includes(btnOpenSettings)) return;
       closeSettings();
     };
     document.addEventListener('click', closePanelFromOutside, true);
     window.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape' && settingsOpen && !storeDialog?.open) {
-        closeSettings();
-        if (bubbleVisible) btnOpenSettings.focus();
+      if (e.key !== 'Escape' || !settingsOpen || e.isComposing || e.defaultPrevented) return;
+      if (inStore()) {
+        e.preventDefault();
+        storeBack();
+        return;
       }
+      closeSettings();
+      if (bubbleVisible) btnOpenSettings.focus({preventScroll:true});
     });
 
     if (btnOpenSettings) {
@@ -2611,7 +2739,7 @@
             await api.storageSet({seenOnlineUpdates:[...new Set([...seen,...updates.map(item => item.revision)])].slice(-180)});
             onlineUpdates = [];
             button.hidden = true;
-            storeOpener = settingsPanel.querySelector('.kg-open-online:not(.kg-online-notice)');
+            if (storeOpener === button) storeOpener = settingsPanel.querySelector('.kg-tab-pane.active .kg-open-online');
           }
         });
       });
@@ -2715,6 +2843,7 @@
       quotaSelect.addEventListener('change', () => void saveLocal({ quotaView: quotaSelect.value }));
       const quotaDisplaySelect = settingsPanel.querySelector('#kg-quota-display');
       quotaDisplaySelect.addEventListener('change', () => void saveLocal({ quotaDisplay: quotaDisplaySelect.value }));
+      languageSelect.addEventListener('change', () => void saveLocal({ dialogueLocale: languageSelect.value }));
       honorificSelect.addEventListener('change', () => void saveLocal({ userHonorificMode: honorificSelect.value }));
       honorificInput.addEventListener('change', () => {
         honorificInput.value = readHonorificName(honorificInput.value);
@@ -2883,6 +3012,12 @@
       const isFocused = !document.hidden && document.hasFocus();
       api.sendMessage({
         type: 'KG_TAB_HEARTBEAT',
+        sentAt: Date.now(),
+        scope: window.__KIMINO_TRACKER__?.currentScope,
+        quotaAt: latestTrackerSnapshot?.realQuota?.fiveFetchedAt,
+        weekQuotaAt: latestTrackerSnapshot?.realQuota?.weeklyFetchedAt,
+        resetAt: latestTrackerSnapshot?.realQuota?.fiveResetEpoch,
+        weekResetAt: latestTrackerSnapshot?.realQuota?.weeklyResetEpoch,
         active: isFocused,
         visible: !document.hidden,
         webQuota: buildWebQuotaPayload(latestTrackerSnapshot)
@@ -3017,7 +3152,9 @@
 
     api.onChanged((changes, area) => {
       if (area === 'local') {
-        if (Object.keys(changes).every(key => ['headPatTotal','headPatToday','headPatDay'].includes(key))) return;
+        const patKeys = ['headPatTotal','headPatToday','headPatDay'];
+        for (const key of patKeys) if (changes[key]) config[key] = changes[key].newValue;
+        if (Object.keys(changes).every(key => patKeys.includes(key))) return;
         if (changes.character) {
           localCharacter = changes.character.newValue || 'gemini-star-v1';
         }
@@ -3034,6 +3171,18 @@
           bridgeState = changes.agyBridgeState.newValue || null;
         }
         if (changes.syncInteraction) syncInteraction = changes.syncInteraction.newValue !== false;
+        if (changes.dialogueLocale) {
+          const locale = changes.dialogueLocale.newValue;
+          void loadDialogue(locale).then(applied => {
+            if (!applied) return;
+            quietAmbient();
+            if (statusLine) {
+              statusLine.template = getDialogue(statusLine.category);
+              paintDialogue(statusLine);
+            } else paintDialogue({ template: getDialogue(dialogueCategory) });
+            if (locale === 'en-US' && !english) reportSettings('英文台词载入失败，暂用中文。');
+          });
+        }
         if (changes.userHonorificMode) honorificMode = readHonorificMode(changes.userHonorificMode.newValue);
         if (changes.customHonorific) honorificName = readHonorificName(changes.customHonorific.newValue);
         if (changes.agyBridgeState || changes.syncInteraction || changes.userHonorificMode || changes.customHonorific) paintDialogue();
@@ -3051,11 +3200,7 @@
           widgetScale = changes.widgetScale.newValue;
           spriteImg.style.width = `${widgetScale}px`;
         }
-        if (changes.ambientChatter) {
-          ambientEnabled = changes.ambientChatter.newValue === true;
-          chatter?.configure(ambientEnabled);
-          if (!ambientEnabled) quietAmbient();
-        }
+        if (changes.ambientChatter) configureChatter(changes.ambientChatter.newValue === true);
         if (changes.bubbleVisible || changes.enabled || changes.petDisplayMode || isHiddenByDesktopPriority()) quietAmbient();
         if (changes.bubbleVisible !== undefined) {
           bubbleVisible = !!changes.bubbleVisible.newValue;

@@ -33,6 +33,13 @@
     '### 参考资料（可选）','- 可公开分享的截图或示例链接：'].join('\n');
   window.mountCatstellaHub = (root, {call, selection, use, openSource, onCount, previewWallpaper, scrollHost, currentTheme}) => {
     root.classList.add('catstella-hub');
+    const embedded = root.hasAttribute('data-embedded');
+    function present(panel) {
+      if (!embedded) return panel.showModal();
+      panel.show();
+      scroller.scrollTop = 0;
+      panel.querySelector('.hub-close, .hub-imm-close')?.focus({preventScroll:true});
+    }
     const search = el('input', 'hub-search');
     search.type = 'search'; search.placeholder = '搜索名称、作者或素材'; search.setAttribute('aria-label', '搜索内容');
     const views = el('div','hub-filters'), filters = el('nav','hub-tabs'), tools = el('div','hub-tools');
@@ -46,11 +53,17 @@
     const immersiveDialog = el('dialog','hub-immersive');
     immersiveDialog.setAttribute('aria-labelledby','hub-imm-title');
     const header = el('div','hub-tools');
-    header.append(el('div','hub-eyebrow','CATSTELLA HUB · 测试版'), button('适配请求', () => {
+    header.append(el('div','hub-eyebrow','CATSTELLA HUB · 测试版'), button('适配请求', event => {
       issueDraft.href = issueUrl;
       issueText.value = issueTemplate;
       issueStatus.textContent = '';
-      issueDialog.showModal();
+      const opener = event.currentTarget, top = scroller.scrollTop;
+      present(issueDialog);
+      issueDialog.addEventListener('close', () => {
+        if (!root.getClientRects().length) return;
+        scroller.scrollTop = top;
+        opener.focus({preventScroll:true});
+      }, {once:true});
     }), button('刷新目录', () => void load(true)));
     tools.append(views,search);
     notice.classList.add('hub-notice');
@@ -65,7 +78,7 @@
     const issueStatus = el('span','hub-issue-status'); issueStatus.setAttribute('role','status');
     const issueHead = el('div','hub-detail-head');
     const issueHeading = el('h2','','适配请求指引'); issueHeading.id = 'hub-issue-title';
-    const issueClose = button('关闭',() => issueDialog.close(),'hub-close'); issueClose.autofocus = true;
+    const issueClose = button(embedded ? '返回列表' : '关闭',() => issueDialog.close(),'hub-close'); issueClose.autofocus = true;
     issueHead.append(issueHeading,issueClose);
     const issueBody = el('div','hub-issue-body');
     const issueCopy = button('复制模板',async () => {
@@ -78,7 +91,6 @@
       issueText,issueActions);
     issueDialog.setAttribute('aria-labelledby','hub-issue-title');
     issueDialog.append(issueHead,issueBody);
-    issueDialog.addEventListener('close',() => { const target = cards.get(current?.id)?.open; target?.focus({preventScroll:true}); },{once:false});
     root.replaceChildren(header,filters,hero,tools,status,grid,notice,dialog,issueDialog,immersiveDialog);
     let entries = [], view = 'all', kind = 'all', current, currentIndex = 0, busy = false, loaded = false, pending;
     let gridMotion, dialogMotion, closing = false, shownPicture, modal, featuredEntry, banner, catalogOnline = false, searchFrame;
@@ -255,11 +267,11 @@
       return b;
     }
     function show(entry, opener) {
-      if (dialog.open || closing) return;
+      if (dialog.open || modal || closing) return;
       const scrollTop = scroller.scrollTop;
       current = entry; currentIndex = opener === banner?.opener ? banner.index : 0; shownPicture = null;
       mountDetail(entry);
-      dialog.showModal();
+      present(dialog);
       banner?.rotation.sync();
       dialogMotion = reveal(dialog, 9, 230);
       dialog.addEventListener('close',() => {
@@ -267,6 +279,7 @@
         modal?.rotation?.dispose();
         current = modal = null; closing = false; dialogMotion = null;
         banner?.rotation.sync();
+        if (embedded && !root.getClientRects().length) return;
         const fallback = cards.get(entry.id)?.open;
         const target = opener?.isConnected && !opener.closest('[hidden]') ? opener :
           fallback?.isConnected ? fallback : views.querySelector('[aria-pressed=true]');
@@ -278,7 +291,7 @@
       if (closing || !dialog.open) return;
       if (immersiveDialog.open) immersiveDialog.close();
       closing = true;
-      if (!motionAllowed()) { dialog.close(); return; }
+      if (embedded || !motionAllowed()) { dialog.close(); return; }
       const opacity = getComputedStyle(dialog).opacity;
       dialogMotion?.cancel();
       dialogMotion = dialog.animate([{opacity},{opacity:0,transform:'translateY(7px)'}],
@@ -433,7 +446,13 @@
         });
         immState = { stage, wall, scrim, mockChat, kind, hdBadge, title, credit, source, nav, prev, next, counter, apply };
       }
-      immersiveDialog.showModal();
+      if (embedded) {
+        const top = scroller.scrollTop;
+        immersiveDialog.addEventListener('close', () => {
+          if (dialog.open) scroller.scrollTop = top;
+        }, {once:true});
+      }
+      present(immersiveDialog);
       syncImmersive();
     }
     function mountDetail(entry) {
@@ -442,7 +461,7 @@
       const headTools = el('div','hub-detail-head-tools');
       const hdBadge = el('span','hub-hd-badge','HD 原图'); hdBadge.hidden = true;
       const immOpen = button('⛶ 沉浸预览', openImmersive); immOpen.hidden = entry.kind !== 'wallpaper';
-      const close = button('关闭',closeDetail,'hub-close'); close.autofocus = true;
+      const close = button(embedded ? '返回列表' : '关闭',closeDetail,'hub-close'); close.autofocus = true;
       headTools.append(hdBadge,immOpen,close);
       top.append(heading,headTools);
       const split = el('div','hub-detail-split');

@@ -1,4 +1,26 @@
-/* Catstella · Popup 样式 */
+/* Catstella · Popup 样式 (Bento HUD 对齐) */
+
+:root {
+  --pop-panel: #191820;
+  --pop-card: #22202B;
+  --pop-card-2: #2A2836;
+  --pop-ink: #F3F2F7;
+  --pop-soft: #9E9BAE;
+  --pop-line: #39364A;
+  --pop-accent: #A78BFA;
+}
+
+@media (prefers-color-scheme: light) {
+  :root {
+    --pop-panel: #ECEAE6;
+    --pop-card: #F3F1ED;
+    --pop-card-2: #FAF9F6;
+    --pop-ink: #1C1B20;
+    --pop-soft: #6C6974;
+    --pop-line: #D4D0C8;
+    --pop-accent: #7C3AED;
+  }
+}
 
 * {
   box-sizing: border-box;
@@ -7,19 +29,19 @@
 }
 
 body {
-  width: 340px;
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif;
-  background: linear-gradient(165deg, #1a1330 0%, #110c20 100%);
-  color: #ede9fe;
+  width: 344px;
+  font-family: "Inter", "Segoe UI", "Microsoft YaHei UI", system-ui, sans-serif;
+  background: var(--pop-panel);
+  color: var(--pop-ink);
   font-size: 12.5px;
   user-select: none;
 }
 
 .popup-container {
-  padding: 15px;
+  padding: 14px;
   display: flex;
   flex-direction: column;
-  gap: 11px;
+  gap: 10px;
 }
 
 .popup-header {
@@ -27,14 +49,13 @@ body {
   align-items: center;
   gap: 10px;
   padding-bottom: 10px;
-  border-bottom: 1px solid rgba(185, 155, 234, 0.2);
+  border-bottom: 1px solid var(--pop-line);
 }
 
 .header-logo {
-  width: 38px;
-  height: 38px;
+  width: 36px;
+  height: 36px;
   border-radius: 10px;
-  box-shadow: 0 4px 12px rgba(167, 139, 250, 0.35);
 }
 
 .header-info {
@@ -50,38 +71,38 @@ body {
 }
 
 .header-title {
-  font-size: 14.5px;
+  font-size: 14px;
   font-weight: 700;
-  color: #f3e8ff;
+  color: var(--pop-ink);
 }
 
 .bridge-pill {
   font-size: 10px;
   padding: 2px 7px;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.08);
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  color: #cbd5e1;
+  background: var(--pop-card-2);
+  border: 1px solid var(--pop-line);
+  color: var(--pop-soft);
   font-weight: 600;
   white-space: nowrap;
 }
 
 .bridge-pill.online {
-  background: rgba(16, 185, 129, 0.18);
-  border-color: rgba(52, 211, 153, 0.42);
-  color: #a7f3d0;
+  background: rgba(16, 185, 129, 0.16);
+  border-color: rgba(16, 185, 129, 0.42);
+  color: #10b981;
 }
 
 .header-subtitle {
   font-size: 11px;
-  color: #a78bfa;
+  color: var(--pop-accent);
   margin-top: 2px;
 }
 
 .section-group {
-  background: rgba(28, 22, 46, 0.72);
-  border: 1px solid rgba(185, 155, 234, 0.18);
-  border-radius: 13px;
+  background: var(--pop-card);
+  border: 1px solid var(--pop-line);
+  border-radius: 14px;
   padding: 10px 12px;
   display: flex;
   flex-direction: column;
@@ -91,8 +112,8 @@ body {
 .group-title {
   font-size: 11px;
   font-weight: 700;
-  color: #d8b4fe;
-  letter-spacing: 0.3px;
+  color: var(--pop-ink);
+  letter-spacing: 0.2px;
 }
 
 .setting-item {

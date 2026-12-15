@@ -323,6 +323,7 @@ async function main() {
         const root = document.documentElement;
         root.dataset.kgEngine = 'gecko';
         const res = {
+          shadows: ['.user-query-bubble-with-background','model-response'].map(s => readStyle(document.querySelector(s)).boxShadow),
           cardBlur: readStyle(document.querySelector('model-response')).backdropFilter,
           composerBlur: readStyle(document.querySelector('input-area-v2')).backdropFilter
         };
@@ -330,7 +331,26 @@ async function main() {
         return res;
       });
       assert.equal(geckoOffload.cardBlur, 'none');
+      assert.deepEqual(geckoOffload.shadows, ['none', 'none']);
       assert.equal(geckoOffload.composerBlur, 'none');
+      const filters = await page.evaluate(() => {
+        const banner = document.createElement('div');
+        banner.className = 'inline-upgrade-banner-row';
+        document.body.append(banner);
+        const root = document.documentElement;
+        root.dataset.kiminoStyle = 'solid';
+        const result = ['chromium', 'gecko'].flatMap(engine => {
+          root.dataset.kgEngine = engine;
+          return [banner, document.querySelector('[aria-label="复制提示"]'),
+            document.querySelector('model-response'), document.querySelector('input-area-v2')]
+            .map(node => readStyle(node).backdropFilter);
+        });
+        delete root.dataset.kgEngine;
+        delete root.dataset.kiminoStyle;
+        banner.remove();
+        return result;
+      });
+      assert.deepEqual(filters, Array(8).fill('none'), 'solid mode leaves no per-button or pinned backdrop');
       assert.equal(await page.locator('pre').first().evaluate(el => readStyle(el).backdropFilter), 'none');
       await page.evaluate(() => {
         document.querySelector('[data-kg-copy-toast]').remove();
@@ -412,9 +432,14 @@ async function main() {
     await page.evaluate(() => window.changeSkin(false));
     await page.waitForTimeout(150);
     assert.equal(await page.locator('html').evaluate(el => el.classList.contains('kimino-dream-active')), false);
-    assert.equal(await page.locator('model-response').first().getAttribute('style'), '');
+    assert.equal(await page.locator('model-response').first().getAttribute('style'), null);
+    assert.equal(await page.locator('#kimino-static-fade').count(), 0);
+    assert.equal(await page.locator('html').evaluate(el => el.style.getPropertyValue('--kg-column-width')), '');
     assert.equal(await page.locator('model-response').nth(1).evaluate(el => el.style.maxWidth), '680px');
-    await page.evaluate(() => { document.querySelector('.chat-history').append(window.makeTurn(61)); window.changeSkin(true); });
+    await page.evaluate(() => { document.querySelector('.chat-history').append(window.makeTurn(61)); });
+    await page.waitForTimeout(140);
+    assert.equal(await page.locator('model-response').last().getAttribute('data-kg'), null, 'native mode does no annotation');
+    await page.evaluate(() => window.changeSkin(true));
     await page.setViewportSize({ width: 1365, height: 900 });
     await page.waitForTimeout(250);
     assert.equal(await page.locator('model-response').last().getAttribute('data-kg'), 'card');
@@ -443,6 +468,53 @@ async function main() {
     assert.equal(await page.locator('#kimino-static-fade').evaluate(el => el.style.cssText), oldMask, 'fade plane must remain static while content scrolls');
     assert.equal(await page.evaluate(() => { window.scrollStyleObserver.disconnect(); return window.scrollStyleWrites; }), 0, 'scroll must not rewrite any element styles');
     assert.equal(await page.locator('model-response').first().evaluate(el => el.style.getPropertyValue('mask-image')), '');
+    // Virtualized chats add controls while scrolling. No whole-column scan, sync layout or
+    // style mutation should be necessary, regardless of refresh rate or machine speed.
+    const stream = await page.evaluate(async () => {
+      const scroller = document.querySelector('.chat-history');
+      const cards = [...scroller.querySelectorAll('model-response')];
+      const rect = Element.prototype.getBoundingClientRect;
+      const all = Document.prototype.querySelectorAll;
+      let reads = 0, scans = 0, writes = 0;
+      const watch = new MutationObserver(rows => { writes += rows.length; });
+      watch.observe(document.documentElement, { subtree: true, attributes: true, attributeFilter: ['style'] });
+      const intervals = [];
+      try {
+        Element.prototype.getBoundingClientRect = function () { reads++; return rect.call(this); };
+        Document.prototype.querySelectorAll = function (s) { if (s.includes('model-response')) scans++; return all.call(this, s); };
+        let last;
+        for (let i = 0; i < 100; i++) {
+          const now = await new Promise(requestAnimationFrame);
+          if (last) intervals.push(now - last);
+          last = now;
+          scroller.scrollTop += 35;
+          if (i % 4 === 0) {
+            const button = document.createElement('button');
+            button.setAttribute('aria-label', 'Show more');
+            cards[i / 4].append(button);
+          }
+        }
+        await new Promise(resolve => setTimeout(resolve, 150));
+        return { scans, reads, writes, frames: intervals.length, p95: intervals.sort((a, b) => a - b)[94],
+          slow: intervals.filter(n => n >= 30).length, marked: cards[24].lastChild.hasAttribute('data-kg-expand-btn') };
+      } finally {
+        Element.prototype.getBoundingClientRect = rect;
+        Document.prototype.querySelectorAll = all;
+        watch.disconnect();
+      }
+    });
+    console.log('scroll + streaming', stream);
+    assert.deepEqual([stream.scans, stream.reads, stream.writes, stream.marked], [0, 0, 0, true]);
+    await page.locator('user-query').first().evaluate(node => { node.style.width = '646px'; });
+    await page.waitForFunction(() => document.documentElement.style.getPropertyValue('--kg-column-width') === '646px');
+    assert.equal(await page.locator('model-response').nth(1).evaluate(el => el.getBoundingClientRect().width), 646);
+    assert.equal(await page.locator('model-response').nth(1).evaluate(el => el.style.maxWidth), '680px');
+    await page.evaluate(() => {
+      document.querySelector('.chat-history').append(window.makeTurn(63));
+      document.querySelector('user-query').remove();
+    });
+    await page.waitForFunction(() => document.documentElement.style.getPropertyValue('--kg-column-width') === '720px');
+    assert.equal(await page.locator('model-response').last().evaluate(el => el.getBoundingClientRect().width), 720);
     await page.locator('bard-sidenav').evaluate(el => { el.style.width = '280px'; });
     await page.waitForTimeout(200);
     assert.equal(await page.locator('#kimino-dream-wallpaper').evaluate(el => el.style.left),

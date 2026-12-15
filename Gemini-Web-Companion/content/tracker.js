@@ -11,10 +11,18 @@
     ['five', 'currentUsagePercent', 'currentResetTime', 'fiveResetEpoch'],
     ['weekly', 'weeklyUsagePercent', 'weeklyResetTime', 'weeklyResetEpoch']
   ];
+  const messageSelectors = [
+    'user-query, .user-query, [data-test-id="user-query"]',
+    'model-response, [data-test-id="model-response"]',
+    'details, .thought-container, [data-test-id="thinking-process"]'
+  ];
+  const messageSelector = messageSelectors.join(',');
+
   class KiminoTracker {
     constructor() {
       this.listeners = new Set();
       this.currentChatId = this.extractChatId();
+      this.currentScope = this.accountScope();
       this.config = {
         argonMaxSafeTurns: 12,
         argonMaxSafeTokens: 35000
@@ -52,7 +60,6 @@
       this._lastHintScan = 0;
       this._lastHintSignature = '';
       this._lastDialogScan = 0;
-      this._lastMetricsScan = 0;
       this._scrapeTimer = null;
       this._lastLedgerAt = 0;   // 用量账本刷新节流
       this._ledgerInFlight = false;
@@ -66,13 +73,9 @@
     async init() {
       const api = window.KIMINO_API;
       try {
-        const cfg = await api.storageGet(['argonMaxSafeTurns', 'argonMaxSafeTokens', 'cachedRealQuota']);
+        const cfg = await api.storageGet(['argonMaxSafeTurns', 'argonMaxSafeTokens']);
         if (cfg.argonMaxSafeTurns) this.config.argonMaxSafeTurns = cfg.argonMaxSafeTurns;
         if (cfg.argonMaxSafeTokens) this.config.argonMaxSafeTokens = cfg.argonMaxSafeTokens;
-        if (cfg.cachedRealQuota && Date.now() - cfg.cachedRealQuota.fetchedAt < 1000 * 60 * 60 * 4) {
-          this.sessionData.realQuota = { ...this.sessionData.realQuota, ...cfg.cachedRealQuota };
-          this.notify();
-        }
       } catch (e) { /* 缓存读取失败不影响实时嗅探 */ }
 
       this.initNetworkListener();
@@ -82,22 +85,24 @@
       this.startCountdownTimer();
       this.startQuotaRefreshLoop();
       // 页面载入即刻强制拉取一次最新官方账本（零延迟，杜绝旧缓存）
-      this.refreshUsageLedger('page-load', true);
+      if (!document.hidden) this.refreshUsageLedger('page-load', true);
       this.startUsagePageScraper();
-      // storage.onChanged：其他标签页（隐藏用量兜底页等）写入的账本数据实时并入本页
-      try {
-        api.onChanged((changes, area) => {
-          if (area !== 'local' || !changes.cachedRealQuota || !changes.cachedRealQuota.newValue) return;
-          const incoming = changes.cachedRealQuota.newValue;
-          const cur = this.sessionData.realQuota;
-          if (cur.fetchedAt && (incoming.fetchedAt || 0) <= cur.fetchedAt) return; // 只接受更新的数据
-          this.mergeQuota(incoming);
-          this.notify();
-          console.log('[Catstella] 已并入其他页面的额度账本更新:', incoming.currentUsagePercent ?? '?', '%');
-        });
-      } catch (e) {}
+      // Fallback results go only to the requesting tab, never to shared storage.
+      api.raw?.runtime?.onMessage?.addListener(message => {
+        if (message?.type !== 'KG_USAGE_RESULT' || message.scope !== this.accountScope()) return;
+        const q = message.quota;
+        if (!Number.isFinite(q?.fetchedAt) || q.fetchedAt <= (this.sessionData.realQuota.fetchedAt || 0)) return;
+        this.mergeQuota(q);
+        this.notify();
+      });
       // 启动后先立刻嗅探一轮，避免冷启动空白
       setTimeout(() => { this.scheduleScrape(true); }, 800);
+    }
+
+    accountScope() {
+      const loc = window.location || {};
+      return loc.pathname?.match(/^\/u\/(\d{1,4})(?:\/|$)/)?.[1]
+        ?? loc.search?.match(/[?&]authuser=(\d{1,4})(?:&|$)/)?.[1] ?? '';
     }
 
     extractChatId() {
@@ -264,7 +269,8 @@
       }
       if (this._ledgerInFlight) return;
       const path = (typeof window !== 'undefined' && window.location && window.location.pathname) || (typeof location !== 'undefined' && location.pathname) || '';
-      if (path === '/usage' && reason !== 'after-reset' && reason !== 'widget') return; // 平时直接读取本页 DOM；主动刷新或到点时重新读取服务端
+      const scope = this.accountScope();
+      if (/^\/(?:u\/\d+\/)?usage\/?$/.test(path) && reason !== 'after-reset' && reason !== 'widget') return; // 平时直接读取本页 DOM；主动刷新或到点时重新读取服务端
       if (this._ledgerPendingTimer) {
         clearTimeout(this._ledgerPendingTimer);
         this._ledgerPendingTimer = null;
@@ -276,11 +282,12 @@
         for (let attempt = 0; attempt < 3; attempt++) {
           if (attempt > 0) await new Promise((r) => setTimeout(r, attempt === 1 ? 800 : 2000));
           try {
-            const res = await fetch('/usage', { credentials: 'include', cache: 'no-store' });
+            const res = await fetch(scope ? '/usage?authuser=' + scope : '/usage', { credentials: 'include', cache: 'no-store' });
             if (!res.ok) throw new Error('HTTP ' + res.status);
             const html = await res.text();
             const info = this.parseUsageLedgerHtml(html);
             if (!info) throw new Error('parse-failed');
+            if (scope !== this.accountScope()) return;
             const confirmed = this.applyUsageLedger(info, reason);
             this._lastLedgerAt = Date.now(); // 成功才计入节流
             this._ledgerFailCount = 0;
@@ -302,11 +309,12 @@
           try {
             const rt = (window.KIMINO_API && window.KIMINO_API.raw && window.KIMINO_API.raw.runtime) ||
               (typeof chrome !== 'undefined' ? chrome.runtime : null);
-            if (rt && rt.sendMessage) rt.sendMessage({ type: 'KG_USAGE_FALLBACK' });
+            if (rt && rt.sendMessage) rt.sendMessage({ type: 'KG_USAGE_FALLBACK', scope });
           } catch (e) {}
         }
       } finally {
         this._ledgerInFlight = false;
+        if (scope !== this.accountScope() && !document.hidden) this.refreshUsageLedger('page-load', true);
       }
     }
 
@@ -447,7 +455,9 @@
 
     startQuotaRefreshLoop() {
       // The page-load refresh is already issued by init(); keep one periodic source.
-      setInterval(() => this.refreshUsageLedger('periodic'), 5 * 60 * 1000);
+      setInterval(() => {
+        if (!document.hidden) this.refreshUsageLedger('periodic');
+      }, 5 * 60 * 1000);
     }
 
     // ============ /usage 路由自身的 DOM 抓取 ============
@@ -457,7 +467,7 @@
     //     由本抓取器读数并通知后台关闭 —— Edge/老环境账本 fetch 失败时的保底链路。
     startUsagePageScraper() {
       const path = (typeof window !== 'undefined' && window.location && window.location.pathname) || (typeof location !== 'undefined' && location.pathname) || '';
-      if (path !== '/usage') return;
+      if (!/^\/(?:u\/\d+\/)?usage\/?$/.test(path)) return;
       let attempts = 0;
       const timer = setInterval(() => {
         attempts++;
@@ -489,7 +499,7 @@
             try {
               const rt = (window.KIMINO_API && window.KIMINO_API.raw && window.KIMINO_API.raw.runtime) ||
                 (typeof chrome !== 'undefined' ? chrome.runtime : null);
-              if (rt && rt.sendMessage) rt.sendMessage({ type: 'KG_USAGE_FALLBACK_DONE' });
+              if (rt && rt.sendMessage) rt.sendMessage({ type: 'KG_USAGE_FALLBACK_DONE', scope: this.accountScope(), quota: this.sessionData.realQuota });
             } catch (e) {}
             clearInterval(timer);
             console.log('[Catstella] 已从用量页 DOM 同步官方配额（兜底链路）');
@@ -501,23 +511,37 @@
     }
 
     initDomObserver() {
-      const observer = new MutationObserver(() => this.scheduleScrape());
-
+      const observer = new MutationObserver(records => {
+        if (document.hidden) return;
+        if (this._metrics && !this.markChangedMessages(records)) return;
+        this.scheduleScrape();
+      });
+      this._messageObserver = observer;
       const startObserve = () => {
-        const target = document.body;
-        if (target) {
-          observer.observe(target, { childList: true, subtree: true, characterData: true });
-          this.scheduleScrape(true);
-        } else {
-          setTimeout(startObserve, 500);
-        }
+        if (document.hidden || !document.body) return;
+        observer.observe(document.body, {
+          childList: true, subtree: true, characterData: true,
+          attributes: true, attributeFilter: ['class', 'data-test-id']
+        });
+        this.scheduleScrape(true);
       };
-
       if (document.readyState === 'loading') {
-        document.addEventListener('DOMContentLoaded', startObserve);
-      } else {
+        document.addEventListener('DOMContentLoaded', startObserve, { once: true });
+      } else startObserve();
+
+      document.addEventListener('visibilitychange', () => {
+        observer.disconnect();
+        this._metrics = null;
+        if (this._scrapeTimer) clearTimeout(this._scrapeTimer);
+        this._scrapeTimer = null;
+        if (document.hidden) {
+          this.__turnPending = false;
+          return;
+        }
+        this.checkRoute();
         startObserve();
-      }
+        if (!this._ledgerInFlight && Date.now() - this._lastLedgerAt >= 30000) this.refreshUsageLedger('visible');
+      });
 
       // 30s 安全轮询：兜住无结构性变更时的提示条文案变化 (倒计时跳变等)
       setInterval(() => this.scheduleScrape(true), 30000);
@@ -536,12 +560,14 @@
 
       setInterval(() => {
         try {
-          const uqs = document.querySelectorAll('user-query').length;
-          const mrs = [...document.querySelectorAll('model-response')];
-          const last = mrs[mrs.length - 1];
-          // Completion detection needs content changes, not rendered visibility.
-          // innerText forces layout every 600ms and changes when a reply is collapsed.
-          const text = last ? (last.textContent || '') : '';
+          if (document.hidden) return;
+          if (this._messageObserver) {
+            if (!this._metrics) return;
+            if (this._metrics.dirty.size) this.scanDomMetrics();
+          }
+          const index = this._metrics;
+          const uqs = index ? index.groups[0].sizes.size : document.querySelectorAll('user-query').length;
+          const text = index ? index.replyText : [...document.querySelectorAll('model-response')].pop()?.textContent || '';
           if (uqs > this.__turnLastUq) {
             this.__turnPending = true;
             this.__turnLastUq = uqs;
@@ -562,6 +588,7 @@
 
     // 防抖调度：高频 DOM 突变时 600ms 合并一次，强制模式立即执行
     scheduleScrape(force = false) {
+      if (document.hidden) return;
       if (force) {
         if (this._scrapeTimer) { clearTimeout(this._scrapeTimer); this._scrapeTimer = null; }
         this.runScrapes();
@@ -575,7 +602,8 @@
     }
 
     runScrapes() {
-      try { this.scanDomMetrics(); } catch (e) {}
+      if (document.hidden) return;
+      try { this.scanDomMetrics(); this.detectRateLimitFromDom(); } catch (e) {}
       try { this.sniffResetHintBar(); } catch (e) {}
       try { this.scrapeRealQuotaFromDom(); } catch (e) {}
     }
@@ -635,11 +663,6 @@
           this.sessionData.realQuota.resetSource = 'hint-bar';
           this.sessionData.realQuota.fiveResetEpoch = parsed.resetAt.getTime();
           this.sessionData.resetTimestamp = parsed.resetAt.getTime();
-          try {
-            window.KIMINO_API.storageSet({
-              cachedRealQuota: this.sessionData.realQuota
-            });
-          } catch (e) {}
         }
 
         // 2) 提示条宣告已限流 → 进入限流态
@@ -1048,11 +1071,13 @@
         const canUse = Number.isFinite(data[pct]) && validWindow;
         if (!canUse) {
           next[pct] = previous[pct];
+          next[key + 'FetchedAt'] = previous[key + 'FetchedAt'];
           next[label] = previous[label];
           next[epoch] = previous[epoch];
           if (key === 'five') next.currentResetRaw = previous.currentResetRaw;
         } else {
           if (!hasAfter || after > now) confirmed = true;
+          next[key + 'FetchedAt'] = data[key + 'FetchedAt'] ?? data.fetchedAt ?? now;
           if (expired && hasAfter && after > now) this.sessionData.quotaReset = { cycle: key, at: now };
           next[epoch] = hasAfter ? after : before;
           next[label] = data[label] || previous[label];
@@ -1073,51 +1098,100 @@
       if (!data) return;
       const confirmed = this.mergeQuota({ ...data, isReal: true, fetchedAt: Date.now() });
       this.notify();
-      try {
-        window.KIMINO_API.storageSet({ cachedRealQuota: this.sessionData.realQuota });
-      } catch (e) {}
       console.log('[Catstella] 成功捕获 Google 官方真实额度:', this.sessionData.realQuota);
       return confirmed;
     }
 
+    markChangedMessages(records) {
+      const index = this._metrics;
+      const { dirty, groups } = index;
+      const track = el => {
+        dirty.add(el);
+        if (groups[1].sizes.has(el) || el.matches(messageSelectors[1])) index.orderDirty = true;
+      };
+      let contentChanged = false;
+      const tracked = el => groups.some(group => group.sizes.has(el));
+      const visit = node => {
+        if (node.nodeType !== 1) return;
+        if (tracked(node) || node.matches(messageSelector)) track(node);
+        if (node.childElementCount) node.querySelectorAll(messageSelector).forEach(track);
+      };
+      for (const record of records) {
+        const target = record.target;
+        if (record.type === 'attributes') {
+          if (tracked(target) || target.matches(messageSelector)) track(target);
+          continue;
+        }
+        contentChanged = true;
+        // Text changes can affect both a thought block and its enclosing reply.
+        for (let el = target; el; el = el.parentElement) {
+          if (tracked(el)) dirty.add(el);
+        }
+        record.addedNodes.forEach(visit);
+        record.removedNodes.forEach(visit);
+      }
+      return contentChanged || dirty.size > 0;
+    }
+
     scanDomMetrics() {
-      const now = Date.now();
-      if (now - this._lastMetricsScan < 1200) return; // 1.2s 节流
-      this._lastMetricsScan = now;
-
-      // 1. 用户提问
-      const userQueries = document.querySelectorAll('user-query, .user-query, [data-test-id="user-query"]');
-      let promptChars = 0;
-      userQueries.forEach(el => {
-        promptChars += (el.textContent || '').length;
-      });
-
-      // 2. 模型回答
-      const modelResponses = document.querySelectorAll('model-response, [data-test-id="model-response"]');
-      let outputChars = 0;
-      modelResponses.forEach(el => {
-        outputChars += (el.textContent || '').length;
-      });
-
-      // 3. 思考过程
-      const thinkingBlocks = document.querySelectorAll('details, .thought-container, [data-test-id="thinking-process"]');
-      let thinkingChars = 0;
-      thinkingBlocks.forEach(el => {
-        thinkingChars += (el.textContent || '').length;
-      });
-
-      const turns = Math.max(userQueries.length, modelResponses.length);
-      if (turns !== this.sessionData.turns ||
-          Math.abs(promptChars - this.sessionData.userPromptChars) > 30 ||
-          Math.abs(outputChars - this.sessionData.modelOutputChars) > 30) {
-        this.sessionData.turns = turns;
-        this.sessionData.userPromptChars = promptChars;
-        this.sessionData.modelOutputChars = outputChars;
-        this.sessionData.thinkingChars = thinkingChars;
-        this.notify();
+      if (document.hidden) return;
+      let index = this._metrics;
+      if (!index) {
+        index = { dirty: new Set(), groups: [], last: null, replyText: '' };
+        for (const selector of messageSelectors) {
+          const group = { selector, sizes: new Map(), total: 0 };
+          document.querySelectorAll(selector).forEach(el => {
+            const text = el.textContent || '';
+            group.sizes.set(el, text.length);
+            group.total += text.length;
+            if (selector === messageSelectors[1]) {
+              index.last = el;
+              index.replyText = text;
+            }
+          });
+          index.groups.push(group);
+        }
+        if (this._messageObserver) this._metrics = index;
+      } else {
+        if (!index.dirty.size) return;
+        const replies = index.groups[1].sizes;
+        for (const el of index.dirty) {
+          for (const group of index.groups) {
+            const old = group.sizes.get(el) ?? 0;
+            if (!el.isConnected || !el.matches(group.selector)) {
+              if (group.sizes.delete(el)) group.total -= old;
+              continue;
+            }
+            const text = el.textContent || '';
+            group.sizes.set(el, text.length);
+            group.total += text.length - old;
+            if (group.sizes === replies && el === index.last) index.replyText = text;
+          }
+        }
+        // Re-evaluate document order only when nodes move, appear or disappear.
+        if (index.orderDirty) {
+          index.orderDirty = false;
+          let last = null;
+          for (const el of replies.keys()) {
+            if (!last || (last.compareDocumentPosition(el) & 4)) last = el;
+          }
+          if (last !== index.last) index.replyText = last?.textContent || '';
+          index.last = last;
+        }
+        index.dirty.clear();
       }
 
-      this.detectRateLimitFromDom();
+      const [users, replies, thinking] = index.groups;
+      const turns = Math.max(users.sizes.size, replies.sizes.size);
+      const state = this.sessionData;
+      if (turns !== state.turns || users.total !== state.userPromptChars ||
+          replies.total !== state.modelOutputChars || thinking.total !== state.thinkingChars) {
+        state.turns = turns;
+        state.userPromptChars = users.total;
+        state.modelOutputChars = replies.total;
+        state.thinkingChars = thinking.total;
+        this.notify();
+      }
     }
 
     detectRateLimitFromDom() {
@@ -1150,6 +1224,7 @@
     }
 
     tickQuotaCountdown() {
+      if (document.hidden) return;
       const state = this.sessionData;
       const now = Date.now();
       const expired = quotaCycles.filter(([, , , epoch]) => Number.isFinite(state.realQuota[epoch]) && state.realQuota[epoch] <= now);
@@ -1184,27 +1259,34 @@
     }
 
     initUrlListener() {
-      let lastUrl = window.location.href;
-      setInterval(() => {
-        if (window.location.href !== lastUrl) {
-          lastUrl = window.location.href;
-          const newChatId = this.extractChatId();
-          if (newChatId !== this.currentChatId) {
-            this.currentChatId = newChatId;
-            this.sessionData.chatId = newChatId;
-            this.sessionData.turns = 0;
-            this.sessionData.userPromptChars = 0;
-            this.sessionData.modelOutputChars = 0;
-            this.sessionData.thinkingChars = 0;
-            this.sessionData.promptTokensEst = 0;
-            this.sessionData.outputTokensEst = 0;
-            this.sessionData.thinkingTokensEst = 0;
-            this.sessionData.totalTokensEst = 0;
-            this.notify();
-            setTimeout(() => this.scheduleScrape(true), 600);
-          }
-        }
-      }, 800);
+      setInterval(() => { if (!document.hidden) this.checkRoute(); }, 800);
+    }
+
+    checkRoute() {
+      const newChatId = this.extractChatId();
+      const scope = this.accountScope();
+      if (newChatId === this.currentChatId && scope === this.currentScope) return;
+      if (scope !== this.currentScope) {
+        this.currentScope = scope;
+        this.sessionData.realQuota = {};
+        this.sessionData.rateLimited = false;
+        this.sessionData.resetTimestamp = null;
+        this.sessionData.resetCountdownText = '';
+        this._lastLedgerAt = 0;
+        this.refreshUsageLedger('page-load', true);
+      }
+      this.currentChatId = newChatId;
+      this._metrics = null;
+      this.__turnLastUq = -1;
+      this.__turnLastText = '';
+      this.__turnPending = false;
+      Object.assign(this.sessionData, {
+        chatId: newChatId, turns: 0, userPromptChars: 0, modelOutputChars: 0,
+        thinkingChars: 0, promptTokensEst: 0, outputTokensEst: 0,
+        thinkingTokensEst: 0, totalTokensEst: 0
+      });
+      this.notify();
+      this.scheduleScrape();
     }
   }
 
