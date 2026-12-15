@@ -21,7 +21,6 @@ mod startup;
 mod state;
 mod transcript;
 mod third_party;
-mod usage_window;
 
 use companion_bridge::BridgeSyncEffect;
 use foreground::ForegroundUpdate;
@@ -317,7 +316,6 @@ fn broadcast_snapshot(app: &AppHandle, app_state: &SharedApp) {
     if let Some(settings) = app.get_webview_window("settings") {
         let _ = settings.emit("widget://snapshot", &snap);
     }
-    usage_window::notify(app, &snap);
 }
 
 fn sync_tray_checks(app: &AppHandle, app_state: &SharedApp) {
@@ -903,9 +901,6 @@ fn apply_settings_patch(
     }
 
     let updated = app_state.update_settings_transactional(&effective_patch, false)?;
-    if effective_patch.get("usagePopup").is_some_and(|v| v == "compact") {
-        usage_window::close(app);
-    }
     if pie_menu::SETTING_KEYS.iter().any(|key| effective_patch.contains_key(*key)) {
         notify_host_changed(app);
     }
@@ -966,6 +961,27 @@ fn widget_get(window: WebviewWindow, state: State<'_, Arc<SharedApp>>) -> Result
         return Err("forbidden window".into());
     }
     Ok(state.build_snapshot())
+}
+
+// The hover card and its settings preview only need bounded, anonymized
+// session totals. Do not add the full history to every widget snapshot.
+fn can_read_usage(label: &str, s: &Map<String, Value>) -> bool {
+    s.get("usagePopup").and_then(Value::as_str) == Some("detail")
+        && (label == "settings" || (label == "pet"
+            && s.get("sideQuotaEnabled").and_then(Value::as_bool) != Some(false)
+            && s.get("clickThrough").and_then(Value::as_bool) != Some(true)))
+}
+
+#[tauri::command]
+async fn widget_usage_sessions(
+    window: WebviewWindow,
+    state: State<'_, Arc<SharedApp>>,
+) -> Result<Value, String> {
+    let rt = state.runtime.lock().unwrap();
+    if !can_read_usage(window.label(), &rt.settings) {
+        return Err("usage details unavailable".into());
+    }
+    Ok(rt.ledger.recent_sessions(now_ms() as i64))
 }
 
 #[tauri::command]
@@ -1302,12 +1318,6 @@ async fn widget_command(
     };
     match action.as_str() {
         "settings" => settings_window::open_settings(&app, &state, ""),
-        "usage-open" | "usage-web" => {
-            let st = Arc::clone(state.inner());
-            let web = action == "usage-web";
-            tauri::async_runtime::spawn_blocking(move || usage_window::open(app, st, web))
-                .await.map_err(|e| e.to_string())??;
-        }
         "settings-ready" => settings_window::show_ready_settings(&app),
         "settings-close" => settings_window::close_settings(&app),
         "settings-minimize" => settings_window::minimize_settings(&app),
@@ -1344,7 +1354,6 @@ async fn widget_command(
         "reset" => reset_widget(&app, &state, &pet),
         "factory-reset" => {
             if state.reset_to_defaults(true).is_ok() {
-                usage_window::close(&app);
                 schedule_slideshow(&app, &state);
                 notify_host_changed(&app);
                 place_window_desktop(&state, &pet, None);
@@ -1442,7 +1451,10 @@ fn local_theme_action(state: &SharedApp, action: &str, payload: Option<Value>) -
     let root = state.runtime.lock().unwrap().third_party_dir.clone();
     match action {
         "themes-list" => Ok(json!({"items":third_party::list(&root)})),
-        "themes-open" => Ok(json!({"ok":online::open_directory(&root)})),
+        "themes-open" => {
+            third_party::ensure_root(&root)?;
+            Ok(json!({"ok":online::open_directory(&root)}))
+        }
         "themes-import" => third_party::import(&root, &payload),
         "themes-check" => {
             let theme = third_party::load(&root, payload["id"].as_str().ok_or("缺少主题 ID")?)?;
@@ -1704,7 +1716,7 @@ fn widget_drag(
     phase: String,
     dx: Option<f64>,
     dy: Option<f64>,
-) -> Result<(), String> {
+) -> Result<bool, String> {
     if window.label() != "pet" {
         return Err("forbidden window".into());
     }
@@ -1715,7 +1727,7 @@ fn widget_drag(
         dx.unwrap_or(0.0),
         dy.unwrap_or(0.0),
     );
-    Ok(())
+    Ok(phase == "start" && foreground::is_left_button_down() && foreground::get_cursor_pos_phys().is_some())
 }
 
 #[tauri::command]
@@ -2644,7 +2656,7 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             widget_get,
-            usage_window::usage_panel,
+            widget_usage_sessions,
             widget_save,
             widget_bubble_preference,
             widget_ready,
@@ -3077,6 +3089,23 @@ fn main() {
     stop_host_orchestrator(&exit_handle);
     let now = now_ms() as i64;
     let _ = shared.runtime.lock().unwrap().ledger.save(now);
+}
+
+#[test]
+fn usage_details_require_an_enabled_gauge_or_its_settings_preview() {
+    let mut s = Map::new();
+    assert!(!can_read_usage("pet", &s));
+    s.insert("usagePopup".into(), json!("compact"));
+    assert!(!can_read_usage("settings", &s));
+    s.insert("usagePopup".into(), json!("detail"));
+    assert!(can_read_usage("pet", &s));
+    assert!(!can_read_usage("usage", &s));
+    s.insert("clickThrough".into(), json!(true));
+    assert!(!can_read_usage("pet", &s));
+    s.insert("clickThrough".into(), json!(false));
+    s.insert("sideQuotaEnabled".into(), json!(false));
+    assert!(!can_read_usage("pet", &s));
+    assert!(can_read_usage("settings", &s));
 }
 
 #[cfg(test)]

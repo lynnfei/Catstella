@@ -5,27 +5,36 @@ const test = require('node:test');
 const vm = require('node:vm');
 
 const raw = fs.readFileSync(path.join(__dirname, '../src-tauri/src/pie-menu-host.js'), 'utf8');
-const {hit, sector, panelPosition, inCorridor, modelInfo, thinkingFor, insertAt, shortcutAllowed} =
+const {cardLayout, panelPosition, inCorridor, modelInfo, thinkingFor, insertAt, shortcutAllowed} =
   vm.runInNewContext('(' + raw + ')(null)');
 
-test('fixed circle separates cardinal sectors, annulus and the 38 px neutral zone', () => {
-  assert.deepEqual([[0,-90],[90,0],[0,90],[-90,0]].map(([x,y])=>hit(x,y)), [0,1,2,3]);
-  assert.equal(hit(38,0), -1);
-  assert.equal(hit(38.01,0), 1);
-  assert.equal(hit(160,0), 1);
-  assert.equal(hit(160.01,0), -1);
-  for (let i=0;i<4;i++) assert.match(sector(i), / A160 160 0 0 1 /);
-});
-
-test('subpanel stays inside corners and narrow views and has a noncommitting corridor', () => {
-  for (const [x,y] of [[2,2],[378,2],[2,238],[378,238]]) {
-    for (let category=0;category<4;category++) {
-      const {left,top} = panelPosition(x,y,category,380,240,224,205);
-      assert.ok(left >= 8 && left + 224 <= 372 && top >= 8 && top + 205 <= 232);
+test('marking cards keep the cardinal pattern and clear the 38px origin at every edge', () => {
+  const centre=cardLayout(400,300,800,600);
+  assert.equal(centre.mode,'cross');
+  assert.deepEqual(Array.from(centre.cards.slice(0,4),r=>[r.left+50,r.top+21]),
+    [[400,220],[500,300],[400,380],[300,300]]);
+  for (const [width,height] of [[800,600],[328,597],[380,240],[300,500],[1366,768]]) {
+    for (const x of [1,45,width/2,width-45,width-1]) for (const y of [1,36,height/2,height-36,height-1]) {
+      const layout=cardLayout(x,y,width,height);
+      for (const c of layout.cards) {
+        assert.ok(c.left>=8 && c.top>=8 && c.left+c.width<=width-8 && c.top+c.height<=height-8);
+        const distance=Math.hypot(Math.max(c.left-x,x-c.left-c.width,0),Math.max(c.top-y,y-c.top-c.height,0));
+        assert.ok(distance>=38,JSON.stringify({x,y,width,height,c}));
+      }
+      for(let i=0;i<4;i++){
+        const q=panelPosition(layout,i,width,height,Math.min(346,width-16),300);
+        assert.ok(q.left>=8 && q.top>=8 && q.left+q.width<=width-8 && q.top+q.height<=height-8);
+      }
     }
   }
-  assert.equal(inCorridor({x:140,y:40},{x:100,y:40},{left:180,right:300,top:20,bottom:100}),true);
-  assert.equal(inCorridor({x:140,y:100},{x:100,y:40},{left:180,right:300,top:20,bottom:100}),false);
+});
+
+test('the path to either end of the panel is protected even through the origin', () => {
+  const box={left:8,right:320,top:270,bottom:590}, anchor={x:164,y:70};
+  for(const x of [10,164,318]) for(let i=1;i<=10;i++){
+    assert.equal(inCorridor({x:164+(x-164)*i/10,y:70+200*i/10},anchor,box),true);
+  }
+  assert.equal(inCorridor({x:260,y:80},anchor,box),false);
 });
 
 test('all model strategies use exact matches or deterministic closest available levels', () => {
@@ -35,7 +44,9 @@ test('all model strategies use exact matches or deterministic closest available 
   assert.equal(thinkingFor('keep','low','high','Claude Sonnet',history,levels),'medium');
   assert.equal(thinkingFor('restore',null,'high','Claude Sonnet',history,levels),'low');
   assert.equal(thinkingFor('restore',null,'high','Gemini',history,levels),'medium');
-  assert.equal(thinkingFor('restore',null,null,'Gemini',history,['high','auto']),'auto');
+  assert.equal(thinkingFor('restore',null,null,'Gemini',history,['high','auto']),null);
+  assert.equal(thinkingFor('pair','high','medium','Gemini',history,['low','medium']),null);
+  assert.equal(thinkingFor('keep',null,null,'Gemini',history,['low','medium']),null);
   assert.equal(thinkingFor('keep',null,'high','Claude Sonnet',history,[]),null);
   const parsed = modelInfo('Model, current: Claude Sonnet 4.6 (Extra High). Applies to /btw and later messages');
   assert.equal(parsed.model,'Claude Sonnet 4.6');

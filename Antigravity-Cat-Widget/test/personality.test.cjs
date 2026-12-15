@@ -5,6 +5,35 @@ const {PetBehavior}=require('../src/renderer/pet-behavior.js');
 const {ModelActivity}=require('../src/domain/model-activity.cjs');
 const {hostPlacement,ForegroundMonitor}=require('../src/domain/host-visibility.cjs');
 const nativeDir=path.join(__dirname,'..','src','native');
+
+test('English pools preserve production placeholders, forms and expression tags',()=>{
+ const zh=require('../assets/dialogue/zh-CN.json'),en=require('../assets/dialogue/en-US.json');
+ const {formatLine}=require('../src/renderer/personality.js');
+ const text=row=>row.text||row;
+ const vars=row=>(text(row).match(/\{[^}]+\}/g)||[]).sort();
+ const voice=new Personality(en.lines,()=>0,en.expressionTags);
+ let total=0;
+ function check(a,b){
+  if(!Array.isArray(a)){
+   for(const [key,list] of Object.entries(a))check(list.lines||list,b[key].lines||b[key]);
+   return;
+  }
+  assert.ok(b.length>=a.length);
+  total+=b.length;
+  b.forEach(row=>assert.ok(text(row).trim()&&!/[一-龥]/.test(text(row))));
+  a.forEach((row,i)=>{
+   assert.deepEqual(vars(b[i]),vars(row));
+   if(typeof row==='object')assert.deepEqual({...b[i],text:row.text},row);
+   if(zh.expressionTags.shy.includes(text(row)))assert.equal(voice.expressionFor(text(b[i])),'shy');
+  });
+ }
+ check(zh.lines,en.lines);
+ assert.equal(total,355);
+ assert.equal(en.lines.future,undefined);
+ assert.equal(formatLine('{user} #{step}',{locale:'en-US'},{step:0}),'human #0');
+ assert.equal(formatLine('{user}',{locale:'en-US',mode:'custom',name:'星星'}),'星星');
+ assert.ok(en.lines.ambient.morning.includes(voice.sayAmbient('',new Date(2026,11,13,7))));
+});
 const hasLegacyNativeHelper=process.platform==='win32'&&fs.existsSync(nativeDir)&&fs.readdirSync(nativeDir).some(name=>/^ForegroundHost.*\.exe$/i.test(name));
 test('native heartbeat stays live while stationary and stale helper is replaced',async t=>{
  if(!hasLegacyNativeHelper){t.skip('legacy C# ForegroundHost*.exe helper not built');return;}

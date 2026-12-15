@@ -56,6 +56,9 @@ html,body{margin:0;width:100%;height:100%;overflow:hidden;background:transparent
 .agy-art[data-facing="left"] .agy-face{transform:rotateY(180deg)}
 .agy-art[data-reduced-motion="true"] .agy-face{transition:none}
 .agy-art .agy-phrase{font-size:23px;line-height:1.45}
+@media (max-width:320px){
+ .agy-art .agy-phrase:lang(en){font-size:21px;line-height:1.32}
+}
 
 .quota-label{display:flex;justify-content:space-between;font-size:13px;color:#7753aa;margin-top:5px}
 .quota-reset{display:block;font-size:10px;color:#9b7cc6;font-weight:normal;opacity:0.88;margin:-2px 0 2px 0;text-align:left}

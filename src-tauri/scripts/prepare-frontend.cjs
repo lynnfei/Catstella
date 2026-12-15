@@ -78,6 +78,10 @@ function patchStagedIndexHtml() {
     "img-src 'self' file:;",
     "img-src 'self' data: http://127.0.0.1:*;"
   );
+  html = replaceRequired(html, "</head>",
+    '<link rel="stylesheet" href="hud-base.css"><link rel="stylesheet" href="usage.css"></head>');
+  html = replaceRequired(html, '<script src="renderer.cjs"></script>',
+    '<script src="usage-metrics.js"></script><script src="usage.js"></script><script src="renderer.cjs"></script>');
   if (!html.includes('src="tauri-widget-api.js"')) {
     html = replaceRequired(html,
       '<script src="personality.js"></script>',
@@ -96,7 +100,7 @@ function replaceRequired(text, target, replacement, label = target) {
 
 function stageHudSettingsFiles() {
   const hudRoot = path.join(tauriRoot, "settings-hud");
-  for (const name of ["hud-base.css", "settings.html", "settings.css", "settings.js", "usage.html", "usage.css", "usage.js", "usage-metrics.js"]) {
+  for (const name of ["hud-base.css", "settings.html", "settings.css", "settings.js", "usage.css", "usage.js", "usage-metrics.js"]) {
     const src = path.join(hudRoot, name);
     if (!fs.existsSync(src)) {
       throw new Error(`Missing HUD settings asset: ${src}`);

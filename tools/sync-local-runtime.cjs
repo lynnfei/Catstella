@@ -2,7 +2,6 @@
 // or replacing its browser extension directory (and therefore its browser ID).
 const fs = require('node:fs');
 const path = require('node:path');
-const { stripByokUi } = require('./release-payload.cjs');
 const { detectWebCompanion } = require('./web-companion-path.cjs');
 const { writeOnlineSeed } = require('./online-seed.cjs');
 const root = path.resolve(__dirname, '..');
@@ -36,6 +35,7 @@ function queueSeed(target, key) {
   if (storePreviews) queueTree(seed, target, key, name => /^(wallpapers|catalog\.json|moriyama-catgirl-0[1-9]\.jpg)$/.test(name), /\.(?:jpg|json)$/i);
 }
 if (desktop) {
+  const { stripByokUi } = require('./release-payload.cjs');
   const suite = path.resolve(process.env.LOCALAPPDATA, 'Programs/Catstella/Suite');
   const app = path.join(suite, 'resources/app');
   if (fs.realpathSync(suite).toLowerCase() !== suite.toLowerCase() ||
@@ -90,6 +90,8 @@ if (web) {
   for (const area of ['content','popup','online']) {
     queueTree(path.join(source.base,area),path.join(target,area),path.join(webKey,area));
   }
+  queueTree(path.join(source.base,'assets/dialogue'),path.join(target,'assets/dialogue'),
+    path.join(webKey,'assets/dialogue'), name => name === 'en-US.json');
   queueSeed(path.join(target,'online/seed'),webKey+'/online/seed');
   const dst = path.join(target,'background.js');
   const before = fs.readFileSync(dst), after = fs.readFileSync(path.join(source.base,'background.js'));

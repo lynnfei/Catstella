@@ -1,8 +1,7 @@
-/* Shared by the settings HUD and the on-demand usage window. */
-*, *::before, *::after { box-sizing: border-box; }
+/* Share the HUD palette with the pet tooltip without restyling the pet. */
+:where(html[data-mode]) *, :where(html[data-mode]) *::before, :where(html[data-mode]) *::after { box-sizing: border-box; }
 
-:root,
-html[data-mode="light"] {
+:is(html, .quota-tooltip)[data-mode="light"] {
   --frame: #2B2A30;
   --panel: #ECEAE6;
   --card: #F3F1ED;
@@ -29,7 +28,7 @@ html[data-mode="light"] {
   --sq-tier-crit-2: #ff94ab;
 }
 
-html[data-mode="dark"] {
+:is(html, .quota-tooltip)[data-mode="dark"] {
   --frame: #0E0D12;
   --panel: #191820;
   --card: #22202B;
@@ -46,7 +45,7 @@ html[data-mode="dark"] {
 }
 
 /* Kimino Skin 1: 粉毛基米 (霓音) */
-html[data-skin="pink"] {
+:is(html, .quota-tooltip)[data-skin="pink"] {
   --accent: #E84C93;
   --accent-ink: #FFFFFF;
   --accent-2: #38BDF8;
@@ -55,7 +54,7 @@ html[data-skin="pink"] {
   --peak-beam: rgba(232, 76, 147, 0.16);
 }
 
-html[data-mode="dark"][data-skin="pink"] {
+:is(html, .quota-tooltip)[data-mode="dark"][data-skin="pink"] {
   --accent: #F472B6;
   --accent-ink: #1A0E15;
   --accent-2: #60A5FA;
@@ -65,7 +64,7 @@ html[data-mode="dark"][data-skin="pink"] {
 }
 
 /* Kimino Skin 2: 紫毛基米 (星语) */
-html[data-skin="violet"] {
+:is(html, .quota-tooltip)[data-skin="violet"] {
   --accent: #7C3AED;
   --accent-ink: #FFFFFF;
   --accent-2: #6366F1;
@@ -74,7 +73,7 @@ html[data-skin="violet"] {
   --peak-beam: rgba(124, 58, 237, 0.16);
 }
 
-html[data-mode="dark"][data-skin="violet"] {
+:is(html, .quota-tooltip)[data-mode="dark"][data-skin="violet"] {
   --accent: #A78BFA;
   --accent-ink: #130F21;
   --accent-2: #C084FC;
@@ -83,7 +82,7 @@ html[data-mode="dark"][data-skin="violet"] {
   --peak-beam: rgba(167, 139, 250, 0.20);
 }
 
-html, body {
+html:where([data-mode]), :where(html[data-mode]) body {
   width: 100%;
   height: 100%;
   margin: 0;
@@ -94,4 +93,4 @@ html, body {
   color: var(--ink);
 }
 
-button, input, select { font: inherit; color: inherit; }
+:where(html[data-mode]) :is(button, input, select) { font: inherit; color: inherit; }

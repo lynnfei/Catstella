@@ -64,8 +64,10 @@
     return () => Promise.reject(new Error(`widgetApi.${name}: sealed / unavailable`));
   }
 
+  let dragEpoch = 0, nativeDrag = false;
   root.widgetApi = {
     get: () => invoke("widget_get").then(normalizeSnapshot),
+    usageSessions: () => invoke("widget_usage_sessions"),
     save: (patch) => invoke("widget_save", { patch }).then(normalizeSnapshot),
     rememberBubble: (patch) => {
       void invoke("widget_bubble_preference", { patch }).catch(() => {});
@@ -82,8 +84,14 @@
     command: (action) => invoke("widget_command", { action }).catch(() => {}),
     pointer: (action) => invoke("widget_pointer", { action }),
     drag: (phase, dx = 0, dy = 0) => {
-      void invoke("widget_drag", { phase, dx, dy }).catch(() => {});
+      if (phase === "move" && nativeDrag) return;
+      if (phase !== "move") { dragEpoch++; nativeDrag = false; }
+      const epoch = dragEpoch;
+      void invoke("widget_drag", { phase, dx, dy }).then(active => {
+        if (phase === "start" && epoch === dragEpoch) nativeDrag = active === true;
+      }).catch(() => {});
     },
+    onDragGeometry: cb => subscribeEvent("widget://drag-geometry", cb),
     hit: (active) => {
       void invoke("widget_hit", { active: Boolean(active) }).catch(() => {});
     },

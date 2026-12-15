@@ -1,5 +1,17 @@
 # Catstella Tauri 2 Port — Migration Handoff
 
+## 2026-12-12 · 0.8.0 首次更新暂停点
+
+用户因额度暂停，等明确恢复后再继续。**最新交互要求优先于当前实现和旧截图。**
+
+- 设置 → 用量中直接预览简明、详细两种模式的实际显示效果。详细浮窗用单列，尽量一屏同时看完剩余额度和详细信息，取消当前分标签切换才能看全的设计。
+- **详细模式只用于鼠标悬停在耐力条时出现的窗口。** 点击耐力条的气泡始终保持简明。当前提交仍由点击打开独立详细窗，选择器是缩略图，尚未按新要求修改。恢复后先改这两处，再验证移入、移出、点击互不抢占，窄屏、缩放、冷启动及明暗主题。复用现有数据和渲染逻辑，避免新增轮询。同步更新现有测试对点击行为的旧断言。
+- 桌面工程 `feat/v0.8.0-major`，本轮起点 `4bee0a0`，本地已提交 `1d368e9`（模型名清理、摸头计数移到闲聊）、`fc11177`（详细用量窗）、`74364af`（轮盘视觉）。未提交的共享碎碎念逻辑、粉毛迁移、角色卡与测试留在工作区，含新增 `src/legacy_pink.rs`、`scripts/verify-legacy-pink.cjs`，请勿清理。用量入口见 `src/usage_window.rs`、`settings-hud/usage.*`、`settings-hud/usage-metrics.js`、`settings-hud/settings.*` 和桌宠 renderer。账本有步骤与 token，无可靠费用、上下文上限、实时速度和延迟。
+- 本机旧版霓音已恢复为 `%USERPROFILE%\.antigravity-cat-widget\character-packs\genai-pink` 本地预设，核验 6 帧，没有改现有选择。不要重复迁移或覆盖已有目录。仅恢复已知旧版内嵌 PNG/WebP 和散装目录，新装仅星语。新旧 ID 互认的隔离桌面测试通过。Inno 仅做禁用输出的编译检查，未跑完整安装。
+- 暂停前桌面五项验证通过。前端准备、135 项 JS、HUD、44 项 Rust（另有 1 项联网测试忽略）、release check 均已完成。裸 exe 构建和隔离 WebView2 用量、粉毛、新装测试通过。`verify-step2.cjs --no-memory` 的 `evidence/tauri-step2-verify.json` 记录 04:43 UTC 退出码 0。旧交互结果不能代替新要求回归。
+- **桌面主程序尚未热替换**。旧版备份在仓库 `dist/review-080-first/before/Catstella.exe`，旧 SHA-256 为 `92608608D3F1D31FD44B61B515FA96E556FCA4A8B5A5EF0D22922D9B5E349249`。截图在同级 `hud/`。恢复后按新交互重新准备前端、测试、编译，复核现有安装路径和哈希后再按原要求热更新，保留回退。不要部署暂停前的点击版。不得封包、升版、合入 main、打 tag、发布或动工作台文件。
+- Web 独立分支 `feat/browser-extension` 基线 `df3e7c9`，修改未提交，保留其原有 HANDOFF 调查。Chromium / Firefox 解包目录已同步 5 个内容文件，备份在 `dist/review-080-first/before/web/`。未重载用户浏览器，现有标签页需重载扩展并刷新。Web 30 项单测、浏览器测试、解包目录与隔离 Firefox 162 验证通过。80 轮模拟对话下 Firefox 流式滚动 P95 从 18.2 ms 降至 6.1 ms，Edge 消除全列扫描，未验证真实登录会话。额外布局审计仍有既有 `online/client.js` 预发布版本比较差异。恢复时可复核旧浏览器与新角色 ID 的反向联动。
+
 2026-11-26 Codex 修复接续见第 7 节。第 6 节保留基米原始问题描述，实际验证边界与部署结果以第 7 节为准。
 
 ## 1. Executive Status

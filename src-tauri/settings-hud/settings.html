@@ -8,6 +8,7 @@
   <link rel="stylesheet" href="side-quota.css">
   <link rel="stylesheet" href="hud-base.css">
   <link rel="stylesheet" href="settings.css">
+  <link rel="stylesheet" href="usage.css">
 </head>
 <body>
   <div class="frame" id="settings-app-root">
@@ -54,27 +55,38 @@
           <div class="hud-dots tl" aria-hidden="true"></div>
           <div class="hud-dots tr" aria-hidden="true"></div>
 
-          <div class="hud-top-row">
-            <span class="hud-skin-badge" id="hudSkinBadge">紫毛基米</span>
-            <span class="hud-theme-pill" id="hudThemeBadge">星语紫</span>
+          <div class="hud-pet-view" id="hudPetView">
+            <div class="hud-top-row">
+              <span class="hud-skin-badge" id="hudSkinBadge">紫毛基米</span>
+              <span class="hud-theme-pill" id="hudThemeBadge">星语紫</span>
+            </div>
+
+            <i class="bracket b1" aria-hidden="true"></i>
+            <i class="bracket b2" aria-hidden="true"></i>
+            <i class="bracket b3" aria-hidden="true"></i>
+            <i class="bracket b4" aria-hidden="true"></i>
+
+            <div class="hud-stage" id="hudStage">
+              <div class="hud-sq" id="hudSq" aria-label="旁侧耐力条实时预览"></div>
+              <button type="button" class="cat" id="cat" aria-label="点击逗弄猫猫">
+                <img id="hud-pet-img" alt="基米乃实时预览" decoding="async">
+              </button>
+            </div>
+
+            <div class="bubble" id="bubble">
+              <span class="bubble-model" id="bubbleModel">Gemini</span>
+              <span id="bubbleText">点击右侧任意调节项，左侧实时预览同步生效～</span>
+            </div>
           </div>
 
-          <i class="bracket b1" aria-hidden="true"></i>
-          <i class="bracket b2" aria-hidden="true"></i>
-          <i class="bracket b3" aria-hidden="true"></i>
-          <i class="bracket b4" aria-hidden="true"></i>
-
-          <div class="hud-stage" id="hudStage">
-            <div class="hud-sq" id="hudSq" aria-label="旁侧耐力条实时预览"></div>
-            <button type="button" class="cat" id="cat" aria-label="点击逗弄猫猫">
-              <img id="hud-pet-img" alt="基米乃实时预览" decoding="async">
-            </button>
-          </div>
-
-          <div class="bubble" id="bubble">
-            <span class="bubble-model" id="bubbleModel">Gemini</span>
-            <span id="bubbleText">点击右侧任意调节项，左侧实时预览同步生效～</span>
-          </div>
+          <section class="popup-preview" id="popupPreview" aria-labelledby="popupPreviewLabel" inert>
+            <div class="hud-top-row">
+              <span class="hud-skin-badge" id="popupPreviewLabel">用量浮窗</span>
+              <button type="button" class="hud-theme-pill" id="returnPet" title="返回桌宠 (Esc)">‹ 返回桌宠</button>
+            </div>
+            <div id="popupMount"></div>
+            <small>6 秒无操作后自动返回</small>
+          </section>
         </div>
 
         <div class="pod-hud-foot">
@@ -176,6 +188,13 @@
                 <h3>气泡与音效</h3>
                 <p class="desc" id="ambient-note">空闲时，桌宠会按本地时段换句碎碎念。</p>
                 <label class="row"><span>显示气泡</span><input class="sw" id="bubbleOn" type="checkbox" switch></label>
+                <div class="row">
+                  <span>台词语言</span>
+                  <div class="pillrow" data-group="dialogueLocale" role="group" aria-label="台词语言">
+                    <button type="button" class="pill" data-val="zh-CN">中文</button>
+                    <button type="button" class="pill" data-val="en-US" lang="en">English</button>
+                  </div>
+                </div>
                 <label class="row"><span>空闲自动碎碎念</span><input class="sw" id="ambientChatter" type="checkbox" switch aria-describedby="ambient-note"></label>
                 <div class="row">
                   <span>单轮花费提示</span>
@@ -223,6 +242,7 @@
                 </div>
               </div>
               <div class="walls" id="walls"></div>
+              <button type="button" id="wallMore" class="pill" aria-controls="walls" aria-expanded="false" hidden></button>
             </div>
 
             <section class="card local-theme-card" aria-labelledby="localThemeTitle">
@@ -322,77 +342,26 @@
 
           <!-- 3. 用量频道（多模型实况 + 旁侧耐力计三变体卡 + 手动兜底） -->
           <section class="page" data-p="quota" aria-label="用量与耐力计">
-            <div class="metric-strip">
-              <div><b id="ms-agy5">—</b><small>Gemini 5h</small></div>
-              <div><b id="ms-agy1">—</b><small>Gemini 1w</small></div>
-              <div><b id="ms-claude5">—</b><small>Claude/GPT 5h</small></div>
-              <div><b id="ms-web5">—</b><small>Web 5h</small></div>
-              <div><b id="ms-steps">0</b><small>今日步数</small></div>
-              <button type="button" class="go" id="refreshQuota" title="立即刷新 Antigravity 配额" aria-label="刷新额度">↻</button>
+            <div class="quota-pinned">
+              <div class="metric-strip">
+                <div><b id="ms-agy5">—</b><small>Gemini 5h</small></div>
+                <div><b id="ms-agy1">—</b><small>Gemini 1w</small></div>
+                <div><b id="ms-claude5">—</b><small>Claude/GPT 5h</small></div>
+                <div><b id="ms-web5">—</b><small>Web 5h</small></div>
+                <div><b id="ms-steps">0</b><small>今日步数</small></div>
+                <button type="button" class="go" id="refreshQuota" title="立即刷新 Antigravity 配额" aria-label="刷新额度">↻</button>
+              </div>
             </div>
 
-            <section class="card popup-settings" aria-labelledby="usagePopupTitle">
-              <div class="card-top-row">
-                <div><h3 id="usagePopupTitle">用量浮窗</h3>
-                  <p class="desc" id="popupHint">点击桌宠旁的耐力计时打开</p>
-                </div>
-                <button type="button" class="pill" id="openUsage">打开实况 ↗</button>
-              </div>
-              <div class="popup-choices" role="group" aria-label="选择用量浮窗">
-                <button type="button" data-popup="compact" aria-pressed="true">
-                  <svg viewBox="0 0 84 52" aria-hidden="true">
-                    <path class="mini-panel" d="M13 5H71Q81 5 81 16V31Q81 41 71 41H49L41 49L35 41H13Q3 41 3 31V16Q3 5 13 5Z"/>
-                    <g stroke-linecap="round" stroke-width="4"><path stroke="var(--chip)" d="M16 22H68M16 31H68"/><path stroke="var(--accent)" d="M16 22H58"/><path stroke="var(--accent-2)" d="M16 31H43"/></g>
-                    <rect x="14" y="12" width="20" height="3" rx="1.5" fill="var(--soft)"/>
-                  </svg>
-                  <span><b>简洁气泡</b><small>双周期余量</small></span>
-                </button>
-                <button type="button" data-popup="detail" aria-pressed="false">
-                  <svg viewBox="0 0 84 52" aria-hidden="true">
-                    <rect x="7" y="1" width="70" height="50" rx="8" class="mini-panel"/>
-                    <circle cx="15" cy="8" r="2" fill="var(--accent)"/><path d="M20 8H39M62 8H70" stroke="var(--soft)" stroke-width="2.5" stroke-linecap="round"/>
-                    <rect x="13" y="14" width="27" height="10" rx="3" fill="var(--accent-bg)"/><rect x="44" y="14" width="27" height="10" rx="3" fill="var(--chip)"/>
-                    <path d="M16 41v-6M24 41V31M32 41v-5M40 41V29M48 41V33M56 41V31M64 41V28" stroke="var(--accent)" stroke-width="5" stroke-linecap="round"/>
-                  </svg>
-                  <span><b>详细浮窗</b><small>会话、趋势与额度</small></span>
-                </button>
-              </div>
-            </section>
-
-            <section class="card quota-forecast" aria-labelledby="quotaForecastTitle">
-              <h3 id="quotaForecastTitle">额度燃速与预测 <small id="quotaForecastPool" class="count-chip"></small></h3>
-              <p class="desc">按近 60 分钟实际配额变化估算。活动分布来自本机账本。</p>
-              <div class="forecast-kpis">
-                <div><small>5 小时窗口</small><b id="forecastFive">—</b><span id="forecastFiveDetail">采样中</span></div>
-                <div><small>7 天窗口</small><b id="forecastWeek">—</b><span id="forecastWeekDetail">采样中</span></div>
-                <div><small>今日模型步数</small><b id="forecastToday">0</b><span id="forecastTokens">— Token</span></div>
-              </div>
-              <div id="forecastActivity" class="forecast-activity" role="img" aria-label="近 24 小时活动"></div>
-              <div class="forecast-time"><small>00:00</small><small>近 24 小时 · 本地时段</small><small>23:00</small></div>
-            </section>
-
-            <div class="grid">
-              <div class="card">
-                <span class="ico" aria-hidden="true">∿</span>
-                <h3>双端与多模型配额详情</h3>
-                <p class="desc">Antigravity 实时通道与本机用量账本（只读统计）</p>
-                <div class="row"><span>Gemini Models (5h)</span><strong id="q-gem-5h">—</strong></div>
-                <div class="row"><span>Gemini Models (1w)</span><strong id="q-gem-1w">—</strong></div>
-                <div class="row"><span>Claude / GPT (5h)</span><strong id="q-cg-5h">—</strong></div>
-                <div class="row"><span>Claude / GPT (1w)</span><strong id="q-cg-1w">—</strong></div>
-                <div class="row"><span>Gemini Web 伴侣</span><strong id="q-web-meta">未联动</strong></div>
-                <div class="row"><span>今日累计 Token</span><strong id="q-today-tokens">0</strong></div>
-              </div>
-
-              <div class="card">
+            <div class="grid quota-appearance">
+              <section class="card gauge-settings" aria-labelledby="gaugeTitle">
                 <div class="card-top-row">
                   <div>
-                    <h3>旁侧耐力计</h3>
-                    <p class="desc">点击切换样式，同步反映至左侧 HUD 与桌宠</p>
+                    <h3 id="gaugeTitle">耐力条外观设计</h3>
+                    <p class="desc">样式同步到左侧预览与桌宠</p>
                   </div>
-                  <div id="sqPreview" class="sq-preview" aria-label="耐力计大图预览"></div>
+                  <label class="inline-sw"><span>显示</span><input class="sw" id="sqOn" type="checkbox" switch aria-label="显示旁侧耐力条"></label>
                 </div>
-                <label class="row"><span>显示旁侧用量挂件</span><input class="sw" id="sqOn" type="checkbox" switch></label>
                 <div class="sq-cards" id="sqCards" role="group" aria-label="耐力计三款视觉样式">
                   <button type="button" class="sq-card" data-val="arc">
                     <svg viewBox="0 0 36 48" width="28" height="36" aria-hidden="true">
@@ -442,18 +411,19 @@
                   </div>
                 </div>
                 <div class="row">
-                  <span>尺寸 / 间距</span>
-                  <div class="pillrow">
-                    <div class="pillrow" data-group="sqSize">
-                      <button type="button" class="pill" data-val="sm">小</button>
-                      <button type="button" class="pill" data-val="md">中</button>
-                      <button type="button" class="pill" data-val="lg">大</button>
-                    </div>
-                    <div class="pillrow" data-group="sqDist">
-                      <button type="button" class="pill" data-val="compact">紧</button>
-                      <button type="button" class="pill" data-val="normal">适中</button>
-                      <button type="button" class="pill" data-val="relaxed">松</button>
-                    </div>
+                  <span>尺寸</span>
+                  <div class="pillrow" data-group="sqSize">
+                    <button type="button" class="pill" data-val="sm">小</button>
+                    <button type="button" class="pill" data-val="md">中</button>
+                    <button type="button" class="pill" data-val="lg">大</button>
+                  </div>
+                </div>
+                <div class="row">
+                  <span>间距</span>
+                  <div class="pillrow" data-group="sqDist">
+                    <button type="button" class="pill" data-val="compact">紧</button>
+                    <button type="button" class="pill" data-val="normal">适中</button>
+                    <button type="button" class="pill" data-val="relaxed">松</button>
                   </div>
                 </div>
                 <div class="row">
@@ -477,31 +447,74 @@
                     <label class="sq-color-pick" title="自定义颜色"><input id="sqColor" type="color" value="#7a52db" aria-label="耐力条自定义色"></label>
                   </div>
                 </div>
-                <div class="slider compact-slider">
-                  <span class="float" id="sqOpacityF">100%</span>
-                  <input class="range" id="sqOpacity" type="range" min="40" max="100" step="5" value="100" aria-label="耐力条透明度">
+                <div class="gauge-opacity">
+                  <div id="sqPreview" class="sq-preview" aria-label="耐力条实时预览"></div>
+                  <div class="slider compact-slider">
+                    <span class="float" id="sqOpacityF">100%</span>
+                    <input class="range" id="sqOpacity" type="range" min="40" max="100" step="5" value="100" aria-label="耐力条透明度">
+                  </div>
+                  <div class="big">耐力条透明度 <span><b id="sqOpacityB">100</b>%</span></div>
                 </div>
-                <div class="big">耐力条透明度 <span><b id="sqOpacityB">100</b>%</span></div>
-              </div>
+              </section>
 
-              <div class="card card-full">
-                <span class="ico" aria-hidden="true">✎</span>
-                <h3>手动额度兜底（Antigravity）</h3>
-                <p class="desc">读不到官方模型窗口时以手动数值驱动提示与耐力计预览</p>
-                <label class="row"><span>启用手动额度记录</span><input class="sw" id="manualQuota" type="checkbox" switch></label>
-                <div class="manual-row">
-                  <label>5 小时剩余 % <input id="manual5h" class="hud-input num" type="number" min="0" max="100" value="84"></label>
-                  <label>1 周剩余 % <input id="manual1w" class="hud-input num" type="number" min="0" max="100" value="91"></label>
-                </div>
+              <div class="quota-tools">
+                <section class="card popup-settings" aria-labelledby="usagePopupTitle">
+                  <div class="card-top-row">
+                    <h3 id="usagePopupTitle">用量浮窗</h3>
+                    <div class="popup-choices" role="group" aria-label="耐力条悬停样式" aria-describedby="popupHint">
+                      <button type="button" data-popup="compact" aria-controls="popupPreview" aria-pressed="true">
+                        <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 6h14M3 10h9M3 14h6"/></svg>简明
+                      </button>
+                      <button type="button" data-popup="detail" aria-controls="popupPreview" aria-pressed="false">
+                        <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 15V9m5 6V5m5 10V8m4 7V3"/></svg>详细
+                      </button>
+                    </div>
+                  </div>
+                  <p class="desc" id="popupHint">选择样式在左侧预览，点击耐力条仍显示简明气泡。</p>
+                </section>
+
+                <section class="card quota-breakdown" aria-labelledby="quotaBreakdownTitle">
+                  <h3 id="quotaBreakdownTitle">双端与多模型配额</h3>
+                  <div class="row"><span>Gemini Models (5h)</span><strong id="q-gem-5h">—</strong></div>
+                  <div class="row"><span>Gemini Models (1w)</span><strong id="q-gem-1w">—</strong></div>
+                  <div class="row"><span>Claude / GPT (5h)</span><strong id="q-cg-5h">—</strong></div>
+                  <div class="row"><span>Claude / GPT (1w)</span><strong id="q-cg-1w">—</strong></div>
+                  <div class="row"><span>Gemini Web 伴侣</span><strong id="q-web-meta">未联动</strong></div>
+                  <div class="row"><span>今日累计 Token</span><strong id="q-today-tokens">0</strong></div>
+                </section>
+
+                <section class="card quota-manual" aria-labelledby="manualTitle">
+                  <div class="card-top-row">
+                    <h3 id="manualTitle">手动额度兜底</h3>
+                    <input class="sw" id="manualQuota" type="checkbox" switch aria-label="启用手动额度记录">
+                  </div>
+                  <p class="desc">无法读取 Antigravity 额度时，可手动设置剩余比例。</p>
+                  <div class="manual-row">
+                    <label>5 小时 <input id="manual5h" class="hud-input num" type="number" min="0" max="100" value="84" aria-label="5 小时剩余百分比">%</label>
+                    <label>1 周 <input id="manual1w" class="hud-input num" type="number" min="0" max="100" value="91" aria-label="1 周剩余百分比">%</label>
+                  </div>
+                </section>
               </div>
             </div>
+
+            <section class="card quota-forecast" aria-labelledby="quotaForecastTitle">
+              <h3 id="quotaForecastTitle">额度燃速与预测 <small id="quotaForecastPool" class="count-chip"></small></h3>
+              <p class="desc">按近 60 分钟实际配额变化估算。活动分布来自本机账本。</p>
+              <div class="forecast-kpis">
+                <div><small>5 小时窗口</small><b id="forecastFive">—</b><span id="forecastFiveDetail">采样中</span></div>
+                <div><small>7 天窗口</small><b id="forecastWeek">—</b><span id="forecastWeekDetail">采样中</span></div>
+                <div><small>今日模型步数</small><b id="forecastToday">0</b><span id="forecastTokens">— Token</span></div>
+              </div>
+              <div id="forecastActivity" class="forecast-activity" role="img" aria-label="近 24 小时活动"></div>
+              <div class="forecast-time"><small>00:00</small><small>近 24 小时 · 本地时段</small><small>23:00</small></div>
+            </section>
           </section>
 
           <!-- 4. 连接频道（Antigravity 通道 / 自启联动 / Web 桥接 / 关于重置） -->
           <section class="page" data-p="link" aria-label="宿主连接与档案">
             <section class="card pie-settings" aria-labelledby="pieTitle">
-              <h3 id="pieTitle">Omnitrix 轮盘</h3>
-              <p class="desc">在 Antigravity 内按住快捷键划选，松手确认。Esc 或右键取消。</p>
+              <h3 id="pieTitle">快捷轮盘菜单</h3>
+              <p class="desc">在 Antigravity 内按住快捷键划选，松手确认。Esc 或右键取消，按 S 可选设置。划入模型卡片自动读取分组，移到模型后右划或用方向键选强度。旧版宿主可手动读取。</p>
               <label class="row"><span>启用轮盘</span><input class="sw" id="pieEnabled" type="checkbox" switch></label>
               <label class="row"><span>快捷键</span><select id="pieShortcut">
                 <option value="KeyQ">Alt + Q</option><option value="Space">Alt + Space</option><option value="KeyG">Alt + G</option>
@@ -809,6 +822,7 @@
   <script src="tauri-widget-api.js"></script>
   <script src="side-quota.js"></script>
   <script src="usage-metrics.js"></script>
+  <script src="usage.js"></script>
   <script src="settings.js"></script>
 </body>
 </html>

@@ -1,220 +1,316 @@
-(async () => {
+// The real hover surface and the settings preview use the same DOM and data.
+(() => {
   "use strict";
-  const $ = id => document.getElementById(id);
-  const { tokens, cacheShare, forecast, hourly } = window.CatstellaUsage;
   const side = window.CatstellaSideQuota;
-  const { core, event } = window.__TAURI__;
-  const invoke = action => core.invoke("usage_panel", { action });
-  const html = document.documentElement;
-  const fmt = new Intl.DateTimeFormat("zh-CN", { month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false });
-  const time = value => fmt.format(new Date(value));
-  const parts = t => "输入 " + tokens(t?.input ?? t?.prompt) + " · 缓存 " + tokens(t?.cache) + " · 输出 " + tokens(t?.output);
-  const percent = n => Number.isFinite(n) && n >= 0 && n <= 100 ? Math.round(n) + "%" : "—";
+  const { tokens, cacheShare, forecast, hourly } = window.CatstellaUsage;
   const count = n => Number.isSafeInteger(n) && n >= 0 ? n.toLocaleString() : "—";
-  const mode = value => { html.dataset.mode = value === "dark" ? "dark" : "light"; };
-  try { mode(localStorage.getItem("catstella_hud_mode")); } catch {}
-  window.addEventListener("storage", e => { if (e.key === "catstella_hud_mode") mode(e.newValue); });
-
-  let data, sessionList = [], loadedRevision = -1, pending = false;
-  let tab = location.hash === "#quota" ? "quota" : "session";
-  let lastPayload = "", trendKey = "", pickedStep = null, pageKey = "";
-  const set = (id, value) => {
-    if ($(id).textContent !== String(value)) $(id).textContent = value;
-  };
-  const error = () => set("status", "未能读取，请重新打开");
-  const status = () => set("status", data?.sourceOnline ? "本机账本 · 已连接" : "本机账本 · 离线");
-  const hostMetrics = source => side.resolveSideQuotaMetrics({
-    ...data, settings: { ...data.settings, sideQuotaSource: source }
+  const parts = t => "输入 " + tokens(t?.input ?? t?.prompt) + " · 缓存 " + tokens(t?.cache) + " · 输出 " + tokens(t?.output);
+  const clock = new Intl.DateTimeFormat("zh-CN", {
+    month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23"
   });
-
-  function selectStep(steps, index, lock) {
-    const step = steps[index];
-    if (!step) return;
-    if (lock) pickedStep = index === steps.length - 1 ? null : step.index;
-    [...$("chart").children].forEach((bar, i) => {
-      bar.setAttribute("aria-pressed", String(i === index));
-      bar.tabIndex = i === index ? 0 : -1;
-    });
-    set("stepName", "步骤 #" + step.index + " · " + time(step.at).slice(-5));
-    set("stepTokens", tokens(step.tokens.total) + " Token");
-    set("stepParts", parts(step.tokens));
+  function time(value) {
+    const date = new Date(value);
+    return Number.isFinite(date.getTime()) ? clock.format(date) : "—";
   }
 
-  function renderChart(steps) {
-    const peak = Math.max(1, ...steps.map(s => s.tokens.total ?? 0));
-    const current = steps.findIndex(step => step.index === pickedStep);
-    const focus = $("chart").contains(document.activeElement);
-    const index = current >= 0 ? current : steps.length - 1;
-    $("chart").replaceChildren(...steps.map((step, i) => {
-      const bar = document.createElement("button");
-      const n = step.tokens.total;
-      bar.title = "步骤 #" + step.index + " · " + time(step.at) + " · " + count(n) + " Token";
-      bar.setAttribute("aria-label", bar.title);
-      bar.toggleAttribute("data-missing", !Number.isSafeInteger(n));
-      bar.style.setProperty("--size", Math.max(5, (n || 0) * 100 / peak) + "%");
-      bar.onmouseenter = () => selectStep(steps, i, false);
-      bar.onclick = () => selectStep(steps, i, true);
-      bar.onfocus = () => selectStep(steps, i, false);
-      bar.onkeydown = e => {
-        const next = { ArrowLeft: i - 1, ArrowRight: i + 1, Home: 0, End: steps.length - 1 }[e.key];
-        if (!Number.isInteger(next)) return;
-        e.preventDefault();
-        const target = Math.max(0, Math.min(steps.length - 1, next));
-        selectStep(steps, target, true);
-        $("chart").children[target].focus();
+  function createDetails(tip) {
+    const selector = document.createElement("button");
+    selector.type = "button";
+    selector.className = "usage-shape";
+    tip.querySelector(".quota-tooltip__head").append(selector);
+    const ring = document.createElement("div");
+    ring.className = "usage-ring";
+    ring.setAttribute("aria-hidden","true");
+    tip.querySelector(".quota-tooltip__rows").prepend(ring);
+    const shapeKey = "catstella_usage_shape";
+    let latest;
+    const paintRing = () => {
+      if (tip.dataset.shape !== "ring" || !latest) return;
+      side.updateGaugeMount(ring,"ring","usage-orbit",{
+        fiveHour:latest.fiveHour, weekly:latest.weekly, ghost5h:latest.fiveHour,
+        quotaMode:latest.metricMode, side:"left", orchestrator:latest.modelOrchestrator
+      });
+    };
+    function shape(value) {
+      const round = value === "ring";
+      tip.dataset.shape = round ? "ring" : "rails";
+      selector.textContent = round ? "◉ 双环" : "═ 双轨";
+      selector.title = round ? "外环 5 小时，内环 1 周 · 切换为双轨" : "悬停放大对应轨道 · 切换为双环";
+      selector.setAttribute("aria-label", round ? "切换为双轨" : "切换为双环");
+      if (round) paintRing();
+      else { ring.replaceChildren(); delete ring.dataset.mountedVariant; }
+    }
+    let saved;
+    try { saved = localStorage.getItem(shapeKey); } catch {}
+    shape(saved);
+    selector.onclick = () => {
+      shape(tip.dataset.shape === "ring" ? "rails" : "ring");
+      try { localStorage.setItem(shapeKey, tip.dataset.shape); } catch {}
+    };
+    const panel = document.createElement("div");
+    panel.className = "usage-detail";
+    panel.innerHTML = `
+      <div class="usage-other" hidden></div>
+      <section class="usage-session">
+        <div class="usage-empty">正在读取本机会话…</div>
+        <div class="usage-record" hidden>
+          <div class="usage-line">
+            <strong class="usage-label">最近会话</strong>
+            <span class="usage-time"></span>
+            <div class="usage-switch">
+              <button type="button" aria-label="上一个会话" title="较早的会话" data-session="older"><svg viewBox="0 0 16 16"><path d="m10 3-5 5 5 5"/></svg></button>
+              <button type="button" aria-label="下一个会话" title="较新的会话" data-session="newer"><svg viewBox="0 0 16 16"><path d="m6 3 5 5-5 5"/></svg></button>
+            </div>
+          </div>
+          <div class="usage-line">
+            <span class="usage-total"><b>—</b> Token</span>
+            <span class="usage-count"></span>
+            <span class="usage-hit" title="缓存读取量占总输入量的比例"></span>
+          </div>
+          <div class="usage-line usage-trend"><strong></strong><span></span></div>
+          <div class="usage-chart" role="group" aria-label="每步总 Token，左右方向键切换"></div>
+          <div class="usage-readout">
+            <div class="usage-summary">
+              <div class="usage-mix" role="img"><i></i><i></i><i></i></div>
+              <div class="usage-legend">
+                <span>输入 <b></b></span><span>缓存 <b></b></span><span>输出 <b></b></span>
+              </div>
+            </div>
+            <div class="usage-inspector">
+              <div class="usage-line usage-step"><strong></strong><span></span></div>
+              <div class="usage-parts"></div>
+            </div>
+          </div>
+        </div>
+      </section>
+      <div class="usage-line usage-today"><strong>今日</strong><span></span><b></b></div>
+      <div class="usage-activity" role="img"></div>`;
+    tip.querySelector(".quota-tooltip__foot").before(panel);
+
+    const $ = selector => panel.querySelector(selector);
+    const set = (selector, value) => {
+      const el = $(selector);
+      if (el.textContent !== value) el.textContent = value;
+    };
+    const chart = $(".usage-chart");
+    const older = $('[data-session="older"]'), newer = $('[data-session="newer"]');
+    let items = [], sessionKey = "", renderedKey = "", picked = null, trendKey = "";
+    let requested = -1, loaded = -1, loading = false;
+
+    function renderSteps(steps) {
+      const peak = Math.max(1, ...steps.map(step => step.tokens.total ?? 0));
+      const focused = chart.contains(document.activeElement);
+      const card = $(".usage-record");
+      const selected = () => {
+        const pos = steps.findIndex(step => step.index === picked);
+        return pos < 0 ? steps.length - 1 : pos;
       };
-      return bar;
-    }));
-    $("chart").onmouseleave = () => {
-      const locked = steps.findIndex(step => step.index === pickedStep);
-      selectStep(steps, locked < 0 ? steps.length - 1 : locked, false);
-    };
-    selectStep(steps, index, false);
-    if (focus) $("chart").children[index]?.focus({preventScroll:true});
-  }
-
-  function renderSession() {
-    const entry = sessionList.find(item => item.key === $("sessions").value) || sessionList[0];
-    $("empty").hidden = !!entry;
-    $("sessionData").hidden = !entry;
-    if (!entry) return;
-    if (pageKey !== entry.key) { pickedStep = null; pageKey = entry.key; }
-    const t = entry.tokens;
-    set("total", tokens(t.total));
-    $("total").title = count(t.total) + " Token";
-    set("span", time(entry.last) + " 更新");
-    set("stepTotal", "共 " + count(entry.count) + " 步");
-    set("hit", cacheShare(t.input, t.cache));
-    set("average", Number.isSafeInteger(t.output) && entry.count > 0 ? tokens(Math.round(t.output / entry.count)) : "—");
-    $("mix").setAttribute("aria-label", parts(t));
-    ["input","cache","output"].forEach((key, i) => {
-      set(key, tokens(t[key]));
-      $(key).title = count(t[key]);
-      $("mix").children[i].style.width = t.total > 0 ? t[key] * 100 / t.total + "%" : "0%";
-    });
-    set("chartHint", "最近 " + entry.steps.length + " 步 · 总 Token");
-    renderChart(entry.steps);
-    set("sessionNote", t.total === null ? "部分步骤缺少用量，未补算总数" : "仅统计本机记录的已完成步骤");
-  }
-
-  async function updateSessions() {
-    if (pending || !data || tab !== "session" || loadedRevision === data.ledger.revision) return;
-    pending = true;
-    let success = false;
-    try {
-      const result = await invoke("sessions");
-      const previous = $("sessions").value;
-      sessionList = result.items;
-      loadedRevision = result.revision;
-      $("sessions").replaceChildren(new Option("自动跟随最近会话", ""), ...sessionList.map(s =>
-        new Option(time(s.last) + " · " + s.count + " 步 · " + s.key.slice(0, 4), s.key)
-      ));
-      $("sessions").disabled = !sessionList.length;
-      if (sessionList.some(s => s.key === previous)) $("sessions").value = previous;
-      renderSession();
-      success = true;
-    } catch { error(); }
-    finally { pending = false; }
-    if (success && data.ledger.revision > loadedRevision) void updateSessions();
-  }
-
-  function renderQuota() {
-    const q = data.quotaWindows || {}, ledger = data.ledger;
-    const group = side.resolveHostQuotaPool(q).pool === "claudeGpt" ? "claudeGpt" : "gemini";
-    const manual = data.settings.manualQuota;
-    const host = hostMetrics("agy");
-    const web = hostMetrics("web");
-    const now = Date.now();
-    set("pool", manual ? "手动额度" : (group === "gemini" ? "Gemini" : "Claude / GPT") + " · 剩余");
-    for (const [id, key] of [["five", "fiveHour"], ["week", "weekly"]]) {
-      const metric = host[key];
-      const row = $(id);
-      row.dataset.level = side.levelForPercent(metric);
-      row.querySelector("b").textContent = percent(metric);
-      row.querySelector("i").style.width = (metric ?? 0) + "%";
-      const prediction = forecast(data.quotaForecast?.[group]?.[key], now, manual);
-      const rate = prediction.remaining === null ? "" : prediction.detail;
-      const reset = host[key + "Reset"] || "";
-      row.querySelector("small").textContent = manual ? prediction.detail :
-        metric === null ? "等待读取最新额度" : rate && rate !== "采样中" ? rate : reset || "采样中";
+      function show(i, lock = false) {
+        const step = steps[i];
+        if (!step) return;
+        if (lock) picked = i === steps.length - 1 ? null : step.index;
+        card.toggleAttribute("data-inspect", !!step && (lock || picked !== null || chart.matches(":hover,:focus-within")));
+        for (const bar of chart.children) {
+          const active = bar === chart.children[i];
+          bar.setAttribute("aria-pressed", String(active));
+          bar.tabIndex = active ? 0 : -1;
+        }
+        set(".usage-step strong", "步骤 #" + step.index + " · " + time(step.at).slice(-5));
+        set(".usage-step span", tokens(step.tokens.total) + " Token");
+        set(".usage-parts", parts(step.tokens));
+      }
+      chart.replaceChildren(...steps.map((step, i) => {
+        const bar = document.createElement("button");
+        bar.type = "button";
+        const n = step.tokens.total;
+        bar.setAttribute("aria-label", "步骤 #" + step.index + " · " + time(step.at) + " · " + count(n) + " Token");
+        bar.toggleAttribute("data-missing", !Number.isSafeInteger(n));
+        bar.style.setProperty("--size", Math.max(6, (n || 0) * 100 / peak) + "%");
+        bar.onmouseenter = bar.onfocus = () => show(i);
+        bar.onclick = () => show(i, true);
+        bar.onkeydown = e => {
+          const next = { ArrowLeft: i - 1, ArrowRight: i + 1, Home: 0, End: steps.length - 1 }[e.key];
+          if (!Number.isInteger(next)) return;
+          e.preventDefault();
+          const target = Math.max(0, Math.min(steps.length - 1, next));
+          show(target, true);
+          chart.children[target].focus({ preventScroll: true });
+        };
+        return bar;
+      }));
+      chart.onmouseleave = () => show(selected());
+      chart.onfocusout = () => queueMicrotask(() => {
+        if (!chart.matches(":hover,:focus-within") && picked === null) card.removeAttribute("data-inspect");
+      });
+      show(selected());
+      if (focused) chart.children[selected()]?.focus({ preventScroll: true });
     }
-    set("webState", data.webCompanion?.online ? "已连接" : "未连接");
-    set("webData", "5 小时剩余 " + percent(web.fiveHour) + "　·　7 天剩余 " + percent(web.weekly));
-    set("todayTokens", tokens(ledger.todayTokens?.total) + " Token");
-    set("todaySteps", count(ledger.todaySteps) + " 步");
-    set("date", ledger.date || "");
-    set("todayParts", parts(ledger.todayTokens));
-    const counts = hourly(ledger.activityBuckets);
-    if (trendKey === counts.join(",")) return;
-    trendKey = counts.join(",");
-    const peak = Math.max(1, ...counts);
-    const captions = counts.map((n, i) => i + " 时 · " + n + " 步");
-    $("activity").setAttribute("aria-label", captions.join("，"));
-    $("activity").replaceChildren(...counts.map((n, i) => {
-      const cell = document.createElement("span");
-      cell.style.setProperty("--level", (n ? 15 + 85 * n / peak : 0) + "%");
-      cell.title = captions[i];
-      return cell;
-    }));
-  }
 
-  function showTab(next) {
-    tab = next;
-    for (const btn of document.querySelectorAll("[data-tab]")) {
-      btn.setAttribute("aria-pressed", String(btn.dataset.tab === tab));
-      $(btn.dataset.tab).hidden = btn.dataset.tab !== tab;
+    function renderSession() {
+      const pos = Math.max(0, items.findIndex(item => item.key === sessionKey));
+      const entry = items[pos];
+      $(".usage-empty").hidden = !!entry;
+      $(".usage-record").hidden = !entry;
+      if (!entry) {
+        set(".usage-empty", "暂无会话记录，完成模型步骤后会在这里显示。");
+        return;
+      }
+      if (pos === 0) sessionKey = "";
+      if (renderedKey !== entry.key) {
+        picked = null;
+        renderedKey = entry.key;
+      }
+      const t = entry.tokens;
+      set(".usage-label", (panel.dataset.source === "web" ? "AGY " : "") + (pos ? "历史会话" : "最近会话"));
+      set(".usage-time", time(entry.last) + (items.length > 1 ? " · " + (pos + 1) + "/" + items.length : ""));
+      $(".usage-switch").hidden = items.length < 2;
+      older.disabled = pos === items.length - 1;
+      newer.disabled = pos === 0;
+      set(".usage-total b", tokens(t.total));
+      $(".usage-total").title = t.total == null ? "部分步骤缺少用量，未补算总数" : count(t.total) + " Token";
+      set(".usage-count", count(entry.count) + " 步");
+      set(".usage-hit", "缓存占比 " + cacheShare(t.input, t.cache));
+      $(".usage-mix").setAttribute("aria-label", parts(t));
+      ["input", "cache", "output"].forEach((key, i) => {
+        const label = $(".usage-legend").children[i].querySelector("b");
+        label.textContent = tokens(t[key]);
+        label.title = count(t[key]);
+        $(".usage-mix").children[i].style.width = t.total > 0 ? t[key] * 100 / t.total + "%" : "0%";
+      });
+      set(".usage-trend strong", "近 " + entry.steps.length + " 步 · 悬停查看");
+      const average = Number.isSafeInteger(t.output) && entry.count > 0 ? tokens(Math.round(t.output / entry.count)) : "—";
+      set(".usage-trend span", "平均输出 " + average + " Token / 步");
+      renderSteps(entry.steps);
     }
-    document.querySelector("main").scrollTop = 0;
-    if (!data) return;
-    if (tab === "quota") renderQuota();
-    else void updateSessions();
-  }
+    function changeSession(delta) {
+      const pos = Math.max(0, items.findIndex(item => item.key === sessionKey));
+      const entry = items[pos + delta];
+      if (entry) { sessionKey = entry.key; renderSession(); }
+    }
+    older.onclick = () => changeSession(1);
+    newer.onclick = () => changeSession(-1);
 
-  function render(snapshot) {
-    const signature = JSON.stringify(snapshot);
-    if (signature === lastPayload) return;
-    lastPayload = signature;
-    data = snapshot;
-    const s = data.settings;
-    html.dataset.skin = ["lin-cat","genai-pink"].includes(s.characterPack) ? "pink" : "violet";
-    html.toggleAttribute("data-reduced-motion", !!s.reducedMotion);
-    const online = data.quotaWindows?.online && !data.quotaWindows?.stale;
-    const name = hostMetrics("agy").modelLabel;
-    set("modelName", name);
-    $("modelName").title = "宿主当前模型 · " + name;
-    $("dot").dataset.state = data.waiting ? "waiting" : online ? "online" : "idle";
-    set("state", data.waiting ? "待确认" : data.activity === "model-running" ? "生成中" : online ? "已连接" : "未连接");
-    status();
-    if (tab === "quota") renderQuota();
-    else void updateSessions();
-  }
-
-  $("sessions").onchange = renderSession;
-  for (const button of document.querySelectorAll("[data-tab]")) button.onclick = () => showTab(button.dataset.tab);
-  $("seeQuota").onclick = () => showTab("quota");
-  $("pin").onclick = async () => {
-    const pinned = $("pin").getAttribute("aria-pressed") === "true";
-    try {
-      await invoke(pinned ? "unpin" : "pin");
-      $("pin").setAttribute("aria-pressed", String(!pinned));
-    } catch { error(); }
-  };
-  for (const button of document.querySelectorAll("[data-action]")) {
-    button.onclick = async () => {
+    // Coalesce revisions while a request is in flight. A detached card must
+    // never receive a late response, even if the user has already reopened it.
+    async function readSessions(revision) {
+      requested = revision;
+      if (loading || loaded >= requested) return;
+      loading = true;
       try {
-        await invoke(button.dataset.action);
-        if (button.id === "refresh") set("status", "已请求刷新");
-      } catch { error(); }
-    };
+        const result = await window.widgetApi.usageSessions();
+        if (!panel.isConnected) return;
+        if (result.revision >= requested) {
+          items = result.items;
+          loaded = result.revision;
+          renderSession();
+        }
+      } catch {
+        if (!panel.isConnected) return;
+        $(".usage-record").hidden = true;
+        $(".usage-empty").hidden = false;
+        set(".usage-empty", "暂时无法读取会话记录");
+      } finally {
+        loading = false;
+      }
+      if (panel.isConnected && requested > revision && requested > loaded) void readSessions(requested);
+    }
+
+    function render(snapshot, metrics) {
+      latest = metrics;
+      paintRing();
+      const ledger = snapshot.ledger || {};
+      const web = metrics.source === "web";
+      if (panel.dataset.source !== metrics.source) {
+        panel.dataset.source = metrics.source;
+        if (items.length) renderSession();
+      }
+      const other = side.resolveSideQuotaMetrics({
+        ...snapshot, settings: { ...snapshot.settings, sideQuotaSource: web ? "agy" : "web" }
+      });
+      const secondary = $(".usage-other");
+      secondary.hidden = !web && other.fiveHour == null && other.weekly == null;
+      if (!secondary.hidden) {
+        const name = web ? "Antigravity" : "Gemini Web";
+        set(".usage-other", name + " 剩余　5h " + side.formatPctText(other.fiveHour) + " · 7 天 " + side.formatPctText(other.weekly));
+      }
+      const pool = side.resolveHostQuotaPool(snapshot.quotaWindows).pool;
+      const samples = web || snapshot.settings.manualQuota ? null : snapshot.quotaForecast?.[pool];
+      for (const [suffix, key] of [["5h", "fiveHour"], ["1w", "weekly"]]) {
+        const label = tip.querySelector("#sq-tip-reset-" + suffix);
+        const result = forecast(samples?.[key]);
+        if (metrics[key] == null || result.remaining == null) continue;
+        label.title = result.detail;
+        const rate = result.detail.split(" · ")[0];
+        if (rate !== "采样中") label.textContent = rate + " · " + label.textContent;
+      }
+      set(".usage-today strong", web ? "今日 AGY" : "今日");
+      set(".usage-today span", count(ledger.todaySteps) + " 步");
+      set(".usage-today b", tokens(ledger.todayTokens?.total) + " Token");
+      $(".usage-today").title = parts(ledger.todayTokens);
+      const counts = hourly(ledger.activityBuckets);
+      if (trendKey !== counts.join(",")) {
+        trendKey = counts.join(",");
+        const peak = Math.max(1, ...counts);
+        const captions = counts.map((n, hour) => hour + " 时 · " + n + " 步");
+        $(".usage-activity").setAttribute("aria-label", "近 24 小时活动。" + captions.join("，"));
+        $(".usage-activity").replaceChildren(...counts.map((n, i) => {
+          const cell = document.createElement("i");
+          cell.style.setProperty("--level", (n ? 15 + 85 * n / peak : 0) + "%");
+          cell.title = captions[i];
+          return cell;
+        }));
+      }
+      void readSessions(ledger.revision ?? 0);
+    }
+    return { render, remove() {
+      panel.remove(); selector.remove(); ring.remove(); delete tip.dataset.shape;
+    } };
   }
-  document.addEventListener("keydown", e => {
-    if (e.key === "Escape" && !e.isComposing && !e.defaultPrevented) void invoke("close").catch(error);
-  });
-  showTab(tab);
-  try {
-    await event.listen("widget://usage", e => render(e.payload));
-    await event.listen("widget://usage-quota", () => showTab("quota"));
-    const initial = await invoke("read");
-    if (!data) render(initial);
-  } catch { error(); }
+
+  function createView(tip, { preview = false } = {}) {
+    let details, listening = false, lastRender = "";
+    const setMode = value => { tip.dataset.mode = value === "dark" ? "dark" : "light"; };
+    const onMode = e => { if (e.key === "catstella_hud_mode") setMode(e.newValue); };
+    const clear = () => {
+      details?.remove();
+      details = null;
+      lastRender = "";
+      tip.removeAttribute("data-detail");
+      tip.scrollTop = 0;
+    };
+    function render(snapshot, metrics, detailed) {
+      if (!preview) {
+        if (!listening) {
+          try { setMode(localStorage.getItem("catstella_hud_mode")); } catch { setMode("light"); }
+          window.addEventListener("storage", onMode);
+          listening = true;
+        }
+        tip.dataset.skin = ["lin-cat","genai-pink"].includes(snapshot.settings.characterPack) ? "pink" : "violet";
+      }
+      // Ignore unrelated pet animations, chatter and catalog snapshots.
+      // No independent timer or ledger request while the card is closed.
+      const ledger = snapshot.ledger;
+      const signature = JSON.stringify([metrics, detailed, detailed && [
+        ledger?.revision, ledger?.date, ledger?.todaySteps, ledger?.todayTokens, ledger?.activityBuckets,
+        snapshot.quotaForecast, snapshot.settings.manualQuota, snapshot.webCompanion?.online,
+        snapshot.webCompanion?.quota, metrics.source === "web" && snapshot.quotaWindows
+      ]]);
+      if (signature === lastRender) return;
+      lastRender = signature;
+      side.renderQuotaTooltip(tip, metrics, metrics.metricMode);
+      tip.setAttribute("role", detailed || preview ? "group" : "tooltip");
+      if (detailed) {
+        tip.dataset.detail = "true";
+        details ??= createDetails(tip);
+        details.render(snapshot, metrics);
+      } else if (details) clear();
+    }
+    function close() {
+      if (listening) window.removeEventListener("storage", onMode);
+      listening = false;
+      clear();
+    }
+    return { render, close };
+  }
+  window.CatstellaUsage.createView = createView;
 })();

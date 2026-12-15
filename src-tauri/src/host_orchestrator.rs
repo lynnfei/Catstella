@@ -36,6 +36,7 @@ const INSPECT_SKIN_JS: &str = r#"(() => {
   }
  }
  return {ready:document.readyState,hydrated,themed:!!skin?.status?.().applied,
+  localTheme:!!window.__catstellaLocalVisualTheme,
   owner:skin?.owner,appearance:typeof skin?.updateAppearance === 'function'};
 })()"#;
 
@@ -867,7 +868,20 @@ fn apply_theme_to_client(
     client.evaluate(&expr, 20_000)
 }
 
-const REMOVE_LOCAL_THEME: &str = "window.__catstellaLocalVisualTheme?.remove()";
+const REMOVE_LOCAL_THEME: &str = "(() => { window.__catstellaLocalVisualTheme?.remove(); return !window.__catstellaLocalVisualTheme; })()";
+
+fn remove_local_theme(client: &mut CdpClient) -> bool {
+    client.evaluate(REMOVE_LOCAL_THEME, 3000).is_ok_and(|value| value == true)
+}
+
+// A detached Dream Skin can still own observers that remount it later.
+fn pause_builtin(client: &mut CdpClient, applied: bool, owner: &str) -> bool {
+    if owner != SKIN_OWNER {
+        return !applied && owner.is_empty();
+    }
+    client.evaluate("window.__agyDreamSkinV2?.destroy()", 7000)
+        .is_ok_and(|result| result["removed"] == true)
+}
 
 fn activate_local_theme(client: &mut CdpClient, theme: &crate::third_party::Theme) -> Result<bool, String> {
     let digest = json!(theme.digest);
@@ -985,20 +999,21 @@ where
                         let cur_owner = cur.get("owner").and_then(|v| v.as_str()).unwrap_or("");
                         let cur_app = cur.get("appearance").and_then(|v| v.as_bool()).unwrap_or(false);
 
-                        if local_theme.is_none() && primary_local && c.evaluate(REMOVE_LOCAL_THEME, 3000).is_ok() {
+                        // A fresh connection can inherit a lease from an earlier connection.
+                        primary_local |= cur["localTheme"] == true;
+                        if local_theme.is_none() && primary_local && remove_local_theme(c) {
                             primary_local = false;
                         }
                         if let Some(theme) = &local_theme {
                             primary_applied_skin = None;
-                            let foreign = cur_themed && cur_owner != SKIN_OWNER;
-                            let ready = !cur_themed || (!foreign
-                                && c.evaluate("window.__agyDreamSkinV2?.destroy()", 7000).is_ok());
+                            let foreign = (cur_themed || !cur_owner.is_empty()) && cur_owner != SKIN_OWNER;
+                            let ready = pause_builtin(c, cur_themed, cur_owner);
                             let mut applied = false;
                             if ready {
                                 // Remember an attempted install even if its response was lost.
                                 primary_local = true;
                                 applied = activate_local_theme(c, theme).unwrap_or(false);
-                            } else if primary_local && c.evaluate(REMOVE_LOCAL_THEME, 3000).is_ok() {
+                            } else if primary_local && remove_local_theme(c) {
                                 primary_local = false;
                             }
                             set_skin_status(&state, on_update.as_ref(), json!({
@@ -1164,19 +1179,21 @@ where
                                 let cur_themed = cur.get("themed").and_then(|v| v.as_bool()).unwrap_or(false);
                                 let cur_owner = cur.get("owner").and_then(|v| v.as_str()).unwrap_or("");
                                 let cur_app = cur.get("appearance").and_then(|v| v.as_bool()).unwrap_or(false);
+                                if cur["localTheme"] == true {
+                                    extra_local.insert(ws_url.clone());
+                                }
                                 if local_theme.is_none() && extra_local.contains(ws_url)
-                                    && ec.evaluate(REMOVE_LOCAL_THEME, 3000).is_ok()
+                                    && remove_local_theme(ec)
                                 {
                                     extra_local.remove(ws_url);
                                 }
                                 if let Some(theme) = &local_theme {
                                     *sig = None;
-                                    let ready = !cur_themed || (cur_owner == SKIN_OWNER
-                                        && ec.evaluate("window.__agyDreamSkinV2?.destroy()", 7000).is_ok());
+                                    let ready = pause_builtin(ec, cur_themed, cur_owner);
                                     if ready {
                                         extra_local.insert(ws_url.clone());
                                         let _ = activate_local_theme(ec, theme);
-                                    } else if extra_local.contains(ws_url) && ec.evaluate(REMOVE_LOCAL_THEME, 3000).is_ok() {
+                                    } else if extra_local.contains(ws_url) && remove_local_theme(ec) {
                                         extra_local.remove(ws_url);
                                     }
                                 } else if extra_local.contains(ws_url) {
@@ -1703,6 +1720,7 @@ mod tests {
                             let mut themed = false;
                             let mut loc = false;
                             let mut local = false;
+                            let mut retry_remove = true;
                             let mut pie = false;
                             while let Some((op, payload)) = read_ws_frame(&mut conn) {
                                 if op == 0x8 {
@@ -1745,10 +1763,14 @@ mod tests {
                                     let data: Value = serde_json::from_str(&format!("{{{tail}")).unwrap();
                                     ev_conn.lock().unwrap().push(if themed { "both" } else { "local-install" }.to_string());
                                     json!({ "result": { "value": data["digest"] } })
+                                } else if expr == REMOVE_LOCAL_THEME && retry_remove {
+                                    retry_remove = false;
+                                    ev_conn.lock().unwrap().push("local-retry".to_string());
+                                    json!({ "result": { "value": false } })
                                 } else if expr == REMOVE_LOCAL_THEME {
                                     local = false;
                                     ev_conn.lock().unwrap().push("local-remove".to_string());
-                                    json!({ "result": { "value": null } })
+                                    json!({ "result": { "value": true } })
                                 } else if expr.contains("t.renew()") {
                                     ev_conn.lock().unwrap().push("local-renew".to_string());
                                     json!({ "result": { "value": local } })
@@ -1765,7 +1787,7 @@ mod tests {
                                     json!({ "result": { "value": { "removed": true } } })
                                 } else if expr.contains("__agyDreamSkinV2") {
                                     ev_conn.lock().unwrap().push("theme-inspect".to_string());
-                                    json!({ "result": { "value": { "ready": "complete", "hydrated": true, "themed": themed, "owner": if themed { SKIN_OWNER } else { "" }, "appearance": true } } })
+                                    json!({ "result": { "value": { "ready": "complete", "hydrated": true, "themed": themed, "localTheme": local, "owner": if themed { SKIN_OWNER } else { "" }, "appearance": true } } })
                                 } else if expr.contains("return installLocalization;})())(") {
                                     loc = true;
                                     ev_conn.lock().unwrap().push("loc-install".to_string());
@@ -1851,6 +1873,8 @@ mod tests {
 
         let start = events.lock().unwrap().len();
         app.set_third_party_theme(None, false).unwrap();
+        orch.notify_settings_changed();
+        wait_for("local-retry", start);
         orch.notify_settings_changed();
         wait_for("local-remove", start);
         wait_for("theme-install", start);

@@ -1,4 +1,4 @@
-// Display conventions shared by the quota channel and the standalone usage view.
+// Display conventions shared by the quota channel and the stamina hover card.
 (function (root) {
   "use strict";
   const isCount = n => Number.isSafeInteger(n) && n >= 0;

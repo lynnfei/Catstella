@@ -300,24 +300,13 @@
     const fiveRemaining = manual || (liveAgyQuota && !resetDeadlinePassed(agyResets, now)) ? agyFive : null;
     const weekRemaining = manual || (liveAgyQuota && !resetDeadlinePassed(agyWeekResets, now)) ? agyWeek : null;
     const hasAgy = fiveRemaining !== null || weekRemaining !== null || manual;
-    const hasWeb = webFive !== null || webWeek !== null;
     const pref = ["auto", "agy", "web"].includes(s.sideQuotaSource) ? s.sideQuotaSource : "auto";
-    const rawFg = snapshot.visibility?.effectiveForeground || snapshot.visibility?.foregroundKind || "unknown";
+    const rawFg = snapshot.visibility?.effectiveForeground || snapshot.visibility?.foregroundKind;
     const fg = ["host", "browser", "desktop", "other"].includes(rawFg) ? rawFg : "unknown";
-
-    let source = "agy";
-    if (pref === "web") {
-      source = "web";
-    } else if (pref === "auto") {
-      if (fg === "host") {
-        if (!hasAgy && (hasWeb || wc.online)) source = "web";
-      } else if (fg === "browser") {
-        if (hasWeb || wc.online) source = "web";
-      } else {
-        if (s.bubblePage === "webQuota" && hasWeb) source = "web";
-        else if (!hasAgy && (hasWeb || wc.online)) source = "web";
-      }
-    }
+    // Only legacy snapshots without foreground tracking need a data-based fallback.
+    // A background heartbeat or a missing AGY sample is not a focus change.
+    const autoWeb = wc.online === true && (fg === "browser" || (!rawFg && !hasAgy));
+    const source = pref === "web" || (pref === "auto" && autoWeb) ? "web" : "agy";
 
     const mode = s.sideQuotaMode === "used" ? "used" : "remaining";
 
@@ -333,7 +322,7 @@
         fiveHour: webFive,
         weekly: webWeek,
         fiveHourReset: liveWebQuota?.resetHint || (wc.online ? "实时同步" : "等待同步"),
-        weeklyReset: liveWebQuota?.weeklyResetHint || (liveWebQuota?.dailyTotal ? `今日 ${liveWebQuota.dailyTotal} 次` : (liveWebQuota?.resetHint || "等待同步")),
+        weeklyReset: liveWebQuota?.weeklyResetHint || (liveWebQuota?.dailyTotal != null ? `今日 ${liveWebQuota.dailyTotal} 次` : "等待同步"),
         metricMode: mode,
         orchestrator: false,
         modelOrchestrator: false
@@ -742,8 +731,100 @@
     }
   }
 
+  // Keep the settings preview and the pet's real hover content identical.
+  function createQuotaTooltip() {
+    const tooltip = document.createElement("div");
+    tooltip.id = "side-widget-tooltip";
+    tooltip.className = "quota-tooltip";
+    tooltip.setAttribute("role", "tooltip");
+    tooltip.hidden = true;
+    tooltip.dataset.open = "false";
+    tooltip.innerHTML = `
+      <div class="quota-tooltip__head">
+        <strong class="quota-tooltip__model" id="sq-tip-model" data-orchestrator="false">
+          <span class="orch-inline-badge" id="sq-tip-orch" title="编排器模式 (Orchestrator)" aria-label="编排器模式" hidden>${createInlineOrchestratorSvg()}</span>
+          <span class="quota-tooltip__model-text" id="sq-tip-model-text">Antigravity</span>
+        </strong>
+        <span class="quota-tooltip__badge" id="sq-tip-badge">AGY · 剩余</span>
+      </div>
+      <div class="quota-tooltip__rows">
+        <div class="quota-tooltip__row" id="sq-tip-row-5h" data-level="unknown">
+          <div class="quota-tooltip__row-top">
+            <span class="quota-tooltip__window" id="sq-tip-window-5h">5 小时剩余</span>
+            <strong class="quota-tooltip__pct" id="sq-tip-pct-5h">—</strong>
+          </div>
+          <div class="quota-tooltip__bar"><span class="quota-tooltip__fill" id="sq-tip-fill-5h"></span></div>
+          <div class="quota-tooltip__reset" id="sq-tip-reset-5h">—</div>
+        </div>
+        <div class="quota-tooltip__row" id="sq-tip-row-1w" data-level="unknown">
+          <div class="quota-tooltip__row-top">
+            <span class="quota-tooltip__window" id="sq-tip-window-1w">1 周剩余</span>
+            <strong class="quota-tooltip__pct" id="sq-tip-pct-1w">—</strong>
+          </div>
+          <div class="quota-tooltip__bar"><span class="quota-tooltip__fill" id="sq-tip-fill-1w"></span></div>
+          <div class="quota-tooltip__reset" id="sq-tip-reset-1w">—</div>
+        </div>
+      </div>
+      <div class="quota-tooltip__foot" id="sq-tip-foot">点击耐力条展开气泡 · Esc 关闭</div>`;
+    return tooltip;
+  }
+
+  function renderQuotaTooltip(tooltip, metrics, quotaMode) {
+    const used = isUsedMode(quotaMode);
+    const $ = (id) => tooltip.querySelector(`#${id}`);
+    const modelHead = $("sq-tip-model");
+    const orchBadge = $("sq-tip-orch");
+    const modelText = $("sq-tip-model-text");
+    const isOrch = Boolean(metrics.modelOrchestrator ?? metrics.orchestrator);
+    if (modelHead) {
+      modelHead.dataset.orchestrator = String(isOrch);
+      modelHead.title = isOrch ? `编排器模式 · ${metrics.modelLabel}` : metrics.modelLabel;
+    }
+    if (orchBadge) orchBadge.hidden = !isOrch;
+    if (modelText) modelText.textContent = metrics.modelLabel;
+    $("sq-tip-badge").textContent = metrics.sourceBadge;
+    $("sq-tip-window-5h").textContent = used ? "5 小时已用" : "5 小时剩余";
+    $("sq-tip-window-1w").textContent = used ? "1 周已用" : "1 周剩余";
+
+    for (const [suffix, val, reset] of [
+      ["5h", metrics.fiveHour, metrics.fiveHourReset],
+      ["1w", metrics.weekly, metrics.weeklyReset]
+    ]) {
+      const disp = toDisplayPercent(val, quotaMode);
+      const known = disp !== null;
+      const lvl = levelForPercent(val);
+      const row = $(`sq-tip-row-${suffix}`);
+      if (row) row.dataset.level = lvl;
+      $(`sq-tip-pct-${suffix}`).textContent = formatPctText(disp);
+      $(`sq-tip-fill-${suffix}`).style.width = known ? `${disp}%` : "0%";
+      const hint = $(`sq-tip-reset-${suffix}`);
+      hint.textContent = reset;
+      hint.title = reset;
+    }
+  }
+
+  // Anchor to the facing edge. When space is limited, scroll inside the card
+  // rather than covering the trigger or moving it when the ledger arrives.
+  function computeTooltipPlacement(viewport, placement, width) {
+    const gap = 4, margin = 8;
+    const { x, y, widget, side } = placement;
+    const left = x - gap - width, right = x + widget.width + gap;
+    const above = y - gap, below = y + widget.height + gap;
+    const h = viewport.height, w = viewport.width;
+    if ((side === "left" && left >= margin) || (side === "right" && right + width <= w - margin)) {
+      return { side, x: side === "left" ? left : right, anchor: y + widget.height / 2, room: h - 2 * margin };
+    }
+    const tx = clamp(x + (widget.width - width) / 2, margin, Math.max(margin, w - width - margin));
+    const top = above >= h - below;
+    return {
+      x: tx, side: top ? "top" : "bottom", anchor: top ? h - above : below,
+      room: Math.max(0, (top ? above : h - below) - margin)
+    };
+  }
+
   class SideQuotaController {
-    constructor({ container, mascot, onOpenQuota }) {
+    constructor({ container, mascot, onOpenQuota, createView }) {
+      this.createView = createView;
       this.container = container;
       this.mascot = mascot;
       this.onOpenQuota = onOpenQuota;
@@ -795,39 +876,7 @@
       shell.appendChild(trigger);
       slot.appendChild(shell);
 
-      const tooltip = document.createElement("div");
-      tooltip.id = "side-widget-tooltip";
-      tooltip.className = "quota-tooltip";
-      tooltip.setAttribute("role", "tooltip");
-      tooltip.hidden = true;
-      tooltip.dataset.open = "false";
-      tooltip.innerHTML = `
-        <div class="quota-tooltip__head">
-          <strong class="quota-tooltip__model" id="sq-tip-model" data-orchestrator="false">
-            <span class="orch-inline-badge" id="sq-tip-orch" title="编排器模式 (Orchestrator)" aria-label="编排器模式" hidden>${createInlineOrchestratorSvg()}</span>
-            <span class="quota-tooltip__model-text" id="sq-tip-model-text">Antigravity</span>
-          </strong>
-          <span class="quota-tooltip__badge" id="sq-tip-badge">AGY · 剩余</span>
-        </div>
-        <div class="quota-tooltip__rows">
-          <div class="quota-tooltip__row" id="sq-tip-row-5h" data-level="unknown">
-            <div class="quota-tooltip__row-top">
-              <span class="quota-tooltip__window" id="sq-tip-window-5h">5 小时剩余</span>
-              <strong class="quota-tooltip__pct" id="sq-tip-pct-5h">—</strong>
-            </div>
-            <div class="quota-tooltip__bar"><span class="quota-tooltip__fill" id="sq-tip-fill-5h"></span></div>
-            <div class="quota-tooltip__reset" id="sq-tip-reset-5h">—</div>
-          </div>
-          <div class="quota-tooltip__row" id="sq-tip-row-1w" data-level="unknown">
-            <div class="quota-tooltip__row-top">
-              <span class="quota-tooltip__window" id="sq-tip-window-1w">1 周剩余</span>
-              <strong class="quota-tooltip__pct" id="sq-tip-pct-1w">—</strong>
-            </div>
-            <div class="quota-tooltip__bar"><span class="quota-tooltip__fill" id="sq-tip-fill-1w"></span></div>
-            <div class="quota-tooltip__reset" id="sq-tip-reset-1w">—</div>
-          </div>
-        </div>
-        <div class="quota-tooltip__foot" id="sq-tip-foot">点击展开完整气泡 · Esc 关闭</div>`;
+      const tooltip = createQuotaTooltip();
 
       this.container.appendChild(slot);
       this.container.appendChild(tooltip);
@@ -886,6 +935,7 @@
       const overTrigger = Boolean(el && this.trigger.contains(el));
       const overBox = Boolean(el && this.tooltip.contains(el));
       if (!overTrigger && !overBox) {
+        this.tipSuppressedByEsc = false;
         if (this.tipHoverTrigger || this.tipHoverBox || this.tipOpen) {
           this.handleExternalLeave(false);
         }
@@ -893,9 +943,9 @@
       }
       clearTimeout(this.tipLeaveTimer);
       this.tipLeaveTimer = 0;
+      if (overTrigger && this.tipSuppressedByEsc) return;
       this.tipHoverTrigger = overTrigger;
       this.tipHoverBox = overBox;
-      if (overTrigger) this.tipSuppressedByEsc = false;
       this._syncHoverVisual();
       this.syncTooltipVisibility();
     }
@@ -904,7 +954,8 @@
       this.trigger.addEventListener("pointerdown", () => {
         this.recentPointerDownAt = Date.now();
       });
-      this.trigger.addEventListener("pointerenter", () => {
+      this.trigger.addEventListener("pointerenter", (event) => {
+        if (event.pointerType === "touch") return;
         clearTimeout(this.tipLeaveTimer);
         this.tipLeaveTimer = 0;
         this.tipHoverTrigger = true;
@@ -913,8 +964,8 @@
         this._syncHoverVisual();
         this.syncTooltipVisibility();
       });
-      this.trigger.addEventListener("pointermove", () => {
-        if (this.tipHoverTrigger) return;
+      this.trigger.addEventListener("pointermove", (event) => {
+        if (event.pointerType === "touch" || this.tipHoverTrigger || this.tipSuppressedByEsc) return;
         const s = this.lastState;
         if (!s || s.suppressed || s.dragging || s.clickThrough) return;
         clearTimeout(this.tipLeaveTimer);
@@ -926,6 +977,7 @@
         this.syncTooltipVisibility();
       });
       this.trigger.addEventListener("pointerleave", () => {
+        this.tipSuppressedByEsc = false;
         this._scheduleTooltipLeave("trigger");
       });
       this.tooltip.addEventListener("pointerenter", () => {
@@ -959,7 +1011,7 @@
           this.trigger.dataset.hovered = "false";
         }
         if (overTrigger || overBox) return;
-        if (el && el.closest && el.closest("#motion, #bubble, .widget-tools")) {
+        if (el?.closest?.("#bubble, .widget-tools") || (!this.lastState?.detailed && el?.closest?.("#motion"))) {
           clearTimeout(this.tipLeaveTimer);
           this.tipLeaveTimer = 0;
           this.tipHoverTrigger = false;
@@ -974,6 +1026,7 @@
         this.handleExternalLeave();
       });
       window.addEventListener("blur", () => {
+        this.tipFocused = false;
         this.handleExternalLeave(true);
       });
       this.trigger.addEventListener("focusin", () => {
@@ -991,7 +1044,7 @@
       });
       this.trigger.addEventListener("click", (event) => {
         event.stopPropagation();
-        if (!this.lastState || this.lastState.suppressed) return;
+        if (!this.lastState || this.lastState.suppressed || this.lastState.dragging || this.lastState.clickThrough) return;
         this.tipFocused = false;
         this.dismissTooltip(true, true);
         if (typeof this.onOpenQuota === "function") {
@@ -1007,6 +1060,9 @@
     }
 
     dismissTooltip(suppressedByEsc = false, immediate = false) {
+      clearTimeout(this.tipLeaveTimer);
+      this.tipLeaveTimer = 0;
+      this.tipFocused = false;
       if (suppressedByEsc) this.tipSuppressedByEsc = true;
       this.tipHoverTrigger = false;
       this.tipHoverBox = false;
@@ -1015,82 +1071,35 @@
     }
 
     _positionTooltip() {
-      const placement = this.lastPlacement;
-      if (!placement) return;
-      const vpW = window.innerWidth;
-      const vpH = window.innerHeight;
-      const tipW = this.tooltip.offsetWidth || 264;
-      const tipH = this.tooltip.offsetHeight || 168;
-      const margin = 8;
-      const gap = 8;
-
-      const wLeft = placement.x;
-      const wRight = placement.x + placement.widget.width;
-      const wCenterY = placement.y + placement.widget.height / 2;
-
-      let tipSide = placement.side;
-      let tx;
-      let ty = clamp(wCenterY - tipH / 2, margin, Math.max(margin, vpH - tipH - margin));
-
-      if (placement.side === "right" && wRight + gap + tipW <= vpW - margin) {
-        tx = wRight + gap;
-        tipSide = "right";
-      } else if (placement.side === "left" && wLeft - gap - tipW >= margin) {
-        tx = wLeft - gap - tipW;
-        tipSide = "left";
-      } else if (placement.y >= tipH + gap + margin) {
-        tipSide = "top";
-        tx = clamp(placement.x + placement.widget.width / 2 - tipW / 2, margin, Math.max(margin, vpW - tipW - margin));
-        ty = placement.y - tipH - gap;
-      } else if (placement.y + placement.widget.height + gap + tipH <= vpH - margin) {
-        tipSide = "bottom";
-        tx = clamp(placement.x + placement.widget.width / 2 - tipW / 2, margin, Math.max(margin, vpW - tipW - margin));
-        ty = placement.y + placement.widget.height + gap;
-      } else {
-        tipSide = placement.side === "right" ? "right" : "left";
-        tx = clamp(placement.x + placement.widget.width / 2 - tipW / 2, margin, Math.max(margin, vpW - tipW - margin));
-        ty = clamp(margin, margin, Math.max(margin, vpH - tipH - margin));
-      }
-
-      this.tooltip.dataset.tipSide = tipSide;
-      this.tooltip.style.setProperty("--tip-x", `${Math.round(tx)}px`);
-      this.tooltip.style.setProperty("--tip-y", `${Math.round(ty)}px`);
+      if (!this.lastPlacement || this.tooltip.hidden) return;
+      const el = this.tooltip;
+      const p = computeTooltipPlacement(
+        { width: window.innerWidth, height: window.innerHeight },
+        this.lastPlacement, el.offsetWidth
+      );
+      el.dataset.tipSide = p.side;
+      el.style.maxHeight = Math.floor(p.room) + "px";
+      el.style.setProperty("--tip-x", Math.round(p.x) + "px");
+      el.style.bottom = p.side === "top" ? Math.round(p.anchor) + "px" : "auto";
+      el.style.top = p.side === "top" ? "auto" : p.side === "bottom" ? Math.round(p.anchor) + "px" :
+        Math.round(clamp(p.anchor - el.offsetHeight / 2, 8, Math.max(8, window.innerHeight - 8 - el.offsetHeight))) + "px";
     }
 
     _syncTooltipContent() {
-      if (!this.lastState) return;
-      const { metrics, quotaMode } = this.lastState;
-      const used = isUsedMode(quotaMode);
-      const $ = (id) => this.tooltip.querySelector(`#${id}`);
-      const modelHead = $("sq-tip-model");
-      const orchBadge = $("sq-tip-orch");
-      const modelText = $("sq-tip-model-text");
-      const isOrch = Boolean(metrics.modelOrchestrator ?? metrics.orchestrator);
-      if (modelHead) {
-        modelHead.dataset.orchestrator = String(isOrch);
-        modelHead.title = isOrch ? `编排器模式 · ${metrics.modelLabel}` : metrics.modelLabel;
+      const state = this.lastState;
+      if (!state) return;
+      const detailed = state.detailed && (this.tipHoverTrigger || this.tipHoverBox);
+      if (this.createView) {
+        this.view ??= this.createView(this.tooltip);
+        this.view.render(this.snapshot, state.metrics, detailed);
+      } else {
+        renderQuotaTooltip(this.tooltip, state.metrics, state.quotaMode);
       }
-      if (orchBadge) orchBadge.hidden = !isOrch;
-      if (modelText) modelText.textContent = metrics.modelLabel;
-      $("sq-tip-badge").textContent = metrics.sourceBadge;
-      $("sq-tip-window-5h").textContent = used ? "5 小时已用" : "5 小时剩余";
-      $("sq-tip-window-1w").textContent = used ? "1 周已用" : "1 周剩余";
-      $("sq-tip-foot").textContent = this.lastState.detailed
-        ? "点击打开用量实况 · Esc 关闭" : "点击展开完整气泡 · Esc 关闭";
+    }
 
-      for (const [suffix, val, reset] of [
-        ["5h", metrics.fiveHour, metrics.fiveHourReset],
-        ["1w", metrics.weekly, metrics.weeklyReset]
-      ]) {
-        const disp = toDisplayPercent(val, quotaMode);
-        const known = disp !== null;
-        const lvl = levelForPercent(val);
-        const row = $(`sq-tip-row-${suffix}`);
-        if (row) row.dataset.level = lvl;
-        $(`sq-tip-pct-${suffix}`).textContent = formatPctText(disp);
-        $(`sq-tip-fill-${suffix}`).style.width = known ? `${disp}%` : "0%";
-        $(`sq-tip-reset-${suffix}`).textContent = reset;
-      }
+    _hideTooltip() {
+      this.tooltip.hidden = true;
+      this.view?.close();
     }
 
     syncTooltipVisibility(immediate = false) {
@@ -1104,7 +1113,7 @@
           this._positionTooltip();
         } else if (immediate || !allowed) {
           clearTimeout(this.tipHideTimer);
-          this.tooltip.hidden = true;
+          this._hideTooltip();
         }
         return;
       }
@@ -1124,10 +1133,10 @@
         this.tooltip.classList.remove("interactive");
         const exitMs = (immediate || !allowed || state?.reducedMotion) ? 0 : 160;
         if (exitMs === 0) {
-          this.tooltip.hidden = true;
+          this._hideTooltip();
         } else {
           this.tipHideTimer = setTimeout(() => {
-            if (!this.tipOpen) this.tooltip.hidden = true;
+            if (!this.tipOpen) this._hideTooltip();
           }, exitMs);
         }
       }
@@ -1189,7 +1198,7 @@
       const quotaMode = s.sideQuotaMode === "used" ? "used" : "remaining";
       const reducedMotion = Boolean(s.reducedMotion || (typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches));
       const clickThrough = Boolean(s.clickThrough);
-      const suppressed = !enabled || Boolean(mainBubbleVisible) || !artReady;
+      const suppressed = !enabled || Boolean(mainBubbleVisible) || !artReady || snapshot?.visibility?.visible === false;
 
       const theme = snapshot?.dreamSkin?.themePreset;
       if (["violet", "pink", "ocean", "onyx"].includes(theme)) {
@@ -1269,6 +1278,7 @@
         this.dismissTooltip(false, true);
       }
 
+      this.snapshot = snapshot;
       this.lastState = {
         detailed: s.usagePopup === "detail",
         variant,
@@ -1282,13 +1292,8 @@
         metrics
       };
 
-      if (enabled && artReady) {
-        this.refreshLayout();
-      }
-      if (this.tipOpen) {
-        this._syncTooltipContent();
-        this._positionTooltip();
-      }
+      if (this.tipOpen) this._syncTooltipContent();
+      if (enabled && artReady) this.refreshLayout();
     }
   }
 
@@ -1307,6 +1312,9 @@
     resolveHostQuotaPool,
     resolveSideQuotaMetrics,
     computeSidePlacement,
+    computeTooltipPlacement,
+    createQuotaTooltip,
+    renderQuotaTooltip,
     updateGaugeMount,
     SideQuotaController
   };

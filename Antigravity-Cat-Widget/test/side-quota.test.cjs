@@ -2,6 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const {
   computeSidePlacement,
+  computeTooltipPlacement,
   resolveSideQuotaMetrics,
   resolveGaugeAppearance,
   toDisplayPercent,
@@ -9,6 +10,26 @@ const {
   worstLevel
 } = require('../src/renderer/side-quota.js');
 const { tokens, cacheShare, hourly, forecast } = require('../../src-tauri/settings-hud/usage-metrics.js');
+
+test('the hover card stays inside the window without covering the gauge at either edge', () => {
+  for (const [width, height] of [[360, 524], [360, 604], [300, 360], [440, 744]]) {
+    for (const [gw, gh] of [[40,94], [60,60], [23,110]]) {
+      for (const x of [4, width/2, width-gw-4]) {
+        for (const y of [8, (height-gh)/2, height-gh-8]) {
+          for (const size of [264,334]) {
+            const card = Math.min(width-16, size);
+            const p = computeTooltipPlacement({width,height}, {x,y,side:x < width/2 ? 'left':'right', widget:{width:gw,height:gh}}, card);
+            assert.ok(p.x >= 8 && p.x + card <= width-8);
+            assert.ok(p.room > 0 && p.room <= height-16);
+            if (p.side === 'top') assert.ok(height-p.anchor < y && height-p.anchor-p.room >= 8);
+            else if (p.side === 'bottom') assert.ok(p.anchor > y+gh && p.anchor+p.room <= height-8);
+            else assert.ok(p.x+card < x || p.x > x+gw);
+          }
+        }
+      }
+    }
+  }
+});
 
 test('usage labels keep a measured zero separate from missing or unsafe totals', () => {
   for (const missing of [null, undefined, -1, 0.1, Infinity, NaN, Number.MAX_SAFE_INTEGER + 1]) {
@@ -341,6 +362,25 @@ test('resolveSideQuotaMetrics switches source and Orchestrator crest cleanly acr
   });
   assert.equal(unknownFg.source, 'agy');
   assert.equal(unknownFg.orchestrator, true);
+});
+
+test('auto follows foreground, never a background heartbeat, bubble or transient AGY gap', () => {
+  const webCompanion = { online: true, active: true, quota: { fiveHourRemainingPct: 76 } };
+  const quotaWindows = { gemini: { fiveHour: 91, weekly: 8 } };
+  const read = (effectiveForeground, q = quotaWindows, sideQuotaSource = 'auto', web = webCompanion) =>
+    resolveSideQuotaMetrics({ settings: { sideQuotaSource, bubblePage: 'webQuota' },
+      visibility: { effectiveForeground }, quotaWindows: q, webCompanion: web });
+  assert.equal(read('browser').fiveHour, 76);
+  for (const fg of ['host', 'other', 'desktop', 'unknown']) {
+    for (const q of [quotaWindows, {}, { ...quotaWindows, stale: true }, quotaWindows]) {
+      const value = read(fg, q);
+      assert.equal(value.source, 'agy', fg);
+      assert.equal(value.fiveHour, q === quotaWindows ? 91 : null);
+    }
+  }
+  assert.equal(read('other', quotaWindows, 'web').fiveHour, 76);
+  assert.equal(read('browser', quotaWindows, 'agy').fiveHour, 91);
+  assert.equal(read('browser', quotaWindows, 'auto', { online: false }).source, 'agy');
 });
 
 test('resolveGaugeAppearance supports named presets, custom hex gradients, style and opacity clamping', () => {

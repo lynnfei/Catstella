@@ -38,6 +38,7 @@
   let hdPreviewCache = new Map();
   let hdPreviewPending = new Set();
   let activePage = "pet";
+  let usagePreview;
   let activeStoreCat = "all";
   let activeDlgEntry = null;
   let activeDlgIndex = 0;
@@ -59,7 +60,7 @@
   } catch {}
 
   function say(txt) {
-    if ($("#dockTxt") && txt) $("#dockTxt").textContent = txt;
+    if ($("#dockTxt") && txt) $("#dockTxt").title = $("#dockTxt").textContent = txt;
   }
 
   function normalizePage(raw) {
@@ -74,6 +75,7 @@
   function showPage(rawPage, { renderPage = true } = {}) {
     const p = normalizePage(rawPage);
     activePage = p;
+    usagePreview?.close();
     $$("#side-nav .tab").forEach((t) => {
       const on = t.dataset.p === p;
       t.classList.toggle("on", on);
@@ -342,13 +344,13 @@
     }
 
     // Header stats
-    if ($("#hName")) $("#hName").textContent = activePack?.name || skinShort;
+    if ($("#hName")) $("#hName").title = $("#hName").textContent = activePack?.name || skinShort;
     const fmtPct = (v) => (typeof v === "number" && Number.isFinite(v) ? `${Math.round(v)}<em>%</em>` : "—");
     const hostPool = window.CatstellaSideQuota.resolveHostQuotaPool(data.quotaWindows);
     if ($("#hAgy5")) $("#hAgy5").innerHTML = fmtPct(s.manualQuota ? s.manualPercent : hostPool.fiveHour);
     if ($("#hAgy1")) $("#hAgy1").innerHTML = fmtPct(s.manualQuota ? s.manualWeeklyPercent : hostPool.weekly);
     if ($("#hWeb5")) $("#hWeb5").innerHTML = fmtPct(qp.web5);
-    if ($("#hModel")) $("#hModel").textContent = qp.modelLabel;
+    if ($("#hModel")) $("#hModel").title = $("#hModel").textContent = qp.modelLabel;
   }
 
   function renderPetPage() {
@@ -365,6 +367,7 @@
     syncSwitchState($("#reducedMotion"), s.reducedMotion === true);
     syncSwitchState($("#clickThrough"), s.clickThrough === true);
 
+    setGroupActive("dialogueLocale", s.dialogueLocale || "zh-CN");
     setGroupActive("hon", s.userHonorificMode || "none");
     if ($("#custom-hon-row")) $("#custom-hon-row").hidden = (s.userHonorificMode || "none") !== "custom";
     if ($("#customHonorific") && document.activeElement !== $("#customHonorific")) {
@@ -409,6 +412,24 @@
     return { ordered, groups };
   }
 
+  function foldWalls() {
+    const grid = $("#walls"), more = $("#wallMore");
+    const cards = Array.from(grid.children);
+    const limit = 4;
+    more.hidden = cards.length <= limit;
+    const expanded = !more.hidden && more.getAttribute("aria-expanded") === "true";
+    const first = cards.slice(0,limit);
+    const active = cards.find(card => card.matches(".on") || card.querySelector("summary.on"));
+    if (active && !first.includes(active)) first[limit-1] = active;
+    for (const card of cards) {
+      const hide = !expanded && !first.includes(card);
+      if (hide && card.open) card.open = false;
+      if (card.hidden !== hide) card.hidden = hide;
+    }
+    const text = expanded ? "收起图库  ⌃" : "展开全部 · 另有 " + (cards.length-limit) + " 项  ⌄";
+    if (more.textContent !== text) more.textContent = text;
+  }
+
   function renderSkinPage() {
     if (renderedThemeActive !== (data.thirdPartyActive || "")) renderLocalThemes();
     const s = data.settings || {};
@@ -432,9 +453,10 @@
           esc(w.preview || "") + '" alt=""><span>' + esc(w.title || w.fileName || w.id) + '</span></button>';
         wallGrid.innerHTML = ordered.map((entry) => {
           if (entry.wall) return card(entry.wall);
-          return '<details class="wall-series" data-pack="' + esc(entry.id) + '"' +
+          return '<details name="local-wall-series" class="wall-series" data-pack="' + esc(entry.id) + '"' +
             (expanded.has(entry.id) ? " open" : "") + '><summary class="wall-series-head">' +
-            '<img loading="lazy" decoding="async" alt=""><span class="wall-series-title">' + esc(entry.name) +
+            '<i class="folder-layers" aria-hidden="true"></i><img loading="lazy" decoding="async" alt="">' +
+            '<svg class="wall-folder" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9V6a2 2 0 0 1 2-2h5l3 3h6a2 2 0 0 1 2 2M2 10h20l-2 9H4Z"/></svg><span class="wall-series-title">' + esc(entry.name) +
             '</span><span class="count-chip">' + entry.walls.length + ' 张</span></summary>' +
             '<div class="wall-series-items">' + entry.walls.map(card).join("") + '</div></details>';
         }).join("");
@@ -463,6 +485,7 @@
         if (!preview) img.removeAttribute("src");
         else if (img.getAttribute("src") !== preview) img.src = preview;
       });
+      foldWalls();
     }
 
     const op = Number.isFinite(Number(ds.opacity)) ? Number(ds.opacity) : 55;
@@ -586,6 +609,106 @@
     }));
   }
 
+  function bindUsagePreview() {
+    const pet = $("#hudPetView"), overlay = $("#popupPreview"), mount = $("#popupMount");
+    const selected = () => data.settings.usagePopup === "detail" ? "detail" : "compact";
+    let view, controller, timer, generation = 0;
+    let changes = Promise.resolve();
+
+    function close() {
+      if (!controller) return;
+      ++generation;
+      clearTimeout(timer);
+      controller.abort();
+      controller = null;
+      if (overlay.contains(document.activeElement) && activePage === "quota") {
+        $('[data-popup][aria-pressed="true"]')?.focus({ preventScroll: true });
+      }
+      overlay.inert = true;
+      pet.inert = false;
+      // Keep the old content intact until the outgoing layer has faded away.
+      const outgoing = view;
+      const animations = document.hidden ? [] : overlay.getAnimations();
+      void Promise.allSettled(animations.map(a => a.finished)).then(() => {
+        if (!overlay.inert || view !== outgoing) return;
+        view?.close();
+        view = null;
+        mount.replaceChildren();
+      });
+    }
+
+    function restartTimer() {
+      clearTimeout(timer);
+      timer = setTimeout(close, 6000);
+    }
+
+    function refresh() {
+      if (overlay.inert) return;
+      const detail = selected() === "detail";
+      const label = detail ? "详细预览" : "简明预览";
+      const title = $("#popupPreviewLabel");
+      if (view && title.textContent !== label && !data.settings.reducedMotion &&
+          !matchMedia("(prefers-reduced-motion: reduce)").matches) {
+        mount.animate([{ opacity: .45, transform: "translateY(4px)" }, { opacity: 1, transform: "none" }],
+          { duration: 190, easing: "ease-out" });
+      }
+      title.textContent = label;
+      if (!view) {
+        const tip = window.CatstellaSideQuota.createQuotaTooltip();
+        tip.dataset.open = "true";
+        tip.hidden = false;
+        mount.append(tip);
+        view = window.CatstellaUsage.createView(tip, { preview: true });
+      }
+      view.render(data, window.CatstellaSideQuota.resolveSideQuotaMetrics(data), detail);
+    }
+
+    function arm() {
+      if (!controller) {
+        controller = new AbortController();
+        const { signal } = controller;
+        for (const type of ["pointermove", "pointerdown", "wheel", "keydown"]) {
+          overlay.addEventListener(type, restartTimer, { signal, passive: true });
+        }
+        // Cursor travel from the selector to the preview crosses the gauge controls.
+        // Dismiss on actual editing, never just because the pointer passed over.
+        for (const el of $$(".gauge-settings, .quota-manual, #hud-char-switcher")) {
+          for (const type of ["pointerdown", "focusin", "input", "click"]) {
+            el.addEventListener(type, close, { signal, capture: true });
+          }
+        }
+        document.addEventListener("keydown", e => {
+          if (e.key === "Escape" && !e.isComposing) close();
+        }, { signal });
+        document.addEventListener("visibilitychange", () => { if (document.hidden) close(); }, { signal });
+        $("#returnPet").addEventListener("click", close, { signal });
+      }
+      restartTimer();
+    }
+
+    for (const button of $$("[data-popup]")) {
+      button.onclick = () => {
+        const mode = button.dataset.popup;
+        const ticket = ++generation;
+        arm();
+        // Wait for persistence before asking for session data. A late save must
+        // not bring the preview back after a page switch or gauge edit.
+        changes = changes.then(async () => {
+          if (mode !== selected() && !await save({ usagePopup: mode })) {
+            if (ticket === generation) close();
+            return;
+          }
+          if (ticket !== generation || activePage !== "quota") return;
+          pet.inert = true;
+          overlay.inert = false;
+          refresh();
+          restartTimer();
+        });
+      };
+    }
+    return { refresh, close };
+  }
+
   function renderQuotaPage() {
     renderQuotaForecast();
     const s = data.settings || {};
@@ -623,7 +746,9 @@
       button.setAttribute("aria-pressed", String(button.dataset.popup === popup));
     }
     $("#popupHint").textContent = s.sideQuotaEnabled === false
-      ? "耐力计已关闭，仍可从右侧打开实况" : "点击桌宠旁的耐力计时打开";
+      ? "耐力条已隐藏，仍可选中样式在左侧预览。"
+      : s.clickThrough ? "选中样式可在左侧预览。关闭鼠标穿透后可悬停查看。" : "选择样式在左侧预览，点击耐力条仍显示简明气泡。";
+    usagePreview.refresh();
     const variant = s.sideQuotaVariant || "arc";
     $$("#sqCards .sq-card").forEach((c) => c.classList.toggle("on", c.dataset.val === variant));
     setGroupActive("sqMode", s.sideQuotaMode || "remaining");
@@ -1859,13 +1984,14 @@
     bindSwitch("#glassMode", (v) => ({ dreamSkin: { outputMode: v ? "glass" : "transparent" } }));
     bindSwitch("#dreamEnabled", (v) => ({ dreamSkin: { enabled: v } }), (v) => (v ? "已启用 Antigravity 皮肤" : "已关闭 Antigravity 皮肤"));
     bindSwitch("#sqOn", (v) => ({ sideQuotaEnabled: v }));
-    for (const button of $$("[data-popup]")) {
-      button.onclick = () => {
-        if (button.getAttribute("aria-pressed") === "true") return;
-        void save({ usagePopup: button.dataset.popup });
-      };
-    }
-    $("#openUsage").onclick = () => { void api.command("usage-open"); };
+    usagePreview = bindUsagePreview();
+    $("#wallMore").onclick = event => {
+      const button = event.currentTarget;
+      const collapse = button.getAttribute("aria-expanded") === "true";
+      button.setAttribute("aria-expanded", String(!collapse));
+      foldWalls();
+      if (collapse) button.scrollIntoView({block:"nearest"});
+    };
     bindSwitch("#manualQuota", (v) => ({ manualQuota: v }));
 
     // Pill groups
@@ -1874,7 +2000,9 @@
       g.querySelectorAll(".pill").forEach((btn) => {
         btn.onclick = () => {
           const val = btn.dataset.val;
-          if (grp === "hon") {
+          if (grp === "dialogueLocale") {
+            void save({ dialogueLocale: val });
+          } else if (grp === "hon") {
             void save({ userHonorificMode: val });
             if (val === "custom") setTimeout(() => $("#customHonorific")?.focus(), 40);
           } else if (grp === "click") {

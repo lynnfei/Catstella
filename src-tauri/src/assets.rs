@@ -406,6 +406,22 @@ fn scan_wallpaper_root(root: &Path) -> Vec<WallpaperPack> {
     packs
 }
 
+fn legacy_series(id: &str, digest: Option<&str>) -> Option<WallpaperPackMeta> {
+    static SERIES: std::sync::OnceLock<Value> = std::sync::OnceLock::new();
+    let data = SERIES.get_or_init(|| {
+        serde_json::from_str(include_str!(concat!(env!("OUT_DIR"), "/wall-series.json"))).unwrap()
+    });
+    let item = data.get(id)?;
+    if item["digest"].as_str()? != digest? {
+        return None;
+    }
+    Some(WallpaperPackMeta {
+        id: item["id"].as_str()?.to_owned(),
+        name: item["name"].as_str()?.to_owned(),
+        position: item["position"].as_i64()?,
+    })
+}
+
 pub fn list_wallpaper_packs(bundled_dir: Option<&Path>, user_dir: &Path) -> Vec<WallpaperPack> {
     let mut bundled = bundled_dir.map(scan_wallpaper_root).unwrap_or_default();
     if let Some(idx) = bundled.iter().position(|p| p.id == DEFAULT_WALLPAPER_ID) {
@@ -422,9 +438,15 @@ pub fn list_wallpaper_packs(bundled_dir: Option<&Path>, user_dir: &Path) -> Vec<
         }
     }
 
-    for user_pack in scan_wallpaper_root(user_dir) {
+    for mut user_pack in scan_wallpaper_root(user_dir) {
+        if user_pack.pack.is_none() && user_pack.id.starts_with("online-") {
+            user_pack.pack = legacy_series(&user_pack.id, user_pack.digest.as_deref());
+        }
         if let Some(ref d) = user_pack.digest {
             if let Some(&idx) = digest_to_idx.get(d) {
+                if bundled[idx].pack.is_none() {
+                    bundled[idx].pack = user_pack.pack.take();
+                }
                 bundled[idx].aliases.push(user_pack.id.clone());
                 if let Some(f) = user_pack.file {
                     bundled[idx].alias_files.push(f);
@@ -822,6 +844,19 @@ pub fn compute_art_version(bundled_dir: Option<&Path>, user_dir: &Path) -> Strin
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn legacy_wall_series_needs_matching_id_and_bytes() {
+        let id = "online-moriyama-catgirl-01";
+        let sha = "different-content";
+        assert!(super::legacy_series(id, Some(sha)).is_none());
+        assert!(super::legacy_series(id, None).is_none());
+        let index: serde_json::Value = serde_json::from_str(include_str!(concat!(env!("OUT_DIR"), "/wall-series.json"))).unwrap();
+        if let Some(real) = index[id]["digest"].as_str() {
+            assert_eq!(super::legacy_series(id, Some(real)).unwrap().position, 1);
+            assert!(super::legacy_series("local", Some(real)).is_none());
+        }
+    }
+
     use super::*;
 
     #[test]

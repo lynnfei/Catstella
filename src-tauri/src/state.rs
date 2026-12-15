@@ -20,6 +20,25 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 pub const DIALOGUE_JSON: &str =
     include_str!("../../Antigravity-Cat-Widget/assets/dialogue/zh-CN.json");
+const EN_DIALOGUE_JSON: &str =
+    include_str!("../../Antigravity-Cat-Widget/assets/dialogue/en-US.json");
+
+fn dialogue_for(locale: &str) -> &'static Value {
+    use std::sync::OnceLock;
+    static ZH: OnceLock<Value> = OnceLock::new();
+    static EN: OnceLock<Option<Value>> = OnceLock::new();
+    if locale == "en-US" {
+        if let Some(pack) = EN.get_or_init(|| {
+            serde_json::from_str::<Value>(EN_DIALOGUE_JSON)
+                .ok()
+                .filter(|pack| pack["lines"]["talkGroups"].is_object())
+        }) {
+            return pack;
+        }
+    }
+    ZH.get_or_init(|| serde_json::from_str(DIALOGUE_JSON).unwrap_or_else(|_| json!({})))
+}
+
 pub const AUDIO_MANIFEST_JSON: &str =
     include_str!("../../Antigravity-Cat-Widget/assets/audio/codex-maid-widget/manifest.json");
 
@@ -79,6 +98,7 @@ pub const ALLOWED_SETTINGS_KEYS: &[&str] = &[
     "syncWallpaper",
     "syncInteraction",
     "petDisplayMode",
+    "dialogueLocale",
     "userHonorificMode",
     "customHonorific",
     "customThemes",
@@ -267,6 +287,7 @@ pub fn default_settings() -> Map<String, Value> {
         "manualQuota": false,
         "manualPercent": null,
         "manualWeeklyPercent": null,
+        "dialogueLocale": "zh-CN",
         "userHonorificMode": "none",
         "customHonorific": "",
         "customThemes": [],
@@ -524,6 +545,10 @@ pub fn sanitize_settings(input: &Map<String, Value>) -> Map<String, Value> {
     };
     s.insert("clickCatAction".into(), click_action);
 
+    s.insert(
+        "dialogueLocale".into(),
+        json!(as_enum(s.get("dialogueLocale"), &["zh-CN", "en-US"], "zh-CN")),
+    );
     s.insert(
         "userHonorificMode".into(),
         json!(as_enum(s.get("userHonorificMode"), &["none", "custom"], "none")),
@@ -875,8 +900,6 @@ pub struct RuntimeData {
 pub struct SharedApp {
     pub runtime: Mutex<RuntimeData>,
     pub hit_rects: Mutex<Vec<HitRect>>,
-    pub dialogue_lines: Value,
-    pub dialogue_tags: Value,
     pub audio_catalog: AudioCatalog,
     pub pet_hwnd: AtomicIsize,
     pub dragging: AtomicBool,
@@ -964,13 +987,6 @@ impl SharedApp {
         let _ = atomic_write_json(&dream_skin_path, &initial_dream_skin);
 
         let ledger = UsageLedger::load(data_dir.join("usage-v2.json"));
-        let dialogue: Value =
-            serde_json::from_str(DIALOGUE_JSON).unwrap_or_else(|_| json!({}));
-        let dialogue_lines = dialogue.get("lines").cloned().unwrap_or_else(|| json!({}));
-        let dialogue_tags = dialogue
-            .get("expressionTags")
-            .cloned()
-            .unwrap_or_else(|| json!({}));
         let audio_catalog = AudioCatalog::load();
 
         let click_through = initial_settings
@@ -1074,8 +1090,6 @@ impl SharedApp {
                 }),
             }),
             hit_rects: Mutex::new(Vec::new()),
-            dialogue_lines,
-            dialogue_tags,
             audio_catalog,
             pet_hwnd: AtomicIsize::new(0),
             dragging: AtomicBool::new(false),
@@ -1091,6 +1105,7 @@ impl SharedApp {
 
     pub fn build_snapshot(&self) -> Value {
         let rt = self.runtime.lock().unwrap();
+        let dialogue = dialogue_for(rt.settings.get("dialogueLocale").and_then(Value::as_str).unwrap_or_default());
         let now = now_ms();
         let quota_windows = if rt.demo_quota {
             build_quota_windows_json(true)
@@ -1128,8 +1143,8 @@ impl SharedApp {
             "facing": rt.facing,
             "state": rt.sm.display_state(),
             "persistentState": rt.sm.persistent_state,
-            "dialogue": self.dialogue_lines,
-            "dialogueTags": self.dialogue_tags,
+            "dialogue": dialogue["lines"],
+            "dialogueTags": dialogue["expressionTags"],
             "settings": Value::Object(rt.settings.clone()),
             "dreamSkin": Value::Object(rt.dream_skin.clone()),
             "skinStatus": rt.skin_status.clone(),
@@ -1592,6 +1607,17 @@ mod tests {
     use super::*;
 
     #[test]
+    fn dialogue_locale_is_opt_in_and_scoped_to_lines() {
+        for (requested, expected) in [("en-US", "en-US"), ("", "zh-CN"), ("../en-US", "zh-CN")] {
+            let raw = json!({"dialogueLocale": requested});
+            let settings = sanitize_settings(raw.as_object().unwrap());
+            assert_eq!(settings["dialogueLocale"], expected);
+            assert_eq!(dialogue_for(requested)["locale"], expected);
+        }
+        assert_eq!(default_settings()["dialogueLocale"], "zh-CN");
+    }
+
+    #[test]
     fn sanitize_settings_clamps_bounds_and_enums() {
         let mut raw = Map::new();
         raw.insert("scale".into(), json!(999));
@@ -1672,6 +1698,7 @@ mod tests {
         let mut p1 = Map::new();
         assert_eq!(app.build_snapshot()["settings"]["pieMenuEnabled"], false);
         p1.insert("scale".into(), json!(260));
+        p1.insert("dialogueLocale".into(), json!("en-US"));
         p1.insert("pieMenuEnabled".into(), json!(true));
         p1.insert("pieMenuShortcut".into(), json!("Space"));
         p1.insert("pieModelStrategy".into(), json!("keep"));
@@ -1686,6 +1713,8 @@ mod tests {
 
         app.remember_pie_thinking("gemini pro".into(), "high".into()).unwrap();
         let restored = load_or_seed_settings(&dir.join("settings.json"), false, true);
+        assert_eq!(restored["dialogueLocale"], "en-US");
+        assert_eq!(app.build_snapshot()["dialogue"], dialogue_for("en-US")["lines"]);
         assert_eq!(restored["pieMenuEnabled"], true);
         assert_eq!(restored["pieMenuShortcut"], "Space");
         assert_eq!(restored["pieModelStrategy"], "keep");

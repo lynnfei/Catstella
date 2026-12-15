@@ -3,7 +3,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::fs::{self, File};
-use std::io::{Read, Seek, SeekFrom};
+use std::io::{BufWriter, Read, Seek, SeekFrom, Write};
 use std::path::PathBuf;
 use std::time::UNIX_EPOCH;
 
@@ -316,34 +316,58 @@ pub struct UsageLedger {
     revision: u64,
 }
 
-impl UsageLedger {
-    pub fn load(storage_path: PathBuf) -> Self {
-        let mut records = HashMap::new();
-        if let Ok(bytes) = fs::read(&storage_path) {
-            if let Ok(val) = serde_json::from_slice::<Value>(&bytes) {
-                if let Some(arr) = val.get("records").and_then(|v| v.as_array()) {
-                    for row in arr {
-                        let Ok(parsed) = serde_json::from_value::<LedgerRecord>(row.clone()) else {
-                            continue;
-                        };
-                        if let Some(clean) = make_record(
-                            parsed.step_index,
-                            &parsed.status,
-                            &parsed.timestamp,
-                            parsed.tokens.input,
-                            parsed.tokens.cache,
-                            parsed.tokens.output,
-                            &parsed.session_id,
-                            None,
-                        ) {
-                            if clean.id == parsed.id {
-                                records.insert(clean.id.clone(), clean);
-                            }
-                        }
+// Deserialize one row at a time. A malformed row must not discard valid neighbours.
+#[derive(Deserialize)]
+struct LedgerInput {
+    #[serde(deserialize_with = "read_records")]
+    records: HashMap<String, LedgerRecord>,
+}
+
+fn read_records<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<HashMap<String, LedgerRecord>, D::Error> {
+    struct Rows;
+    impl<'de> serde::de::Visitor<'de> for Rows {
+        type Value = HashMap<String, LedgerRecord>;
+
+        fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            f.write_str("an array of usage records")
+        }
+
+        fn visit_seq<A: serde::de::SeqAccess<'de>>(self, mut seq: A) -> Result<Self::Value, A::Error> {
+            let mut records = HashMap::new();
+            while let Some(row) = seq.next_element::<Value>()? {
+                let Ok(parsed) = serde_json::from_value::<LedgerRecord>(row) else {
+                    continue;
+                };
+                if let Some(clean) = make_record(
+                    parsed.step_index,
+                    &parsed.status,
+                    &parsed.timestamp,
+                    parsed.tokens.input,
+                    parsed.tokens.cache,
+                    parsed.tokens.output,
+                    &parsed.session_id,
+                    None,
+                ) {
+                    if clean.id == parsed.id {
+                        records.insert(parsed.id, clean);
                     }
                 }
             }
+            Ok(records)
         }
+    }
+    deserializer.deserialize_seq(Rows)
+}
+
+impl UsageLedger {
+    pub fn load(storage_path: PathBuf) -> Self {
+        let records = fs::read(&storage_path)
+            .ok()
+            .and_then(|bytes| serde_json::from_slice::<LedgerInput>(&bytes).ok())
+            .map(|input| input.records)
+            .unwrap_or_default();
         Self {
             storage_path,
             records,
@@ -390,51 +414,47 @@ impl UsageLedger {
     }
 
     pub fn save(&mut self, now_epoch_ms: i64) -> Result<(), String> {
-        let cutoff = now_epoch_ms - RETENTION_MS;
-        let kept: Vec<LedgerRecord> = self
-            .records
-            .values()
-            .filter(|r| {
-                parse_iso_timestamp_ms(&r.timestamp)
-                    .map(|ts| ts >= cutoff)
-                    .unwrap_or(false)
-            })
-            .cloned()
-            .collect();
-        if kept.len() != self.records.len() {
-            self.records = kept.iter().map(|r| (r.id.clone(), r.clone())).collect();
-            self.revision += 1;
+        #[derive(Serialize)]
+        #[serde(rename_all = "camelCase")]
+        struct LedgerOutput<'a> {
+            schema_version: u8,
+            records: Vec<&'a LedgerRecord>,
         }
-        let payload = json!({
-            "schemaVersion": 2,
-            "records": kept
-        });
+        let cutoff = now_epoch_ms.saturating_sub(RETENTION_MS);
+        let keep = |r: &LedgerRecord| {
+            parse_iso_timestamp_ms(&r.timestamp).is_some_and(|ts| ts >= cutoff)
+        };
+        let payload = LedgerOutput {
+            schema_version: 2,
+            records: self.records.values().filter(|r| keep(r)).collect(),
+        };
+        let pruning = payload.records.len() != self.records.len();
         let parent = self
             .storage_path
             .parent()
             .ok_or_else(|| "invalid usage storage path".to_string())?;
         fs::create_dir_all(parent).map_err(|e| e.to_string())?;
-        let bytes = serde_json::to_vec_pretty(&payload).map_err(|e| e.to_string())?;
         let tmp = parent.join(format!(
             ".usage-v2.json.tmp.{}.{}",
             std::process::id(),
             now_ms()
         ));
-        fs::write(&tmp, &bytes).map_err(|e| {
+        let file = File::create_new(&tmp).map_err(|e| e.to_string())?;
+        let result = (|| -> std::io::Result<()> {
+            let mut out = BufWriter::with_capacity(128 * 1024, file);
+            serde_json::to_writer_pretty(&mut out, &payload)?;
+            out.flush()?;
+            drop(out);
+            // Never unlink a valid ledger as a fallback for a failed replacement.
+            fs::rename(&tmp, &self.storage_path)
+        })();
+        if let Err(err) = result {
             let _ = fs::remove_file(&tmp);
-            e.to_string()
-        })?;
-        if let Err(err) = fs::rename(&tmp, &self.storage_path) {
-            if self.storage_path.exists() {
-                let _ = fs::remove_file(&self.storage_path);
-                if let Err(err2) = fs::rename(&tmp, &self.storage_path) {
-                    let _ = fs::remove_file(&tmp);
-                    return Err(err2.to_string());
-                }
-            } else {
-                let _ = fs::remove_file(&tmp);
-                return Err(err.to_string());
-            }
+            return Err(err.to_string());
+        }
+        if pruning {
+            self.records.retain(|_, record| keep(record));
+            self.revision += 1;
         }
         self.dirty = false;
         Ok(())
@@ -1143,11 +1163,41 @@ mod tests {
         assert!(ledger.record_step(&old_step, now_ms).is_none());
 
         ledger.save(now_ms).unwrap();
+        let original = fs::read(&path).unwrap();
+        let revision = ledger.revision;
+        ledger.dirty = true;
+        let future = now_ms + RETENTION_MS + 1;
+        // Reject replacement without risking a real ledger, including on Unix.
+        ledger.storage_path = root.join("blocked");
+        fs::create_dir(&ledger.storage_path).unwrap();
+        assert!(ledger.save(future).is_err());
+        assert!(ledger.dirty);
+        assert_eq!(ledger.revision, revision);
+        assert_eq!(ledger.records.len(), 1);
+        assert_eq!(fs::read(&path).unwrap(), original);
+        assert_eq!(fs::read_dir(&root).unwrap().count(), 2);
+        ledger.storage_path = path.clone();
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::OpenOptionsExt;
+            let lock = File::options().read(true).share_mode(1).open(&path).unwrap();
+            assert!(ledger.save(future).is_err());
+            drop(lock);
+            assert!(ledger.dirty);
+            assert_eq!(fs::read(&path).unwrap(), original);
+        }
+        ledger.save(now_ms).unwrap();
+        assert!(!ledger.dirty);
+        assert_eq!(ledger.revision, revision);
         let reloaded = UsageLedger::load(path);
         let snap = reloaded.get_snapshot(now_ms, Some(84.0));
         assert_eq!(snap["todaySteps"], 1);
         assert_eq!(snap["todayTokens"]["total"], 175);
         assert_eq!(snap["quota"]["display"], "84%");
+        ledger.save(future).unwrap();
+        assert_eq!(ledger.revision, revision + 1);
+        assert!(ledger.records.is_empty());
+        assert!(UsageLedger::load(ledger.storage_path).records.is_empty());
 
         let _ = fs::remove_dir_all(&root);
     }

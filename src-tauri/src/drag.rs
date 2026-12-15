@@ -22,8 +22,7 @@ struct DragSession {
     start_scale: i32,
     start_cursor_phys: Option<(i32, i32)>,
     start_cursor_dip: (f64, f64),
-    last_cursor_phys: Option<(i32, i32)>,
-    saw_lbutton_down: bool,
+    finishing: bool,
     preferred_scale: i32,
     host_area: Option<Rect>,
     host_display: Option<DisplayInfo>,
@@ -58,11 +57,12 @@ fn apply_drag_step(
     dy_dip: f64,
     snap: bool,
     target_display_override: Option<DisplayInfo>,
+    gen_id: u64,
 ) -> bool {
     let mut phys_to_apply: Option<Rect> = None;
     let mut host_offsets: Option<(i32, i32, String)> = None;
     let mut desktop_pos: Option<(i32, i32, f64, f64)> = None;
-    let mut changed = false;
+    let mut geometry = None;
 
     // Lock invariant: hold DRAG_SESSION and runtime ONLY for pure math, then release both
     // before touching Win32/Tauri window APIs, disk settings, or event emission.
@@ -71,7 +71,9 @@ fn apply_drag_step(
         let Some(sess) = sess_guard.as_mut() else {
             return false;
         };
-        let _ = sess.gen_id;
+        if sess.gen_id != gen_id || (sess.finishing && !snap) {
+            return false;
+        }
 
         let display = sess
             .host_display
@@ -103,7 +105,13 @@ fn apply_drag_step(
                 || rt.dock_side != res.side
                 || rt.facing != direction
             {
-                changed = true;
+                geometry = Some(json!({
+                    "displayScale": res.scale,
+                    "artShift": res.placement.art_shift,
+                    "artShiftY": res.placement.art_shift_y,
+                    "dockSide": res.side,
+                    "facing": direction
+                }));
             }
             rt.display_scale = res.scale;
             rt.art_shift = res.placement.art_shift;
@@ -135,7 +143,8 @@ fn apply_drag_step(
 
     if let Some(phys) = phys_to_apply {
         let hwnd = app_state.pet_hwnd.load(Ordering::Relaxed);
-        dispatch_bounds_to_main(window, hwnd, phys);
+        // Drag steps run on the main thread, including the native sampler.
+        foreground::set_window_bounds_phys(hwnd, phys);
     }
 
     if snap {
@@ -155,8 +164,12 @@ fn apply_drag_step(
         }
     }
 
-    if changed || snap {
-        let _ = window.emit("widget://snapshot", app_state.build_snapshot());
+    // The final snapshot is emitted by finish_drag. Avoid serializing the
+    // ledger, artwork and dialogue on every edge-clamped pointer sample.
+    if !snap {
+        if let Some(geometry) = geometry {
+            let _ = window.emit("widget://drag-geometry", geometry);
+        }
     }
     true
 }
@@ -174,6 +187,13 @@ fn finish_drag(
         return;
     }
 
+    // Native button-up and WebView pointer-up can race. Only one commits.
+    {
+        let mut guard = session_lock().lock().unwrap();
+        let Some(sess) = guard.as_mut() else { return };
+        if sess.gen_id != gen_id || sess.finishing { return; }
+        sess.finishing = true;
+    }
     if cancel {
         let restored = {
             let mut guard = session_lock().lock().unwrap();
@@ -229,7 +249,7 @@ fn finish_drag(
         _ => (dx, dy, None),
     };
 
-    apply_drag_step(app_state, window, final_dx, final_dy, true, target_display);
+    apply_drag_step(app_state, window, final_dx, final_dy, true, target_display, gen_id);
 
     {
         let mut guard = session_lock().lock().unwrap();
@@ -321,7 +341,10 @@ pub fn handle_drag(
 
                 let cursor_display = cursor_display_probe.unwrap_or(active_display);
                 let start_cursor_dip = cur_pt
-                    .map(|pt| phys_point_to_dip(pt, &cursor_display))
+                    .map(|pt| {
+                        let (x, y) = phys_point_to_dip(pt, &cursor_display);
+                        (x - dx, y - dy)
+                    })
                     .unwrap_or((0.0, 0.0));
 
                 let gen_id = app_state.drag_gen.fetch_add(1, Ordering::Relaxed) + 1;
@@ -338,8 +361,7 @@ pub fn handle_drag(
                         start_scale: scale,
                         start_cursor_phys: cur_pt,
                         start_cursor_dip,
-                        last_cursor_phys: cur_pt,
-                        saw_lbutton_down: lbutton_down,
+                        finishing: false,
                         preferred_scale,
                         host_area: rt.host_area,
                         host_display,
@@ -365,57 +387,46 @@ pub fn handle_drag(
             let app_clone = Arc::clone(app_state);
             let win_clone = window.clone();
             thread::spawn(move || {
+                let pending = Arc::new(std::sync::atomic::AtomicBool::new(false));
+                let last = Arc::new(Mutex::new(if dx == 0.0 && dy == 0.0 { cur_pt } else { None }));
+                let mut pressed_once = lbutton_down;
                 while !app_clone.quitting.load(Ordering::Relaxed)
                     && app_clone.dragging.load(Ordering::Relaxed)
                     && app_clone.drag_gen.load(Ordering::Relaxed) == gen_id
                 {
                     let pressed = foreground::is_left_button_down();
-                    let cur_pt = foreground::get_cursor_pos_phys();
-                    let mut should_finish = false;
-                    let mut moved_pt: Option<((i32, i32), (f64, f64), DisplayInfo)> = None;
-
-                    {
-                        let mut guard = session_lock().lock().unwrap();
-                        if let Some(sess) = guard.as_mut() {
-                            if sess.gen_id != gen_id {
-                                break;
-                            }
-                            if pressed {
-                                sess.saw_lbutton_down = true;
-                            } else if sess.saw_lbutton_down {
-                                should_finish = true;
-                            }
-                            if !should_finish {
-                                if let Some(pt) = cur_pt {
-                                    if sess.last_cursor_phys != Some(pt) {
-                                        sess.last_cursor_phys = Some(pt);
-                                        moved_pt = Some((pt, sess.start_cursor_dip, sess.active_display));
-                                    }
-                                }
-                            }
-                        } else {
-                            break;
-                        }
-                    }
-
-                    if should_finish {
-                        finish_drag(&app_clone, &win_clone, gen_id, 0.0, 0.0, false);
+                    if pressed_once && !pressed {
+                        let state = app_clone.clone();
+                        let win = win_clone.clone();
+                        let _ = win_clone.run_on_main_thread(move || {
+                            finish_drag(&state, &win, gen_id, dx, dy, false);
+                        });
                         break;
                     }
-                    if let Some((pt, start_dip, fallback_disp)) = moved_pt {
-                        let disp = foreground::display_for_phys_point(pt.0, pt.1)
-                            .unwrap_or(fallback_disp);
-                        let cur_dip = phys_point_to_dip(pt, &disp);
-                        apply_drag_step(
-                            &app_clone,
-                            &win_clone,
-                            cur_dip.0 - start_dip.0,
-                            cur_dip.1 - start_dip.1,
-                            false,
-                            Some(disp),
-                        );
+                    pressed_once |= pressed;
+                    let point = foreground::get_cursor_pos_phys();
+                    let moved = point != *last.lock().unwrap();
+                    if pressed && moved && !pending.swap(true, Ordering::AcqRel) {
+                        let sampled = last.clone();
+                        let queued = pending.clone();
+                        let state = app_clone.clone();
+                        let win = win_clone.clone();
+                        // Keep at most one outstanding main-thread task. Read
+                        // the newest coordinates when it runs, not when queued.
+                        if win_clone.run_on_main_thread(move || {
+                            let origin = session_lock().lock().unwrap().as_ref()
+                                .filter(|s| s.gen_id == gen_id && !s.finishing)
+                                .map(|s| (s.start_cursor_dip, s.active_display));
+                            if let (Some((start, fallback)), Some(pt)) = (origin, foreground::get_cursor_pos_phys()) {
+                                *sampled.lock().unwrap() = Some(pt);
+                                let display = foreground::display_for_phys_point(pt.0, pt.1).unwrap_or(fallback);
+                                let cur = phys_point_to_dip(pt, &display);
+                                apply_drag_step(&state, &win, cur.0 - start.0, cur.1 - start.1, false, Some(display), gen_id);
+                            }
+                            queued.store(false, Ordering::Release);
+                        }).is_err() { break; }
                     }
-                    thread::sleep(Duration::from_millis(8));
+                    thread::sleep(Duration::from_millis(5));
                 }
             });
         }
@@ -433,7 +444,8 @@ pub fn handle_drag(
                 _ => false,
             };
             if use_ipc_delta {
-                apply_drag_step(app_state, window, dx, dy, false, None);
+                let gen = app_state.drag_gen.load(Ordering::Relaxed);
+                apply_drag_step(app_state, window, dx, dy, false, None, gen);
             }
         }
         "end" => {

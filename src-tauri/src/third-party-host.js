@@ -1,6 +1,6 @@
 function installCatstellaLocalTheme(payload) {
   const key = "__catstellaLocalVisualTheme";
-  if (!document.body) return null;
+  if (!document.head || !document.body) return null;
   if (window[key]?.digest === payload.digest && window[key].connected()) {
     window[key].renew();
     return payload.digest;
@@ -9,7 +9,6 @@ function installCatstellaLocalTheme(payload) {
   window[key]?.remove();
   const style = document.createElement("style");
   style.textContent = payload.css;
-  document.head.append(style);
   let frame;
   if (payload.script) {
     frame = document.createElement("iframe");
@@ -26,10 +25,13 @@ function installCatstellaLocalTheme(payload) {
       '  const source = document.querySelector("meta[name=theme-script]").content;',
       '  const code = Uint8Array.from(atob(source), char => char.charCodeAt(0));',
       '  const url = URL.createObjectURL(new Blob([code], {type:"text/javascript"}));',
-      '  const worker = new Worker(url);',
+      '  let worker;',
+      '  try { worker = new Worker(url); } finally { URL.revokeObjectURL(url); }',
       '  const size = () => ({width: Math.min(1920, innerWidth), height: Math.min(1080, innerHeight)});',
       '  worker.postMessage({type:"init", canvas:offscreen, images:JSON.parse(document.querySelector("template").content.textContent), ...size()}, [offscreen]);',
-      '  new ResizeObserver(() => worker.postMessage({type:"resize", ...size()})).observe(document.body);',
+      '  const observer = new ResizeObserver(() => worker.postMessage({type:"resize", ...size()}));',
+      '  observer.observe(document.body);',
+      '  addEventListener("pagehide", () => { observer.disconnect(); worker.terminate(); }, {once:true});',
       '}',
     ].join("\n");
     frame.srcdoc = '<!doctype html><meta charset="utf-8">' +
@@ -39,21 +41,31 @@ function installCatstellaLocalTheme(payload) {
       '<meta name="theme-script" content="' + payload.script + '">' +
       '<style>html,body,canvas{margin:0;width:100%;height:100%;overflow:hidden}</style>' +
       '<template>' + assets.replace(/&/g, "&amp;") + '</template><canvas></canvas><script>' + boot + '</script>';
-    document.body.append(frame);
   }
   let lease;
   const remove = () => {
     clearTimeout(lease);
+    window.removeEventListener("pagehide", remove);
     frame?.remove();
     style.remove();
-    delete window[key];
+    if (window[key] === controller) delete window[key];
   };
   const renew = () => {
+    if (window[key] !== controller) return;
     clearTimeout(lease);
     lease = setTimeout(remove, 25_000);
   };
   const connected = () => style.isConnected && (!frame || frame.isConnected);
-  window[key] = { digest: payload.digest, remove, renew, connected };
-  renew();
+  const controller = { digest: payload.digest, remove, renew, connected };
+  try {
+    document.head.append(style);
+    if (frame) document.body.append(frame);
+    window[key] = controller;
+    window.addEventListener("pagehide", remove, { once: true });
+    renew();
+  } catch (error) {
+    remove();
+    throw error;
+  }
   return payload.digest;
 }

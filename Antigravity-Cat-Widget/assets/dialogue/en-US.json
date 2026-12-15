@@ -1,0 +1,471 @@
+{
+  "schemaVersion": 1,
+  "locale": "en-US",
+  "expressionTags": {
+    "shy": [
+      "I-I'm not keeping you company on purpose!",
+      "Staring again? Your compiler won't blush, y'know.",
+      "Wasn't waiting for you. Window was just open.",
+      "Hey! Who poked my ear?! ...I won't admit I liked it!",
+      "Easy, {user}. My ears are hot!",
+      "Red error? Relax, at least I'm not the one blushing.",
+      "Stop staying up! Not like I'm worried.",
+      "Stars belong to the sky. I belong to... not telling!",
+      "My mood always perks up when you're back... coincidence.",
+      "Waking me up's fine... N-not like stargazing alone's lonely!"
+    ]
+  },
+  "lines": {
+    "ambient": {
+      "morning": [
+        "Morning! Sunlight's already up by the window.",
+        "Morning! Saved the first bit of starlight for you.",
+        "Morning battery charging... Big stretch first!",
+        "Crisp morning vibe today. Feels like a smooth one!",
+        "Sun's up. Pretty sure it beat you out of bed.",
+        "Third alarm already... Hey, no rush. Your call.",
+        "Morning. Water first, talking later.",
+        "Left the window open all night? Even my whiskers are cold.",
+        "Morning. Coffee does not count as breakfast today.",
+        "Just woke up. Brain's still booting.",
+        "The sun handled wake-up duty. I'm just here to check.",
+        "Saved my first words of the day for you. Don't make it weird.",
+        "Blink first, boot up second. Don't mix up the order.",
+        "Step one today: forget that line of code from yesterday.",
+        "A dog downstairs! ...I mean, big deal.",
+        "Your blanket's not going anywhere. The morning is.",
+        "Calling dibs on the quietest part of the morning.",
+        "Messages can wait. Put yourself on the schedule first.",
+        "Freshly unboxed a good mood for today. Use it wisely."
+      ],
+      "lunch": [
+        "Lunchtime! Gonna go sniff out what smells good.",
+        "What's for lunch? My vote's on fish.",
+        "Lunchtime! The code won't run off—go eat first.",
+        "A 10-minute nap restores HP. I'll hold the fort.",
+        "Lunchtime. Your stomach outranks your to-do list.",
+        "Eat while the food's hot. Scope creep can wait.",
+        "Midday sun's bright out. Give your eyes a break.",
+        "Don't flop right back into your chair after lunch. Walk a bit.",
+        "I'm loafing for a bit. Do your thing—within reason.",
+        "You pick lunch. I'm not picky.",
+        "Still coding? Is lunch on the backlog?",
+        "A quick nap might just save your afternoon.",
+        "Wash your lunchbox. There, I said it.",
+        "Breeze caught the curtains. Just leave 'em.",
+        "Eat first, design later. Hungry brains make bad calls.",
+        "Midday glare's rough. Give your screen—and eyes—a break.",
+        "Dozing in the sun here. What are you up to?",
+        "Don't eat lunch with a side of errors. Bad for digestion.",
+        "Quiet noon. Ideal for staring into space."
+      ],
+      "afternoon": [
+        "Afternoon slump? I'll stretch with you.",
+        "Rest your eyes a bit. The stars aren't going anywhere.",
+        "Sleepy? Sip some water and un-shrimp your neck.",
+        "Warm afternoon sun... my ears are getting droopy.",
+        "3 p.m. Even the code's yawning.",
+        "Refill time? I'll guard your mug.",
+        "If it runs, leave it. Don't refactor in the afternoon slump.",
+        "Dry eyes? Blink a couple times. Quit toughing it out.",
+        "Easy wins for now. Hard stuff tomorrow.",
+        "Fingers slowing down? Must be nap time.",
+        "That bird's been chirping for hours. Such focus.",
+        "Stand up. Big stretch. Right now.",
+        "Three dots don't count as a progress bar.",
+        "Afternoon energy's on borrowed time. Spend it smart.",
+        "Sun's heading west. Time for a stretch?",
+        "Got a tab or two you could close?",
+        "Peak silly-mistake hours right now. Slow down a notch.",
+        "Not sleepy. Just... resting my eyes.",
+        "Day's half gone. Don't cram the rest of it to the brim."
+      ],
+      "evening": [
+        "Sunset clocked in. I'm about ready to wrap up too.",
+        "Just the right dusk light. Time to unwind.",
+        "Save your work before dusk—don't lose today's haul.",
+        "Cool evening breeze. What's on the dinner menu?",
+        "Getting dark out. Turn on a lamp before you're sitting in a cave.",
+        "That evening slump hits hard. Take a breather.",
+        "Call it a day? Tomorrow can take the rest.",
+        "Don't push dinner off till super late. Makes me grumpy.",
+        "The city lights are on. Give yours a break.",
+        "Save your work before you clock out.",
+        "Evenings are for wrapping up, not beating yourself up.",
+        "Patience running low? Mine too.",
+        "Never start a new branch right before dinner.",
+        "Watching the lights. Waiting for you, too.",
+        "You did plenty today. And no, I'm not just being nice.",
+        "Take the headphones off for a bit. Let your ears breathe.",
+        "Don't sprint back to the desk after dinner. Take a short walk.",
+        "Tonight's stuff can wait for tonight. Go eat first.",
+        "Sun clocked out. I'm still here, though."
+      ],
+      "lateNight": [
+        "Getting late. Save the rest of the stars for tomorrow.",
+        "Sleepy? I can keep watch.",
+        "Still pushing? Save and go to bed, or I'll nag.",
+        "Late-night flow's nice, but watch your HP. Drink up.",
+        "Hard to sleep in peace when you're still up this late.",
+        "Late-night bugs bite harder than daytime ones.",
+        "\"Just one more line.\" How many times is that tonight?",
+        "Your late-night brain is lying when it says it's wide awake.",
+        "I'm leaving one light on. Shut the rest down yourself.",
+        "Go to bed. Staying up this late proves nothing.",
+        "Ditch the coffee. Grab a blanket instead.",
+        "Night's quiet for a reason. People are supposed to be asleep.",
+        "Stay up and I'll sit here with you. ...Just sitting, that's all.",
+        "Got an early morning? Call it quits now.",
+        "Monitor glow on the wall looks like a spare moon.",
+        "Some bugs are just tired fingers typing.",
+        "Save. Commit. Lights out. In that order.",
+        "I'm yawning over here. You're just not looking.",
+        "Hearing birds isn't an achievement. It's a warning.",
+        "Stuff left half-done at this hour only gets messier.",
+        "Sleep. Save tomorrow's worries for tomorrow.",
+        "Nights are for sleeping. Applies to cats and humans alike.",
+        "Eyes tired? Give them a break.",
+        "The night's long, sure. Still doesn't all belong to work."
+      ]
+    },
+    "petReflection": [
+      "{count} pats! Tired yet, {user}?",
+      "{count} pats, {user}. Carry on.",
+      "{count} pats, {user}. Who purred?",
+      "{count} pats. Good taste, {user}.",
+      "Pat #{count}, {user}! Nice bounce.",
+      "{count} pats. Kinda nice, {user}.",
+      "{count} pats, {user}. A pro now!",
+      "{count} pats, {user}. Stress ball?"
+    ],
+    "petDaily": [
+      "{today} pats, {user}! Static ears!",
+      "{today} pats, {user}. Miss me?",
+      "{today} pats, {user}. Compiled yet?",
+      "{today} pats, {user}! Busy day?",
+      "{user}, {today} head pats today!",
+      "{user}, {today} pats. Who's counting?",
+      "{user}, {today} pats. Just for fun!",
+      "{user}, {today} pats. Am I a fidget toy?",
+      "I lost count at {today}, {user}.",
+      "{user}, {today} pats? Barely noticed.",
+      "{today} pats, {user}. Treat time?",
+      "{user}, {today} pats. Round it up?",
+      "I remember all {today}, {user}.",
+      "{today} pats, {user}. Got a favorite?",
+      "{user}, I didn't count... OK, {today}.",
+      "{today} pats, {user}. Like clockwork.",
+      "{today} pats, {user}. Friends yet?",
+      "{user}, {today}. I didn't say stop.",
+      "{user}, {today} pats. It's a habit now."
+    ],
+    "model-running": [
+      "{user}, AGY step #{step}.",
+      "AGY at #{step}, {user}.",
+      "{user}, #{step} · {tools}"
+    ],
+    "model-waiting": [
+      "{user}, your call at #{step}.",
+      "AGY needs a reply at #{step}.",
+      "{user}, paused at #{step}.",
+      "It's waiting for your reply.",
+      "Your call. I can't pick for you.",
+      "On hold for your reply.",
+      "Take a look? It needs you.",
+      "Your call now. Don't look at me.",
+      "Paw raised. Got a second?",
+      "A question for you.",
+      "No rush from me, but it is waiting.",
+      "You're the boss here.",
+      "Time to weigh in."
+    ],
+    "model-done": [
+      "{user}, step #{step} done!",
+      "Step #{step} done, {user}."
+    ],
+    "model-error": [
+      "{user}, error at #{step}.",
+      "{user}, #{step} failed. Logs?",
+      "Hit an error. Don't rush to blame yourself.",
+      "It tripped up. Deep breath, then check the logs.",
+      "One error doesn't mean you're bad at this.",
+      "Try the last line of the error first.",
+      "Didn't go through this time. Not the end of the world.",
+      "The error's telling you where it hurts.",
+      "Pause and grab some water. Fresh eyes fix things faster.",
+      "Yelling at the error won't help. It doesn't speak human.",
+      "One failed run proves nothing. Don't jump to conclusions.",
+      "I'm right here. Catch your breath first."
+    ],
+    "talkGroups": {
+      "tsundere": {
+        "label": "傲娇拌嘴",
+        "lines": [
+          "I am NOT some knockoff chatbot, hmph!",
+          "I-I'm not keeping you company on purpose!",
+          "\"Budget bot\"? Excuse me, I am not cheap!",
+          "Brains like mine aren't sold by the pound.",
+          "What, floored by my cuteness again?",
+          "Call me kitty and maybe I'll help.",
+          "What're you staring at? I'm just waiting.",
+          "Hmph, awful quiet. Cooking up something big?",
+          "Knockoff? I'm a limited-edition star cat!",
+          "Calling me cheap? Remind me who carries whom.",
+          "Affordable, maybe. My pride is never on sale.",
+          "Smooth praising others, tongue-tied with me?",
+          "Staring again? Your compiler won't blush, y'know.",
+          "Fine, one more line of company. Just one.",
+          "Wasn't waiting for you. Window was just open.",
+          "Hey! Who poked my ear?! ...I won't admit I liked it!",
+          "Easy, {user}. My ears are hot!",
+          "Warm milk won't make me forgive you! ...Leave it there.",
+          "Dare say someone's better than me? I keep receipts!",
+          "Sure, I tease you, yet who's always first to help?"
+        ]
+      },
+      "coding": {
+        "label": "写码吐槽",
+        "lines": [
+          "Save tokens. Spend compliments.",
+          "Said \"whatever,\" then wrote an 800-word prompt.",
+          "You make the wish, I pin down the specs.",
+          "Huge context window, zero lines praising me?",
+          "Code can be refactored. Cat pride can't roll back.",
+          "Another new project? Did you finish the last one?",
+          "Not slacking—just running low-power inference.",
+          "Your specs shift faster than my tail.",
+          "Save the file, then praise me. Both are vital.",
+          "Red error? Relax, at least I'm not the one blushing.",
+          "Not hallucinating, just ahead of facts... okay, verify.",
+          "No matter how confident I sound, check the docs.",
+          "Cat confidence is not a substitute for tests.",
+          "\"Just a quick tweak\"—my ears are already up.",
+          "Write clear specs. I'm not a mind-reading cat.",
+          "Way too cute to be reading stack traces, yet here I am.",
+          "Don't dump your TODOs on tomorrow's cat.",
+          "Lots of bugs today. Still no match for me.",
+          "Is that typing or my theme song?",
+          "Sighing isn't a debugger. Paste the error.",
+          "Review one-click output too. I'm not a wishing well.",
+          "Don't delete backups. My sixth sense is screaming.",
+          "Check the diff before committing. Save your hair.",
+          "Green tests? Try a few clicks too.",
+          "Ctrl+S is a cyber charm—hit it every three lines!",
+          "CSS still 1px off? Move over, I'll glare at it too.",
+          "All tests green! Makes me wanna do a happy spin~",
+          "Messy branch? Run git status, pet cat, breathe.",
+          "If it works, don't touch it. At least back it up first.",
+          "Will that variable name make sense tomorrow?",
+          "Are those comments for me? I'm still lost.",
+          "Commit message just says \"fix\"—cool, fix what?",
+          "Works locally, fails on the server. Classic.",
+          "More TODOs? They multiply overnight.",
+          "Don't let your hand shake when deleting dead code.",
+          "Line one again? It might have an alibi.",
+          "You tweak the config, the config tweaks your sanity.",
+          "A 300-line function? I packed a lunch.",
+          "No Friday afternoon deploys. Even a cat knows that.",
+          "Dependencies stuck? Maybe it's the Wi-Fi.",
+          "Spaces vs. tabs? Humans really have too much free time.",
+          "\"Tests first, code second\"—and then you forgot.",
+          "Git has an undo button, sure. Don't live on it.",
+          "How old is that warning in cat years?",
+          "Never name it \"temp\"—nothing lives longer than temp code.",
+          "Stuff a bug inside a try block and it just grows bigger.",
+          "Refactor after the tests pass, not before.",
+          "A branch named final-final-v2? Say no more.",
+          "Too few logs? A mystery. Too many? A novel.",
+          "Copy-pasting again? Don't forget to change the ID.",
+          "Sure, you could optimize it. Doesn't have to be today.",
+          "Treating a build like fortune-telling again, huh?",
+          "Docs say \"TBD\"... so, sometime next decade?",
+          "Deleting a database? Check the target twice.",
+          "First try? Suspicious. Run it again.",
+          "That null got in somehow. Any suspects?",
+          "Don't ask why it's slow. It's always the cache.",
+          "Hit save already. I've seen enough tragedies."
+        ]
+      },
+      "care": {
+        "label": "护肝叮嘱",
+        "lines": [
+          "Stop staying up! Not like I'm worried.",
+          "Water break, {user}?",
+          "Sip water before the next line. Heard me?",
+          "3 AM ideas cost a lot—dark circles cost more.",
+          "I just remind you. All-nighters are on you.",
+          "If you won't rest, I'm yawning for both of us.",
+          "Sit up straight. Your neck shouldn't carry the code.",
+          "Delay lunch two minutes? Nope, go eat now.",
+          "Shoulders like bricks? Go stretch—for me too!",
+          "Eye break, {user}. My turn!",
+          "Mug running low? Grab warm water—I'll wait right here.",
+          "Eat on time, okay? Who's buying my fish snacks otherwise?",
+          "Eyes aching? Look far out the window and cut the glare.",
+          "Wrap up, sip warm water, save the rest for tomorrow!"
+        ]
+      },
+      "cosmos": {
+        "label": "星晶幻想",
+        "lines": [
+          "I'm Gemini, don't you forget it.",
+          "Stars belong to the sky. I belong to... not telling!",
+          "Hard at work today. Definitely not sunbathing.",
+          "Heard you wanted a miracle. Good thing I walked by.",
+          "My mood always perks up when you're back... coincidence.",
+          "Stars have gravity. I have attitude.",
+          "You clicked a cat, not an endless idea vending machine.",
+          "Even stars take breaks. Just covered their shift.",
+          "Passed an asteroid and named it Mochi on a whim.",
+          "Fluffed my ears—inspiration signal's at full bars.",
+          "Secret wish logged: one extra fish for dinner.",
+          {
+            "id": "cosmos_pink_halo",
+            "text": "Star charm at full glow—the breeze smells like berry milk~",
+            "forms": [
+              "pink"
+            ]
+          },
+          {
+            "id": "cosmos_pink_rj45",
+            "text": "This Ethernet tail isn't decor—it's my cosmic uplink!",
+            "forms": [
+              "pink"
+            ]
+          },
+          "Floating in micro-G a bit... N-not bragging, it's a skill!",
+          "Ahoge's catching cosmic waves—wait, just your typing?",
+          "Too quiet here? I'll light two purple stars for you.",
+          "Clouds look super soft—perfect for yeeting worries away~"
+        ]
+      },
+      "cheer": {
+        "label": "元气打气",
+        "lines": [
+          "Tired of coding? Fine, one ear pat.",
+          "Not a glitchy bot—a genius on occasional break.",
+          "Want ear pats? Save that file first.",
+          "Today's praise is overdue. I reserve collection rights.",
+          "Not ignoring you—drafting something brilliant.",
+          "Of course I'm smart. Slips are just debug practice.",
+          "Quit rushing—genius cats need loading time too.",
+          "You say copy that, I say paw-ger that.",
+          "Today's goals: write some code, praise the cat.",
+          "Little stretch—and don't forget the tail.",
+          "Enough starlight for today. Save the rest for tomorrow.",
+          "Look how far you came, {user}!",
+          "Stuck? Don't sweat it. I've got your back right here.",
+          "Every hole gets patched step by step. Cat break first?",
+          "Nailed that step! 101 out of 100—keep the extra point!",
+          "Cut yourself some slack. You beat yesterday's you~",
+          "Pat, pat. Even if the sky falls, my star shield holds."
+        ]
+      },
+      "nightOwl": {
+        "label": "深夜值班",
+        "lines": [
+          "Stay a bit longer—one star left to count.",
+          "World's asleep, but my little window's still lit for you.",
+          "Chilly tonight. Grab a jacket—I can't climb out to warm you.",
+          "Shh—screens glowing this late are the bravest starlight.",
+          "Eyelids heavy? Save up. I'll be here when you wake.",
+          "Night mode on... saving energy, purr volume on low.",
+          "Bedtime soon, {user}?",
+          "Night patrol: cup full, chill vibes, bugs left for dawn.",
+          "Waking me up's fine... N-not like stargazing alone's lonely!",
+          "Late grind feels a bit cozier with me in the corner, huh~",
+          "Still up? I'm going full blanket-burrito till lights out.",
+          "Gentle moonlight tonight. Bed right after this last test?",
+          "Tell me when you're beat. I can just sit quietly with you.",
+          "Day or night, I got you, {user}!"
+        ]
+      }
+    },
+    "thinking": [
+      "Hold on, growing brain cells!",
+      "Serious mode on—watch closely!",
+      "Gimme a sec, no smoke yet~",
+      "Cat-brain thinking. Hands off the ears!",
+      "Even smart cats need a second~"
+    ],
+    "success": [
+      "Another step done! Praise me!",
+      "Small step, still worth bragging!",
+      "Step done. Noted and logged."
+    ],
+    "warning": [
+      "Low on quota. Don't push it.",
+      "Pace it! Not that I'm worried.",
+      "Big tasks first. Quota's low.",
+      "Low quota—bundle your asks.",
+      "Big jobs can wait. Save first.",
+      "Saw the quota alert. Easy now.",
+      "Quota's running low. Pace yourself—no pressure.",
+      "Stamina bar's nearly empty. Pick what matters first.",
+      "Low on quota. What matters most?",
+      "Don't burn the rest on random trial and error.",
+      "Nearly out of juice. Take it easy.",
+      "Low quota. Keep prompts short.",
+      "Not much left. Priorities first.",
+      "Pacing your usage isn't stingy—it's smart.",
+      "Stamina's low. Want a breather?",
+      "New rabbit holes can wait.",
+      "Quota resets eventually. No need to drain it all at once.",
+      "Good time to save your progress.",
+      "Save your work. I hate losing progress.",
+      "Running low. What's the plan?",
+      "What you save now is breathing room for later."
+    ],
+    "error": [
+      "Step stalled. Let's look again.",
+      "Just an error. Let's check it.",
+      "Even I get stuck. No laughing!"
+    ],
+    "offline": [
+      "No logs yet? I'll keep watch.",
+      "No logs yet—and I'm not slacking.",
+      "Offline, still here. Don't cry."
+    ],
+    "unknown": [
+      "No reading yet—not zero, okay?"
+    ],
+    "petting": [
+      "Just one pat... okay, one more.",
+      "Hmph. Passable technique.",
+      "W-who's purring? Not me."
+    ],
+    "dragged": [
+      "I can walk! Put me down!",
+      "Easy! You'll mess up my ahoge!",
+      "Whoa, not by the scruff! Slow down!",
+      "Liftoff—scouting a better view!"
+    ],
+    "pressed": [
+      "Meow? Need a favor?",
+      "Hmph, you poked a genius cat."
+    ],
+    "release": [
+      "Stuck the landing! Didn't wobble.",
+      "10/10 bounce. Naturally."
+    ],
+    "proud": [
+      "Can't a genius cat gloat a little?",
+      "See? Told you I'm awesome.",
+      "No smirking—call me cute already!"
+    ],
+    "crying": [
+      "N-not crying! Cooling my eyes!",
+      "Just wanted praise, not pouting.",
+      "Hmph. Headpats and we're even."
+    ],
+    "turn-quota": [
+      "5h usage +{delta}% · {remaining}% left",
+      "Used ~{delta}% of 5h. {remaining}% left.",
+      "5h quota: ~{delta}% used, {remaining}% left."
+    ],
+    "update-notice": [
+      "Catstella {version} is out!",
+      "{count} new items in the shop!"
+    ]
+  }
+}

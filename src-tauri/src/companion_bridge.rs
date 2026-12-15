@@ -64,11 +64,11 @@ pub fn is_allowed_origin(origin: Option<&str>) -> bool {
 
 pub fn sanitize_web_quota(raw: &Value) -> Option<Value> {
     let obj = raw.as_object()?;
-    let num = |k: &str| -> i64 {
-        match obj.get(k).and_then(|v| v.as_f64()) {
-            Some(n) if n.is_finite() && n >= 0.0 => n.round() as i64,
-            _ => 0,
-        }
+    let count = |k: &str| {
+        obj.get(k)
+            .and_then(Value::as_f64)
+            .filter(|n| n.is_finite() && *n >= 0.0)
+            .map(|n| n.round() as i64)
     };
     let pct = |k: &str| -> Value {
         match obj.get(k).and_then(|v| v.as_f64()) {
@@ -82,21 +82,21 @@ pub fn sanitize_web_quota(raw: &Value) -> Option<Value> {
             .map(|s| s.chars().take(max_chars).collect())
             .unwrap_or_default()
     };
-    let budget = num("dailyBudget");
+    let budget = count("dailyBudget").unwrap_or_default();
     Some(json!({
-        "dailyTotal": num("dailyTotal"),
-        "window5hTotal": num("window5hTotal"),
-        "flashCount": num("flashCount"),
-        "thinkingCount": num("thinkingCount"),
-        "proCount": num("proCount"),
+        "dailyTotal": count("dailyTotal"),
+        "window5hTotal": count("window5hTotal"),
+        "flashCount": count("flashCount"),
+        "thinkingCount": count("thinkingCount"),
+        "proCount": count("proCount"),
         "dailyBudget": if budget > 0 { budget } else { 150 },
         "fiveHourUsedPct": pct("fiveHourUsedPct"),
         "fiveHourRemainingPct": pct("fiveHourRemainingPct"),
         "weeklyUsedPct": pct("weeklyUsedPct"),
         "weeklyRemainingPct": pct("weeklyRemainingPct"),
         "dailyRemainingPct": pct("dailyRemainingPct"),
-        "sessionTurns": num("sessionTurns"),
-        "sessionTokensEst": num("sessionTokensEst"),
+        "sessionTurns": count("sessionTurns"),
+        "sessionTokensEst": count("sessionTokensEst"),
         "displaySource": slice_str("displaySource", 24),
         "lastModel": slice_str("lastModel", 48),
         "resetHint": slice_str("resetHint", 64),
@@ -800,6 +800,19 @@ mod tests {
         assert!(is_allowed_origin(Some("tauri://localhost")));
         assert!(!is_allowed_origin(Some("null")));
         assert!(!is_allowed_origin(Some("https://evil.example")));
+    }
+
+    #[test]
+    fn sanitize_web_quota_preserves_unknown_and_zero_counts() {
+        let q = sanitize_web_quota(&json!({
+            "sessionTurns": 0, "window5hTotal": null, "sessionTokensEst": -1,
+            "fiveHourRemainingPct": 0
+        })).unwrap();
+        assert_eq!(q["sessionTurns"], 0);
+        assert_eq!(q["fiveHourRemainingPct"], 0);
+        for key in ["dailyTotal", "window5hTotal", "sessionTokensEst"] {
+            assert!(q[key].is_null());
+        }
     }
 
     #[test]

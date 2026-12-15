@@ -89,10 +89,59 @@ async function expectPhrase(page, period) {
   assert.deepEqual(layout, { text: layout.text, phrase: true, horizontalOverflow: false, verticalOverflow: false });
 }
 
+async function verifyEnglish(browser, viewport) {
+  const pack = require('../../Antigravity-Cat-Widget/assets/dialogue/en-US.json');
+  const { page, errors } = await openPet(browser, viewport, Date.parse('2026-12-04T11:20:00+08:00'), true);
+  await page.evaluate(pack => fixture.patch({ settings: { dialogueLocale: 'en-US' },
+    dialogue: pack.lines, dialogueTags: pack.expressionTags }), pack);
+  await advance(page, idle);
+  assert.ok(pack.lines.ambient.lunch.includes(await page.locator('#value').textContent()));
+  const report = await page.evaluate(lines => {
+    const body = document.querySelector('#bubble-body');
+    const value = document.querySelector('#value');
+    const detail = document.querySelector('#detail');
+    const meta = document.querySelector('#meta');
+    const fields = { today: 9999, count: 99999, tools: '3 tools', step: 1234, delta: 12, remaining: 42, version: 'v0.8.0' };
+    const overflow = [];
+    let total = 0;
+    function measure(pool, group) {
+      if (!Array.isArray(pool)) {
+        for (const [key, list] of Object.entries(pool)) measure(list.lines || list, group + '.' + key);
+        return;
+      }
+      const caption = { warning: '5h 剩余 12%', 'model-waiting': 'Antigravity 正在等你审批或回复',
+        'update-notice': '可在设置「连接 → 检查更新」查看详情' }[group];
+      detail.hidden = !caption;
+      detail.textContent = caption || '';
+      meta.hidden = group.startsWith('ambient') || group.startsWith('pet');
+      meta.textContent = '本机 Antigravity 日志';
+      pool.forEach((item, i) => {
+        const text = item.text || item;
+        total++;
+        for (const name of text.includes('{user}') ? ['Alex', 'W'.repeat(16), '星'.repeat(16)] : ['Alex']) {
+          value.textContent = CatstellaDialogue.formatLine(text, { locale: 'en-US', mode: 'custom', name }, fields);
+          if (body.scrollWidth > body.clientWidth + 1 || body.scrollHeight > body.clientHeight + 1) {
+            overflow.push(group + '#' + (i+1) + '/' + name[0]);
+          }
+        }
+      });
+    }
+    for (const [key, pool] of Object.entries(lines)) measure(pool, key);
+    return { total, overflow, width: body.clientWidth };
+  }, pack.lines);
+  console.log('English dialogue layout', report);
+  assert.ok(report.width > 0);
+  assert.deepEqual(report.overflow, []);
+  assert.deepEqual(errors, []);
+  await page.close();
+}
+
 (async () => {
   assert.ok(fs.existsSync(path.join(root, 'src/renderer/index.html')), 'Run prepare-frontend.cjs first');
   const browser = await chromium.launch({ headless: true, channel: process.env.SKIN_BROWSER_CHANNEL || 'msedge' });
   try {
+    await verifyEnglish(browser, {width: 360, height: 604});
+    await verifyEnglish(browser, {width: 272, height: 580});
     const { page, errors } = await openPet(browser, { width: 360, height: 604 },
       Date.parse('2026-12-04T10:40:00+08:00'), undefined);
     await advance(page, idle);

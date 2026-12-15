@@ -17,6 +17,7 @@ const shared = path.join(root, 'Antigravity-Cat-Widget/src/renderer');
       const name = path.basename(new URL(route.request().url()).pathname);
       if(name==='review-banner.png') return route.fulfill({contentType:'image/png',body:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aA1sAAAAASUVORK5CYII=', 'base64')});
       if(name==='tauri-widget-api.js') return route.fulfill({contentType:'text/javascript',body:''});
+      if(staged && name==='gemini-widget.css') return route.fulfill({path:path.join(hud,'../../assets/motions/gemini-widget.css')});
       if(name==='bubble-pop-release.wav') return route.fulfill({path:path.join(root,'Antigravity-Cat-Widget/assets/audio/codex-maid-widget/files',name),contentType:'audio/wav'});
       const petPage = new URL(route.request().url()).pathname.startsWith('/pet/');
       const base = !staged && (petPage || name.startsWith('side-quota.')) ? shared : hud;
@@ -65,7 +66,7 @@ const shared = path.join(root, 'Antigravity-Cat-Widget/src/renderer');
           return structuredClone(window.fixture);
         },
         subscribe:fn=>{subscriber=fn;},onNavigate:()=>{},onStep:()=>{},onReaction:()=>{},onRefresh:()=>{},
-        command:async op=>{commands.push(op);},audio:async()=>null,host:async()=>({}),
+        command:async op=>{commands.push(op);},audio:async()=>null,host:async()=>({}),hit:()=>{},
         releaseNotes:async includeSeen=>includeSeen ? window.notes : null,
         online:async (op,id)=>{
           if(op==='catalog')return {ok:true,items:structuredClone(window.catalog),offline:false};
@@ -194,6 +195,14 @@ const shared = path.join(root, 'Antigravity-Cat-Widget/src/renderer');
     await page.waitForSelector('.dlg-theme-compare');
     await page.locator('#dlgClose').click();
 
+    await page.locator('#side-nav [data-p="pet"]').click();
+    const locale = page.locator('[data-group="dialogueLocale"]');
+    assert.equal(await locale.locator('.on').getAttribute('data-val'), 'zh-CN');
+    for (const value of ['en-US','zh-CN']) {
+      await locale.locator('[data-val="' + value + '"]').click();
+      await page.waitForFunction(v => fixture.settings.dialogueLocale === v, value);
+      assert.equal(await locale.locator('.on').getAttribute('data-val'), value);
+    }
     await page.locator('#side-nav [data-p="quota"]').click();
     await page.evaluate(() => {
       const now=Date.now(), activityAt=new Date().setHours(10,0,0,0);
@@ -215,17 +224,7 @@ const shared = path.join(root, 'Antigravity-Cat-Widget/src/renderer');
       assert.match(await page.locator(field).textContent(), /Gemini 4 Neon/);
       assert.doesNotMatch(await page.locator(field).textContent(), /Applies to|\/btw/);
     }
-    await page.locator('[data-popup=detail]').click();
-    await page.locator('[data-popup=detail][aria-pressed=true]').waitFor();
-    assert.equal(await page.evaluate(() => fixture.settings.usagePopup), 'detail');
-    await page.locator('#openUsage').click();
-    assert.equal(await page.evaluate(() => commands.at(-1)), 'usage-open');
-    if (process.env.CATSTELLA_TEST_SCREENSHOTS) {
-      await page.screenshot({path:path.join(process.env.CATSTELLA_TEST_SCREENSHOTS, 'usage-settings.png'), animations:'disabled'});
-    }
-    await page.locator('[data-popup=compact]').press('Enter');
-    await page.locator('[data-popup=compact][aria-pressed=true]').waitFor();
-    assert.equal(await page.evaluate(() => fixture.settings.usagePopup), 'compact');
+    await require('./verify-usage.cjs').preview(page);
     await page.locator('#sqOn').click();
     await page.locator('[data-group="sqStyle"] [data-val="neon"]').click();
     await page.locator('#sqPalettes [data-sqp="emerald"]').click();
@@ -245,6 +244,7 @@ const shared = path.join(root, 'Antigravity-Cat-Widget/src/renderer');
     assert.equal(await page.locator('#hudNoticeBar').isVisible(), false);
 
     await page.locator('#side-nav [data-p="link"]').click();
+    assert.equal(await page.locator('#pieTitle').textContent(), '快捷轮盘菜单');
     await page.locator('#pieEnabled').check();
     await page.locator('#pieShortcut').selectOption('KeyG');
     await page.locator('#pieStrategy').selectOption('pair');
@@ -284,6 +284,64 @@ const shared = path.join(root, 'Antigravity-Cat-Widget/src/renderer');
     assert.equal(await page.evaluate(() => fixture.dreamSkin.wallpaperId), 'pack-wall-3');
     await page.evaluate(() => publish({wallpapers: fixture.wallpapers.map(w => ({...w, revision:'updated'}))}));
     assert.notEqual(await series.getAttribute('open'), null, 'expanded group survives asset refresh');
+    await series.locator('summary').click();
+    await page.evaluate(() => publish({wallpapers:[
+      ...catalog.slice(0,5).map(w=>({...w,title:w.name})), ...fixture.wallpapers.slice(1)
+    ]}));
+    assert.equal(await page.locator('#walls > :visible').count(),4);
+    assert.equal(await series.isVisible(),true);
+    await page.locator('#wallMore').click();
+    assert.equal(await page.locator('#walls > :visible').count(),6);
+    await page.locator('#wallMore').click();
+    assert.equal(await page.locator('#walls > :visible').count(),4);
+    await series.locator('summary').click();
+    assert.equal(await series.locator('.wall:visible').count(),3);
+    await series.locator('summary').click();
+
+    // A folder in the middle of a row must not displace its neighbours.
+    await page.evaluate(()=>publish({wallpapers:[
+      fixture.wallpapers[0],...fixture.wallpapers.slice(5),...fixture.wallpapers.slice(1,5)
+    ]}));
+    const regular = page.locator('#walls > .wall:visible');
+    const positions = () => regular.evaluateAll(items=>items.map(el=>el.offsetLeft));
+    for (const width of [1200,830]) {
+      await page.setViewportSize({width,height:840});
+      const before = await positions();
+      const cover = await series.locator('summary').boundingBox();
+      await series.locator('summary').click();
+      assert.deepEqual(await positions(),before);
+      assert.equal((await series.locator('summary').boundingBox()).width,cover.width);
+      const child = await series.locator('.wall').first().boundingBox();
+      assert.ok(child.width <= cover.width + 1 && child.width >= cover.width*.64);
+      await series.locator('summary').click();
+    }
+    await page.setViewportSize({width:1200,height:840});
+    if (process.env.CATSTELLA_TEST_SCREENSHOTS) {
+      const assets = path.join(root,'online-assets');
+      await page.route('https://hud.test/wallpapers/*', route =>
+        route.fulfill({path:path.join(assets,'wallpapers',path.basename(new URL(route.request().url()).pathname))}));
+      const walls = require(path.join(assets,'catalog.json')).items
+        .filter(w=>w.kind==='wallpaper' && /^wallpapers\/[\w-]+\.(png|jpg)$/.test(w.path))
+        .map(({id,name,pack,path:rel})=>({id,title:name,pack,preview:'https://hud.test/'+rel}));
+      await page.evaluate(wallpapers=>{
+        window.priorWalls = {wallpapers:fixture.wallpapers,dreamSkin:fixture.dreamSkin};
+        publish({wallpapers,dreamSkin:{...fixture.dreamSkin,wallpaperId:'moriyama-catgirl-06'}});
+      },walls);
+      const gallery=page.locator('.card:has(> #walls)');
+      for (const mode of ['folded','open']) {
+        if (mode==='open') await series.locator('summary').click();
+        await gallery.scrollIntoViewIfNeeded();
+        await gallery.evaluate(node=>node.querySelectorAll('img').forEach(img=>{img.loading='eager'}));
+        await page.waitForFunction(()=>[...document.querySelectorAll('#walls img')].every(img=>!img.offsetWidth || img.naturalWidth>0),null,{timeout:7000});
+        await gallery.evaluate(async node=>{
+          const images=[...node.querySelectorAll('img')].filter(img=>img.getClientRects().length);
+          await Promise.race([Promise.all(images.map(img=>img.decode())),new Promise(resolve=>setTimeout(resolve,1500))]);
+          await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+        });
+        await gallery.screenshot({path:path.join(process.env.CATSTELLA_TEST_SCREENSHOTS,'gallery-'+mode+'.png'),animations:'disabled'});
+      }
+      await page.evaluate(()=>publish(window.priorWalls));
+    }
 
     await page.evaluate(() => {
       window.localThemeRequests = [];
@@ -379,7 +437,9 @@ const shared = path.join(root, 'Antigravity-Cat-Widget/src/renderer');
     assert.equal(await page.locator('#rnBanner').getAttribute('src'), null);
 
     if (staged) {
-      await page.route('http://127.0.0.1:3921/**', route => route.fulfill({status:404, body:''}));
+      await page.route('http://127.0.0.1:3921/**', route => route.fulfill({
+        contentType:'image/png', path:path.join(root,'Antigravity-Cat-Widget/assets/character-packs/gemini-star-v1/frames/idle.png')
+      }));
       await page.goto('https://hud.test/pet/index.html');
       await page.waitForFunction(() => document.getElementById('percent').textContent === '0%');
       assert.equal(await page.locator('#title').textContent(), 'Claude / GPT');
@@ -391,11 +451,8 @@ const shared = path.join(root, 'Antigravity-Cat-Widget/src/renderer');
       await page.evaluate(() => publish({quotaWindows:{...fixture.quotaWindows,modelInfo:{modelName:'Gemini'}}}));
       assert.equal(await page.locator('#percent').textContent(), '91%');
       assert.equal(await page.locator('#title').textContent(), 'Gemini Models');
-      await page.evaluate(() => publish({settings:{...fixture.settings, bubbleOn:false, usagePopup:'detail'}}));
-      await page.locator('#side-widget-trigger').dispatchEvent('click');
-      assert.equal(await page.evaluate(() => commands.at(-1)), 'usage-open');
+      await require('./verify-usage.cjs').pet(page);
     }
-    await require('./verify-usage.cjs')(page);
     assert.deepEqual(errors,[]);
 
     const visual = await browser.newPage({viewport:{width:160,height:100}});
@@ -435,8 +492,47 @@ const shared = path.join(root, 'Antigravity-Cat-Widget/src/renderer');
     assert.equal(await visual.locator('iframe').count(),0);
     assert.equal(await visual.locator('style').count(),0);
     assert.equal(await visual.evaluate(() => '__catstellaLocalVisualTheme' in window),false);
+    // If the host rejects the frame, no unleased CSS may remain.
+    const rollback = await visual.evaluate(({source,proof}) => {
+      const install = eval('(' + source + ')');
+      const append = document.body.append;
+      let rejected = false;
+      try {
+        document.body.append = () => { throw Error('fixture mount failure'); };
+        install({digest:'failed', css:'main{color:red}', script:proof, images:{}});
+      } catch { rejected = true; }
+      finally { document.body.append = append; }
+      return [rejected, document.querySelectorAll('style,iframe').length, '__catstellaLocalVisualTheme' in window];
+    },{source,proof});
+    assert.deepEqual(rollback,[true,0,false]);
+    await visual.clock.install();
+    await visual.evaluate(source => {
+      const install = eval('(' + source + ')');
+      install({digest:'first',css:'main{color:red}'});
+      const previous = window.__catstellaLocalVisualTheme;
+      install({digest:'next',css:'main{color:green}'});
+      previous.remove();
+    },source);
+    assert.equal(await visual.locator('style').count(),1);
+    await visual.clock.fastForward(20000);
+    await visual.evaluate(() => window.__catstellaLocalVisualTheme.renew());
+    await visual.clock.fastForward(6000);
+    assert.equal(await visual.locator('style').count(),1);
+    await visual.clock.fastForward(20000);
+    assert.equal(await visual.locator('style').count(),0);
+    assert.equal(await visual.evaluate(() => '__catstellaLocalVisualTheme' in window),false);
+    await visual.evaluate(({source,proof}) => {
+      const install = eval('(' + source + ')');
+      const pack = {digest:'reload',css:'main{color:green}',script:proof,images:{}};
+      install(pack);
+      install(pack);
+      if (document.querySelectorAll('iframe').length !== 1) throw Error('duplicate theme');
+      window.dispatchEvent(new PageTransitionEvent('pagehide', {persisted:true}));
+    }, {source,proof});
+    assert.equal(await visual.locator('style,iframe').count(),0);
+    assert.equal(await visual.evaluate(() => '__catstellaLocalVisualTheme' in window),false);
     await visual.close();
     await require('./verify-pie-menu.cjs')(browser);
-    console.log('PASS: 100 quota snapshots preserve card identity, focus and scroll; install/use labels update in place; catalog refresh, search, immersive preview, credits, stamina styling and notices work. Local wallpaper groups, custom characters, release heroes, reduced motion and staged pet quota verified. Omnitrix settings and isolated host gestures passed.');
+    console.log('PASS: 100 quota snapshots preserve card identity, focus and scroll; install/use labels update in place; catalog refresh, search, immersive preview, credits, stamina styling and notices work. Local wallpaper groups, custom characters, release heroes, reduced motion and staged pet quota verified. Quick pie menu settings and isolated host gestures passed.');
   } finally { await browser.close(); }
 })().catch(error=>{console.error(error);process.exitCode=1;});

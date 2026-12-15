@@ -95,6 +95,15 @@ async function main() {
     pet = await wait('index');
     const hud = await wait('settings');
     await pet.locator('#mascot[data-art-ready=true]').waitFor();
+    const sources = await pet.evaluate(() => ['browser','other','host','desktop','unknown','browser']
+      .map((effectiveForeground, i) => window.CatstellaSideQuota.resolveSideQuotaMetrics({
+        settings: { sideQuotaSource:'auto', bubblePage:'webQuota' },
+        visibility: { effectiveForeground },
+        quotaWindows: { gemini:{ fiveHour:91 }, stale:i === 2 },
+        webCompanion: { online:true, active:true, quota:{ fiveHourRemainingPct:76 } }
+      }).source));
+    assert.deepEqual(sources,['web','agy','agy','agy','agy','web']);
+    console.log('PASS: embedded gauge ignores background Web during AGY gaps and focus changes.');
     await click(hud,'#side-nav [data-p=quota]');
     await hud.locator('[data-popup=compact][aria-pressed=true]').waitFor();
     if (previous) {
@@ -118,52 +127,111 @@ async function main() {
     } else {
       assert.deepEqual(await hud.locator('#hud-char-switcher [data-c]').evaluateAll(rows => rows.map(row => row.dataset.c)),['gemini-star-v1']);
     }
-    assert.equal(windows('usage').length,0,'no resident monitor before first click');
-    assert.equal(await pet.evaluate(async () => {
-      try { await window.__TAURI__.core.invoke('usage_panel',{action:'sessions'}); return true; }
+    assert.equal(windows('usage').length,0,'no resident usage window');
+    const trigger = pet.locator('#side-widget-trigger');
+    const tip = pet.locator('#side-widget-tooltip');
+    const hover = async () => {
+      // WebView2's emulated mouse cannot move the Windows cursor. Dispatch the
+      // same boundary events without stealing the user's real desktop pointer.
+      await trigger.dispatchEvent('pointerenter',{pointerType:'mouse'});
+      await pet.locator('#side-widget-tooltip[data-open=true]').waitFor();
+      await tip.evaluate(el=>Promise.all(el.getAnimations().map(a=>a.finished)));
+    };
+    const leave = async () => {
+      await trigger.dispatchEvent('pointerleave',{pointerType:'mouse'});
+      await tip.dispatchEvent('pointerleave',{pointerType:'mouse'});
+      await pet.locator('#side-widget-tooltip[hidden]').waitFor({state:'attached'});
+      assert.equal(await pet.locator('.usage-detail').count(),0);
+    };
+    const readSessions = page => page.evaluate(async () => {
+      try { await window.__TAURI__.core.invoke('widget_usage_sessions'); return true; }
       catch { return false; }
-    }),false,'monitor data command is scoped to the monitor');
+    });
+    const checkCard = async (page, label) => {
+      const info = await page.locator('#side-widget-tooltip').evaluate(el => {
+        const r = el.getBoundingClientRect();
+        const trigger = document.getElementById('side-widget-trigger')?.getBoundingClientRect();
+        return { x:r.x,y:r.y, width:r.width,height:r.height,viewport:[innerWidth,innerHeight],
+          clipped:el.scrollHeight > el.clientHeight + 1 || el.scrollWidth > el.clientWidth + 1 ||
+            r.top<0 || r.left<0 || r.right>innerWidth+1 || r.bottom>innerHeight+1,
+          covers:!!trigger && r.bottom>trigger.top && r.top<trigger.bottom && r.left<trigger.right && r.right>trigger.left };
+      });
+      assert.ok(!info.clipped && !info.covers,label + ' geometry: ' + JSON.stringify(info));
+      console.log('PASS: ' + label + ' fits ' + JSON.stringify(info));
+    };
+    const shot = name => previous ? 'pink-' + name : name;
+    assert.equal(await readSessions(pet),false,'compact mode rejects session requests');
+    assert.equal(await readSessions(hud),false);
+    await hud.locator('#hudPetView:not([inert])').waitFor();
+    await click(hud,'[data-popup=compact]');
+    await hud.locator('#popupPreview #sq-tip-pct-5h').waitFor();
+    assert.equal(await hud.locator('#sq-tip-pct-5h').textContent(),'84%');
+    await capture(hud,shot('settings-compact'));
+    await hover();
+    assert.equal(await pet.locator('.usage-detail').count(),0);
+    await capture(pet,shot('compact'));
+    await leave();
     await click(hud,'[data-popup=detail]');
     await until('preference saved locally',() => JSON.parse(fs.readFileSync(settings,'utf8')).usagePopup === 'detail');
-    await capture(hud,previous ? 'pink-settings' : 'settings');
-    await click(hud,'#openUsage');
-    const popup = await wait('usage');
-    await popup.waitForFunction(() => document.querySelectorAll('#chart button').length === 24);
-    assert.equal(await popup.locator('#total').textContent(),'3.6k');
-    assert.match(await popup.locator('#modelName').textContent(),/Gemini 4 Neon/);
-    assert.doesNotMatch(await popup.locator('#sessions').textContent(),/synthetic-session/);
-    await capture(popup,previous ? 'pink-session' : 'session');
-    await click(hud,'#openUsage');
-    await click(pet,'#side-widget-trigger');
-    await pause(350);
-    assert.equal(windows('usage').length,1);
-    assert.equal(windows('usage')[0],popup);
+    await hud.locator('#popupPreview .usage-chart button').last().waitFor();
+    assert.equal(await pet.locator('.usage-record').count(),0,'preview does not open the desktop card');
+    await checkCard(hud,'inline preview');
+    await capture(hud,shot('settings'));
+    await hover();
+    await pet.locator('.usage-chart button').last().waitFor();
+    for (const page of [pet,hud]) {
+      assert.equal(await page.locator('.usage-total b').textContent(),'3.6k');
+      assert.equal(await page.locator('.usage-chart button').count(),24);
+      assert.match(await page.locator('#sq-tip-model-text').textContent(),/Gemini 4 Neon/);
+      assert.equal(await page.locator('#sq-tip-pct-5h').textContent(),'84%');
+      assert.equal(await page.locator('#sq-tip-pct-1w').textContent(),'91%');
+      assert.doesNotMatch(await page.locator('#side-widget-tooltip').innerHTML(),/synthetic-session|Applies to/);
+    }
+    await checkCard(pet,'hover');
+    await capture(pet,shot('hover'));
     fs.appendFileSync(file,line(24));
-    await popup.waitForFunction(() => document.querySelector('#stepTotal').textContent === '共 25 步');
-    assert.equal(await popup.locator('#total').textContent(),'3.75k');
-    assert.equal(await popup.locator('#chart button').count(),24);
-    assert.match(await popup.locator('#stepName').textContent(),/^步骤 #24 /);
-    await click(popup,'[data-tab=quota]');
-    assert.equal(await popup.locator('#five b').textContent(),'84%');
-    assert.equal(await popup.locator('#week b').textContent(),'91%');
-    assert.equal(await popup.locator('#todaySteps').textContent(),'25 步');
-    await click(popup,'#pin');
-    await popup.locator('#pin[aria-pressed=false]').waitFor();
-    await click(popup,'[data-action=left]');
-    await click(popup,'[data-action=right]');
+    for (const page of [pet,hud]) {
+      await page.waitForFunction(() => document.querySelector('.usage-count')?.textContent === '25 步');
+      assert.equal(await page.locator('.usage-total b').textContent(),'3.75k');
+      assert.equal(await page.locator('.usage-chart button').count(),24);
+      assert.match(await page.locator('.usage-step strong').textContent(),/^步骤 #24 /);
+      assert.equal(await page.locator('.usage-today span').textContent(),'25 步');
+    }
+    await trigger.dispatchEvent('pointerleave',{pointerType:'mouse'});
+    await tip.dispatchEvent('pointerenter',{pointerType:'mouse'});
+    await pet.locator('.usage-chart button').first().dispatchEvent('mouseenter');
+    await pause(240);
+    assert.match(await pet.locator('.usage-step strong').textContent(),/^步骤 #1 /);
     await click(hud,'#mode');
-    await popup.waitForFunction(mode => document.documentElement.dataset.mode === mode,
+    await pet.waitForFunction(mode => document.querySelector('#side-widget-tooltip').dataset.mode === mode,
       await hud.locator('html').getAttribute('data-mode'));
-    await capture(popup,previous ? 'pink-quota' : 'quota');
-    await popup.keyboard.press('Escape');
-    await until('Escape destroys the monitor',() => popup.isClosed());
-    await click(pet,'#side-widget-trigger');
-    const reopened = await wait('usage');
-    await reopened.locator('#chart button').last().waitFor();
+    await capture(pet,shot('hover-dark'));
+    await pet.keyboard.press('Escape');
+    await pet.locator('#side-widget-tooltip[data-open=false]').waitFor({state:'attached'});
+    await leave();
+    await hover();
+    await pet.locator('.usage-record').waitFor();
+    await trigger.click();
+    await pet.locator('#bubble[data-open=true]').waitFor();
+    await pause(240);
+    assert.equal(await tip.isVisible(),false);
+    assert.equal(await pet.locator('.usage-detail').count(),0);
+    assert.equal(await pet.locator('#percent').textContent(),'84%');
+    assert.equal(await pet.locator('#percent-week').textContent(),'91%');
+    assert.equal(windows('usage').length,0);
+    await capture(pet,shot('click'));
+    await pet.mouse.move(0,0);
+    await click(pet,'#close');
+    await hover();
+    await pet.locator('.usage-record').waitFor();
     await click(hud,'[data-popup=compact]');
-    await until('compact destroys the monitor',() => reopened.isClosed());
     await until('compact saved',() => JSON.parse(fs.readFileSync(settings,'utf8')).usagePopup === 'compact');
-    await click(pet,'#side-widget-trigger');
+    for (const page of [pet,hud]) {
+      await page.locator('.usage-detail').waitFor({state:'detached'});
+      assert.equal(await readSessions(page),false);
+    }
+    await leave();
+    await trigger.click();
     await pet.locator('#bubble[data-open=true]').waitFor();
     assert.equal(windows('usage').length,0);
     assert.deepEqual(faults,[]);
@@ -177,6 +245,6 @@ async function main() {
     await pause(1200);
     await fs.promises.rm(temp,{recursive:true,force:true,maxRetries:10,retryDelay:300});
   }
-  console.log('PASS: isolated Tauri settings → usage, live ledger 24 → 25, singleton, no session IDs, quota, pin, mode, Esc, pet reopen and compact fallback.');
+  console.log('PASS: isolated Tauri inline preview and hover, live ledger 24 → 25, no session IDs, dual quotas, theme, step hover, Esc, both modes click the compact bubble.');
 }
 main().catch(error => {console.error(error); process.exitCode=1;});

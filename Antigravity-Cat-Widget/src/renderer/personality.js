@@ -9,12 +9,13 @@
   {id:"nightOwl",label:"深夜值班"}
  ];
  const CATEGORY_LABEL=Object.fromEntries(TALK_CATEGORIES.map(item=>[item.id,item.label]));
- const formatLine=(line,{mode,name}={},values={})=>{
+ const formatLine=(line,{mode,name,locale}={},values={})=>{
   const custom=mode==="custom"&&typeof name==="string"?name.trim().slice(0,16):"";
+  const defaultName=locale==="en-US"?"human":"人类";
   const address=mode==="zayu"?"杂鱼君":custom;
   let out=(line||"").replace(/\{user(?::([^{}]+))?\}|\{(count|today|step|tools|delta|remaining|version)\}/g,(token,fallback,key)=>
-   key?(values[key]??token):(address||fallback||"人类"));
-  const resolved=address||"人类";
+   key?(values[key]??token):(address||fallback||defaultName));
+  const resolved=address||defaultName;
   if(/[\u4e00-\u9fff]/.test(resolved)){
    out=out.replace(/([\u4e00-\u9fff，。！？、：；…]) +([\u4e00-\u9fff])|([\u4e00-\u9fff]) +([\u4e00-\u9fff])/g,(m,a,b,c,d)=>{
     const left=a||c,right=b||d;

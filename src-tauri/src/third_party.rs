@@ -4,10 +4,11 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::fs::{self, File};
-use std::io::Read;
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 
 const MAX_PACK: usize = 2 * 1024 * 1024;
+const MAX_INLINE_CSS: usize = 4 * 1024 * 1024;
 const MAX_FILES: usize = 48;
 
 #[derive(Deserialize)]
@@ -82,6 +83,30 @@ fn asset_path(path: &str) -> bool {
     filename(path.strip_prefix("assets/").unwrap_or(path))
 }
 
+// A junction or another Windows reparse point need not be a symbolic link.
+fn redirected(meta: &fs::Metadata) -> bool {
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x400;
+        return meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0;
+    }
+    #[cfg(not(windows))]
+    meta.file_type().is_symlink()
+}
+
+fn plain_dir(path: &Path) -> bool {
+    fs::symlink_metadata(path).is_ok_and(|m| m.is_dir() && !redirected(&m))
+}
+
+pub fn ensure_root(root: &Path) -> Result<(), String> {
+    fs::create_dir_all(root).map_err(|_| "无法创建本地主题目录")?;
+    if !plain_dir(root) {
+        return Err("本地主题根目录不能是链接或重解析点".into());
+    }
+    Ok(())
+}
+
 fn image_mime(path: &str) -> Option<&'static str> {
     match path.rsplit_once('.')?.1 {
         "png" => Some("image/png"),
@@ -126,12 +151,7 @@ fn has_external(dir: &Path, depth: u8, budget: &mut usize) -> bool {
         if is_external(&entry.file_name().to_string_lossy()) {
             return true;
         }
-        if depth > 0
-            && entry
-                .file_type()
-                .is_ok_and(|kind| kind.is_dir() && !kind.is_symlink())
-            && has_external(&entry.path(), depth - 1, budget)
-        {
+        if depth > 0 && plain_dir(&entry.path()) && has_external(&entry.path(), depth - 1, budget) {
             return true;
         }
     }
@@ -142,10 +162,13 @@ fn read_member(root: &Path, path: &str, remaining: &mut usize) -> Result<Vec<u8>
     if !asset_path(path) {
         return Err("主题包含无效路径".into());
     }
+    if path.starts_with("assets/") && !plain_dir(&root.join("assets")) {
+        return Err("主题资源目录无效或为链接".into());
+    }
     let file = root.join(path);
     let meta = fs::symlink_metadata(&file).map_err(|_| "缺少主题文件")?;
     if !meta.is_file()
-        || meta.file_type().is_symlink()
+        || redirected(&meta)
         || meta.len() > *remaining as u64
         || !file.canonicalize().is_ok_and(|path| path.starts_with(root))
     {
@@ -188,18 +211,28 @@ fn inline_css(raw: &str, images: &BTreeMap<String, String>) -> Result<String, St
     {
         return Err("主题 CSS 只允许本包内声明的静态图片".into());
     }
+    // One small package can reference the same encoded image many times.
     let mut out = String::new();
+    let mut append = |fragment: &str| -> Result<(), String> {
+        if fragment.len() > MAX_INLINE_CSS - out.len() {
+            return Err("主题图片展开后 CSS 超过 4 MiB，请减少重复引用".into());
+        }
+        out.push_str(fragment);
+        Ok(())
+    };
     let mut cursor = 0;
     while let Some(next) = lower[cursor..].find("url(") {
         let start = cursor + next;
-        out.push_str(&css[cursor..start]);
+        append(&css[cursor..start])?;
         let end = css[start + 4..].find(')').ok_or("CSS 图片地址未闭合")? + start + 4;
         let name = css[start + 4..end].trim().trim_matches(['"', '\'']);
         let image = images.get(name).ok_or("CSS 图片未在清单声明")?;
-        out.push_str(&format!("url(\"{image}\")"));
+        append("url(\"")?;
+        append(image)?;
+        append("\")")?;
         cursor = end + 1;
     }
-    out.push_str(&css[cursor..]);
+    append(&css[cursor..])?;
     Ok(out)
 }
 
@@ -207,16 +240,17 @@ pub fn load(root: &Path, id: &str) -> Result<Theme, String> {
     if !is_valid_slug(id) || !filename(id) {
         return Err("主题 ID 无效".into());
     }
-    if fs::symlink_metadata(root).is_ok_and(|meta| meta.file_type().is_symlink()) {
-        return Err("本地主题根目录不能是链接".into());
+    if !plain_dir(root) {
+        return Err("本地主题根目录无效或为链接".into());
     }
     let dir = root.join(id);
-    let dir_meta = fs::symlink_metadata(&dir).map_err(|_| "本地主题不存在")?;
+    if !plain_dir(&dir) {
+        return Err("本地主题目录无效或为链接".into());
+    }
     let dir = dir.canonicalize().map_err(|_| "本地主题不存在")?;
-    if dir_meta.file_type().is_symlink()
-        || !root
-            .canonicalize()
-            .is_ok_and(|root| dir.parent() == Some(&root))
+    if !root
+        .canonicalize()
+        .is_ok_and(|root| dir.parent() == Some(&root))
     {
         return Err("本地主题目录越界".into());
     }
@@ -224,6 +258,9 @@ pub fn load(root: &Path, id: &str) -> Result<Theme, String> {
 }
 
 fn load_dir(dir: &Path, id: &str) -> Result<Theme, String> {
+    if !plain_dir(dir) {
+        return Err("无法读取主题目录".into());
+    }
     let dir = dir.canonicalize().map_err(|_| "无法读取主题目录")?;
     let mut remaining = MAX_PACK;
     let raw = read_member(&dir, "theme.json", &mut remaining)?;
@@ -323,16 +360,16 @@ impl Theme {
 }
 
 pub fn list(root: &Path) -> Vec<Value> {
+    if !plain_dir(root) {
+        return Vec::new();
+    }
     let Ok(list) = fs::read_dir(root) else {
         return Vec::new();
     };
     let mut entries: Vec<_> = list
         .flatten()
         .take(256)
-        .filter(|e| {
-            e.file_type()
-                .is_ok_and(|kind| kind.is_dir() && !kind.is_symlink())
-        })
+        .filter(|e| plain_dir(&e.path()))
         .filter_map(|e| e.file_name().into_string().ok())
         .filter(|id| is_valid_slug(id))
         .collect();
@@ -354,8 +391,10 @@ pub fn import(root: &Path, payload: &Value) -> Result<Value, String> {
     }
     let mut remaining = MAX_PACK;
     let mut bytes = BTreeMap::new();
+    let mut names = std::collections::HashSet::new();
     for (path, data) in files {
         if !asset_path(path)
+            || !names.insert(path.to_ascii_lowercase())
             || !(path == "theme.json"
                 || filename(path) && (path.ends_with(".css") || path.ends_with(".js"))
                 || image_mime(path).is_some())
@@ -387,10 +426,7 @@ pub fn import(root: &Path, payload: &Value) -> Result<Value, String> {
         "theme.json".into(),
         serde_json::to_vec(&manifest).map_err(|_| "主题清单无效")?,
     );
-    fs::create_dir_all(root).map_err(|_| "无法创建本地主题目录")?;
-    if fs::symlink_metadata(root).is_ok_and(|meta| meta.file_type().is_symlink()) {
-        return Err("本地主题根目录不能是链接".into());
-    }
+    ensure_root(root)?;
     let target = root.join(&id);
     if fs::symlink_metadata(&target).is_ok() {
         return Err("同名本地主题已存在".into());
@@ -404,9 +440,14 @@ pub fn import(root: &Path, payload: &Value) -> Result<Value, String> {
     let result = (|| {
         for (path, data) in bytes {
             let file = stage.join(path);
-            fs::create_dir_all(file.parent().ok_or("导入路径无效")?)
-                .map_err(|_| "无法创建主题目录")?;
-            fs::write(file, data).map_err(|_| "无法写入主题文件")?;
+            let parent = file.parent().ok_or("导入路径无效")?;
+            fs::create_dir_all(parent).map_err(|_| "无法创建主题目录")?;
+            if !plain_dir(&stage) || !plain_dir(parent) {
+                return Err("导入目录无效或为链接".into());
+            }
+            File::create_new(file)
+                .and_then(|mut f| f.write_all(&data))
+                .map_err(|_| "无法写入主题文件")?;
         }
         let theme = load_dir(&stage, &id)?;
         if fs::symlink_metadata(&target).is_ok() {
@@ -467,6 +508,36 @@ pub fn restore(root: PathBuf, settings: &serde_json::Map<String, Value>) -> Opti
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn bounds_expanded_styles_before_allocating_repeated_image_payloads() {
+        let images = BTreeMap::from([("bg.png".to_owned(), "x".repeat(1024 * 1024))]);
+        assert!(inline_css("a{background:url(bg.png)}", &images).is_ok());
+        let repeated = "a{background:url(bg.png)}".repeat(5);
+        assert!(inline_css(&repeated, &images).is_err());
+    }
+
+    #[test]
+    fn import_rejects_ambiguous_names_and_native_files_without_writing() {
+        let root = std::env::temp_dir().join(format!("catstella-reject-{}", std::process::id()));
+        let manifest = json!({"id":"demo","name":"Demo","css":"a.css"});
+        let files = json!({"theme.json": STANDARD.encode(manifest.to_string()),"a.css":""});
+        for path in [
+            "A.css",
+            "assets/../x.png",
+            "assets/NUL.jpg",
+            "x.bat",
+            "a.ps1",
+            "app.asar",
+            "a.py",
+            "a.exe",
+        ] {
+            let mut pack = files.clone();
+            pack[path] = json!("");
+            assert!(import(&root, &json!({"files":pack})).is_err(), "{path}");
+            assert!(!root.exists());
+        }
+    }
 
     #[test]
     fn imports_only_static_members_and_checks_local_approval_and_upstream_metadata() {
