@@ -91,6 +91,24 @@
   if(hour>=17&&hour<21)return "evening";
   return null;
  };
+ const MEAL_INTENT_RE=/吃饭|午饭|晚饭|早饭|外卖|饭点|饭盒|饿着|喂饱|开饭|宵夜/;
+ const SLEEP_INTENT_RE=/睡觉|去睡|早点睡|该睡|困了就睡|熬夜|被子|熄灯|关灯|晚安|睡吧|还不睡|改一行就睡/;
+ const detectLineIntent=text=>{
+  if(typeof text!=="string"||!text)return "neutral";
+  if(MEAL_INTENT_RE.test(text))return "meal";
+  if(SLEEP_INTENT_RE.test(text))return "sleep";
+  return "neutral";
+ };
+ const isIntentAllowedAt=(intent,hour)=>{
+  const h=typeof hour==="number"&&Number.isFinite(hour)?((Math.floor(hour)%24)+24)%24:12;
+  if(intent==="meal")return (h>=6&&h<10)||(h>=11&&h<14)||(h>=17&&h<21);
+  if(intent==="sleep")return h>=22||h<5;
+  return true;
+ };
+ const filterByTimeIntent=(entries,now=new Date())=>{
+  const hour=typeof now?.getHours==="function"?now.getHours():12;
+  return entries.filter(entry=>isIntentAllowedAt(detectLineIntent(entry.text),hour));
+ };
  class Personality{
   constructor(lines,random=Math.random,tags={}){
    this.lines=lines;
@@ -181,12 +199,17 @@
     const specific=category&&category!=="all"?this.groups.find(group=>group.key===category):null;
     if(specific){
      const pool=filterEntries(specific.entries,ctx);
-     const effective=pool.length?pool:specific.entries;
+     const timeFiltered=filterByTimeIntent(pool,now);
+     const effective=timeFiltered.length?timeFiltered:(pool.length?pool:specific.entries);
      const text=this._pickFromPool(`idle:${specific.key}`,effective,{form});
      this.lastIdleGroup=specific.key;
      return{text,categoryKey:specific.key,categoryLabel:specific.label};
     }
-    const nonEmpty=this.groups.map(g=>({...g,filtered:filterEntries(g.entries,ctx)})).filter(g=>g.filtered.length);
+    const nonEmpty=this.groups.map(g=>{
+     const filtered=filterEntries(g.entries,ctx);
+     const timeFiltered=filterByTimeIntent(filtered,now);
+     return{...g,filtered:timeFiltered.length?timeFiltered:filtered};
+    }).filter(g=>g.filtered.length);
     const eligible=nonEmpty.filter(group=>group.key!==this.lastIdleGroup);
     const basePool=eligible.length?eligible:nonEmpty;
     const hour=typeof now?.getHours==="function"?now.getHours():12;
@@ -211,7 +234,8 @@
   sayAmbient(previous,now=new Date(),{form=null,honorificMode=null,pats=null}={}){
    const ctx={form,honorificMode};
    const period=ambientPeriod(now.getHours());
-   const pool=period?filterEntries(cleanEntries(this.lines?.ambient?.[period]),ctx):[];
+   const rawPool=period?filterEntries(cleanEntries(this.lines?.ambient?.[period]),ctx):[];
+   const pool=rawPool.length?filterByTimeIntent(rawPool,now):[];
    if(pats&&!this.pickPat){
     const Chatter=typeof module==="object"&&module.exports?require("./ambient.js"):root.CatstellaChatter;
     this.pickPat=Chatter?.createPatPicker();
@@ -230,6 +254,10 @@
    if(pool.length){
     return this._pickFromPool("ambient:"+period,pool,{form,avoid:previous});
    }
+   if(rawPool.length){
+    const neutral=filterByTimeIntent(this._fallbackIdleEntries(ctx),now);
+    return neutral.length?this._pickFromPool("ambient:neutral",neutral,{form,avoid:previous}):undefined;
+   }
    if(this.groups.length||cleanEntries(this.lines?.idle).length)return this.say("idle",{now,form,honorificMode});
    return undefined;
   }
@@ -241,6 +269,6 @@
   }
  }
  Personality.TALK_CATEGORIES=TALK_CATEGORIES;
- if(typeof module==="object"&&module.exports)module.exports={Personality,formatLine,TALK_CATEGORIES,normalizeEntry,filterEntries};
- else {root.StarPersonality=Personality;root.CatstellaDialogue={formatLine,TALK_CATEGORIES};}
+ if(typeof module==="object"&&module.exports)module.exports={Personality,formatLine,TALK_CATEGORIES,normalizeEntry,filterEntries,detectLineIntent,isIntentAllowedAt,filterByTimeIntent};
+ else {root.StarPersonality=Personality;root.CatstellaDialogue={formatLine,TALK_CATEGORIES,detectLineIntent,isIntentAllowedAt};}
 })(typeof window==="object"?window:globalThis);

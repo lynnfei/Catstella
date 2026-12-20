@@ -158,3 +158,40 @@ test('input defers speech, a busy result retries after one minute, and cooldown 
   assert.equal(heard.length, 2);
 });
 
+test('context-aware intent filter keeps meal and sleep reminders in appropriate hours', () => {
+  const { detectLineIntent, isIntentAllowedAt } = require('../src/renderer/personality.js');
+  assert.equal(detectLineIntent('到饭点啦，午饭吃什么？'), 'meal');
+  assert.equal(detectLineIntent('这么晚了还不睡，早点去睡觉。'), 'sleep');
+  assert.equal(detectLineIntent('午后阳光暖烘烘的。'), 'neutral');
+
+  assert.equal(isIntentAllowedAt('meal', 12), true);
+  assert.equal(isIntentAllowedAt('meal', 18), true);
+  assert.equal(isIntentAllowedAt('meal', 15), false);
+  assert.equal(isIntentAllowedAt('meal', 23), false);
+  assert.equal(isIntentAllowedAt('sleep', 12), false);
+  assert.equal(isIntentAllowedAt('sleep', 15), false);
+  assert.equal(isIntentAllowedAt('sleep', 23), true);
+  assert.equal(isIntentAllowedAt('sleep', 1), true);
+
+  const mixed = {
+    ambient: {
+      lunch: ['早点去睡觉。', '午饭吃什么？'],
+      afternoon: ['外卖到了就吃。', '快去睡觉吧。'],
+      lateNight: ['晚饭别拖到九点。', '该睡了，晚安。'],
+    },
+    idle: ['中性台词'],
+  };
+  const p = new Personality(mixed, () => 0);
+  // Lunch allows meal, blocks sleep
+  assert.equal(p.sayAmbient(null, local(12, 0)), '午饭吃什么？');
+  // Late night allows sleep, blocks meal
+  assert.equal(p.sayAmbient(null, local(23, 30)), '该睡了，晚安。');
+  assert.equal(p.sayAmbient(null, local(1, 30)), '该睡了，晚安。');
+  // Afternoon blocks both meal and sleep -> falls back to neutral idle line
+  assert.equal(p.sayAmbient(null, local(15, 0)), '中性台词');
+
+  // If no neutral fallback exists, returns undefined (stays quiet)
+  const quiet = new Personality({ ambient: { afternoon: ['外卖到了就吃。', '该睡了。'] } }, () => 0);
+  assert.equal(quiet.sayAmbient(null, local(15, 0)), undefined);
+});
+
