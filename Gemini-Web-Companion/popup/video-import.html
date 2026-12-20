@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><title>本地视频壁纸 · Catstella</title>
+<style>
+*{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;color:#eee9ff;background:radial-gradient(ellipse at top,#352a49,#15121e 70%);font:15px/1.7 system-ui}
+main{width:min(90vw,580px);padding:32px;border-radius:32px;background:#251f32;border:1px solid #493e60}
+small{color:#bb9af5;font-weight:600;letter-spacing:.08em}h1{margin:8px 0;font-size:26px}p{color:#cdc2dc}video{width:100%;max-height:36vh;object-fit:contain;background:#161120;border-radius:16px}
+button{font:inherit;border:0;padding:10px 20px;border-radius:32px;background:#423655;color:white;cursor:pointer}button.primary{background:#d6bdff;color:#32184c}button:disabled{opacity:.5;cursor:default}
+section{display:flex;gap:10px;flex-wrap:wrap}#status{margin:16px 0;overflow-wrap:anywhere}
+</style></head><body><main>
+<small>✦ CATSTELLA / GEMINI WEB</small><h1>本地视频壁纸</h1>
+<p>选择浏览器能播放的 MP4 或 WebM。视频将保存在本机扩展中，静音循环播放，不上传。移除扩展或删除壁纸会清除这份副本。</p>
+<video muted playsinline preload="auto" controls hidden></video><input hidden type="file" accept=".webm,.mp4,video/webm,video/mp4">
+<p id="status" role="status">桌面同步开启时，视频会保存为网页备用壁纸。开启「减少动态效果」时仅显示封面。</p>
+<section><button id="pick">选择视频</button><button id="save" class="primary" disabled>保存为网页壁纸</button><button id="close">关闭</button></section>
+</main><script src="../content/video-db.js"></script><script src="video-import.js"></script></body></html>

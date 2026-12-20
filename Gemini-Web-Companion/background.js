@@ -1,5 +1,6 @@
 // Catstella · Background (Chromium Service Worker / Firefox Event Page + AGY 桌面端本地桥接)
 if (!globalThis.CatstellaOnline && typeof importScripts === 'function') importScripts('online/client.js');
+if (!globalThis.CatstellaVideoDB && typeof importScripts === 'function') importScripts('content/video-db.js');
 const DEFAULT_CONFIG = {
   enabled: true,
   skinEnabled: true,
@@ -655,6 +656,39 @@ function flushHeadPats() {
 }
 extApi.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (!message || typeof message.type !== 'string') return;
+
+  if (['KG_VIDEO_OPEN','KG_VIDEO_SAVE','KG_VIDEO_DELETE'].includes(message.type)) {
+    const fromPage = sender.id === extApi.runtime.id && sender.frameId === 0 &&
+      /^https:\/\/gemini\.google\.com(?:[/?#]|$)/.test(sender.url || '');
+    const importer = extApi.runtime.getURL('popup/video-import.html');
+    if (message.type === 'KG_VIDEO_OPEN') {
+      if (!fromPage) return;
+      Promise.resolve(extApi.tabs.create({url:importer})).then(() => sendResponse({ok:true}), () => sendResponse({ok:false}));
+      return true;
+    }
+    const save = message.type === 'KG_VIDEO_SAVE';
+    if (save ? sender.id !== extApi.runtime.id || sender.url !== importer : !fromPage) return;
+    const id = save ? message.item?.id : message.id;
+    if (!/^custom:video-[0-9a-f-]{36}$/.test(id)) return;
+    serializeAppearance(async () => {
+      const st = await safeStorageGet(['customWallpapers','wallpaperId','syncWallpaper','webWallpaperCycle']);
+      const items = st.customWallpapers || [];
+      if (save) {
+        const {title, dataUrl} = message.item;
+        if (typeof title !== 'string' || !dataUrl?.startsWith('data:image/jpeg;base64,') || items.some(w => w.id === id)) return false;
+        return {ok:await safeStorageSet({customWallpapers:[...items,{id,kind:'video',title,dataUrl}],
+          wallpaperId:id, webWallpaperCycle:null}), synced:st.syncWallpaper !== false};
+      }
+      if (!items.some(w => w.id === id && w.kind === 'video')) return {ok:false};
+      const patch = {customWallpapers:items.filter(w => w.id !== id)};
+      if (st.wallpaperId === id) patch.wallpaperId = 'gemini-character-sheet-v1';
+      if (st.wallpaperId === id || st.webWallpaperCycle?.id === id) patch.webWallpaperCycle = null;
+      if (!await safeStorageSet(patch)) return {ok:false};
+      await CatstellaVideoDB('delete',id);
+      return {ok:true};
+    }).then(sendResponse, () => sendResponse({ok:false}));
+    return true;
+  }
 
   if (message.type === 'KG_HEAD_PAT') {
     let valid = false;

@@ -90,6 +90,7 @@
         "assets/manifest.json",
         "assets/gallery.json",
         "content/interceptor.js",
+        "content/video-player.html",
         "online/content-hub.css"
       ],
       "matches": [

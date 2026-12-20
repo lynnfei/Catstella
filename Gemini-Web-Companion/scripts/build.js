@@ -195,7 +195,7 @@ const ffManifestPath = path.join(firefoxDir, 'manifest.json');
 const ffManifest = JSON.parse(fs.readFileSync(ffManifestPath, 'utf8'));
 // Gecko MV3: 仅保留 event page 形式的 background.scripts (不支持 service_worker)
 ffManifest.background = {
-  scripts: ["online/client.js", "background.js"]
+  scripts: ["online/client.js", "content/video-db.js", "background.js"]
 };
 ffManifest.browser_specific_settings = {
   gecko: {

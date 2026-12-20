@@ -17,6 +17,25 @@
 
   let wallpaperEl = null;
   let wallpaperController = null;
+  let movieId = '', movieFrame = null;
+  function syncMovie() {
+    const wanted = skinCurrentlyEnabled && movieId;
+    if (movieFrame && (!wanted || movieFrame.dataset.videoId !== wanted ||
+        !movieFrame.isConnected || movieFrame.parentNode !== wallpaperEl)) {
+      movieFrame.remove();
+      movieFrame = null;
+    }
+    if (!wanted || movieFrame || !wallpaperEl?.isConnected || document.hidden) return;
+    // Never expose a video Blob or its local path to the Gemini document.
+    const frame = document.createElement('iframe');
+    frame.className = 'kg-video-frame';
+    frame.dataset.videoId = wanted;
+    frame.tabIndex = -1;
+    frame.setAttribute('aria-hidden', 'true');
+    frame.src = api.getURL('content/video-player.html') + '#' + wanted;
+    wallpaperEl.appendChild(frame);
+    movieFrame = frame;
+  }
   let wallpaperTransition = 'fade';
   let usingDesktopWallpaper = false;
   let baseLayer = null;
@@ -91,9 +110,10 @@
         if (isGeckoEngine() && !document.documentElement.hasAttribute('data-kg-engine')) {
           document.documentElement.setAttribute('data-kg-engine', 'gecko');
         }
+        syncMovie();
         if (wallpaperController) {
           const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-          void wallpaperController.setSource(imgUrl, (reduced || isGeckoEngine()) ? 'none' : wallpaperTransition);
+          void wallpaperController.setSource(imgUrl, (movieId || reduced || isGeckoEngine()) ? 'none' : wallpaperTransition);
         } else if (wallpaperEl.__kgSrc !== imgUrl) {
           wallpaperEl.__kgSrc = imgUrl;
           wallpaperEl.style.backgroundImage = `linear-gradient(rgba(20, 15, 35, 0.38), rgba(20, 15, 35, 0.62)), url("${imgUrl}")`;
@@ -107,6 +127,7 @@
         startSkin();
       } else {
         stopSkin();
+        syncMovie();
         wallpaperController?.stop();
         if (wallpaperEl) {
           wallpaperEl.style.display = 'none';
@@ -147,6 +168,7 @@
     return { tint:config.chatTint, opacity:config.chatOpacity, reply:config.replyOpacity, following:false };
   };
   window.KiminoReadChatStyle = readChatStyle;
+  window.KiminoDefaultChatOpacity = 58;
   const applyChatConfig = () => {
     const {tint,opacity,reply} = readChatStyle(chatConfig);
     paintChatStyle(tint,opacity,reply);
@@ -160,7 +182,7 @@
     root.toggleAttribute('data-kg-chat-custom', custom);
     const hex = /^#[0-9a-f]{6}$/i.test(tint || '') ? tint.slice(1) : '181224';
     root.style.setProperty('--kg-chat-rgb',[0,2,4].map(i=>parseInt(hex.slice(i,i+2),16)).join(','));
-    const chatAlpha = (Number.isFinite(opacity) ? Math.max(0,Math.min(100,opacity)) : 76)/100;
+    const chatAlpha = (Number.isFinite(opacity) ? Math.max(0,Math.min(100,opacity)) : window.KiminoDefaultChatOpacity)/100;
     root.style.setProperty('--kg-chat-alpha',String(chatAlpha));
     // 回答透明度：未设置时与用户气泡同值（保持既有视觉）；0=全透、1=不透。
     // 记住最后已知值：跨标签页只广播一个键的变更时，另一维度不回退。
@@ -177,7 +199,7 @@
     const previousBlurRevision = blurRevision;
     const previousChatRevision = chatRevision;
     const res = await api.storageGet([
-      'skinStyle', 'skinEnabled', 'wallpaperOpacity', 'wallpaperBlur', 'wallpaperId', 'customWallpapers', 'customWallpaper',
+      'skinStyle', 'skinEnabled', 'webSharedGlass', 'wallpaperOpacity', 'wallpaperBlur', 'wallpaperId', 'customWallpapers', 'customWallpaper',
       'syncWallpaper', 'agyBridgeState', 'agySyncedWallpaper', 'onlinePalette',
       'webWallpaperSlideshow','webWallpaperInterval','webWallpaperCycle','webWallpaperFit','webWallpaperTransition',...chatKeys.filter(key=>key!=='agyBridgeState')
     ]);
@@ -190,7 +212,7 @@
     const isEnabled = style !== 'native';
     const opacity = res && typeof res.wallpaperOpacity === 'number' ? res.wallpaperOpacity : 0.88;
 
-    let src = null;
+    let src = null, nextMovie = '';
     // 双端壁纸同步模式：启用同步且存在桌面端同步壁纸时优先应用桌面壁纸（支持轮播自动跟进）
     const usingDesktop = res?.syncWallpaper !== false && !!res?.agySyncedWallpaper?.dataUrl;
     if (usingDesktop) {
@@ -204,6 +226,7 @@
       if (wid.startsWith('custom:')) {
         const c = ((res && res.customWallpapers) || []).find((x) => x.id === wid);
         if (c) src = c.dataUrl;
+        if (c?.kind === 'video' && /^custom:video-[0-9a-f-]{36}$/.test(wid)) nextMovie = wid;
       } else if (wid) {
         try {
           const man = await loadGalleryManifest();
@@ -226,10 +249,15 @@
     wallpaperTransition = (usingDesktop ? desktop?.wallpaperTransition : res?.webWallpaperTransition) === 'none' ? 'none' : 'fade';
     const fit = (usingDesktop ? desktop?.wallpaperFit : res?.webWallpaperFit) === 'contain' ? 'contain' : 'cover';
     root.style.setProperty('--kg-wallpaper-fit',fit);
+    const previousGlass = root.dataset.kgGlassMode;
+    movieId = nextMovie;
+    if (isEnabled && (movieId || res?.webSharedGlass)) root.dataset.kgGlassMode = movieId ? 'video' : 'shared';
+    else delete root.dataset.kgGlassMode;
     wallpaperSrc = src; // null → getWallpaperUrl 回落默认
     if (usingDesktop || previousBlurRevision === blurRevision) setWallpaperBlur(usingDesktop ? 0 : res?.wallpaperBlur);
     const desktopOpacity = Number.isFinite(desktop?.opacity) ? Math.max(0,Math.min(1,desktop.opacity / 100)) : null;
     applySkin(isEnabled, desktopOpacity ?? (previousOpacityRevision === opacityRevision ? opacity : currentSkinOpacity));
+    if (isEnabled && previousGlass !== root.dataset.kgGlassMode) scheduleGeometry();
   };
 
   // Surface discovery is incremental. CSS owns appearance, JS owns only geometry/semantics.
@@ -239,30 +267,39 @@
   const scoped = (root, selector) => [
     ...(root.matches?.(selector) ? [root] : []), ...root.querySelectorAll(selector)
   ];
+  // Scope the fallback to the input. A page shell or image editor can
+  // also have a painted background and must never become the chat pill.
+  const chatEditor = 'rich-textarea:not(.edit-rich-textarea, user-query *, model-response *, [role="dialog"] *)';
   const queryComposerTextarea = () =>
-    document.querySelector('input-area-v2 rich-textarea:not(.edit-rich-textarea)') ||
-    document.querySelector('input-container rich-textarea:not(.edit-rich-textarea)') ||
-    document.querySelector('rich-textarea:not(.edit-rich-textarea)');
-  const climbToPainted = (el, hops = 6) => {
-    for (let cur = el; cur && cur !== document.body && hops-- > 0; cur = cur.parentElement) {
-      const cs = getComputedStyle(cur);
-      if (cs.backgroundColor !== 'rgba(0, 0, 0, 0)' || cs.backgroundImage !== 'none') return cur;
+    document.querySelector('input-area-v2 ' + chatEditor) ||
+    document.querySelector('input-container ' + chatEditor) ||
+    document.querySelector(chatEditor);
+  const composerSurface = editor => {
+    const known = editor.closest('input-area-v2') || editor.closest('.input-area-container') ||
+      editor.closest('.input-area') || editor.closest('.text-input-field');
+    if (known) return known;
+    // Only inspect unknown variants inside a verified composer boundary.
+    const boundary = editor.closest('input-container');
+    if (!boundary) return editor;
+    for (let node = editor.parentElement; node && node !== boundary; node = node.parentElement) {
+      const style = getComputedStyle(node);
+      if (style.backgroundColor !== 'rgba(0, 0, 0, 0)' || style.backgroundImage !== 'none') return node;
     }
-    return null;
+    return editor;
   };
   const tagExpandButtons = (root) => {
     scoped(root, 'button, [role="button"]').forEach(button => {
       if (button.closest('bard-sidenav, [data-test-id="side-nav"]') ||
           !button.closest('user-query, model-response')) return;
-      const icon = button.querySelector('mat-icon');
-      const text = (button.textContent || '').trim();
+      const label = button.getAttribute('aria-label') || button.textContent?.trim() || '';
       if (button.matches('.luminous-toggle-button, [aria-expanded]') ||
-          /展开|收起|show more|read more|expand|collapse/i.test(button.getAttribute('aria-label') || text) ||
-          /expand_more|expand_less|keyboard_arrow_down|keyboard_arrow_up/.test(icon?.textContent || '')) {
+          /展开|收起|show more|read more|expand|collapse/i.test(label) ||
+          /expand_more|expand_less|keyboard_arrow_down|keyboard_arrow_up/.test(button.querySelector('mat-icon')?.textContent || '')) {
         if (!button.hasAttribute('data-kg-expand-btn')) button.setAttribute('data-kg-expand-btn', 'true');
       }
     });
   };
+  const answerContent = 'message-content, .message-content, structured-content, .structured-content, .markdown, response-footer, .response-footer';
   const annotate = (root = document) => {
     if (!skinCurrentlyEnabled || (root !== document && !root.isConnected)) return;
     scoped(root, 'user-query').forEach(uq => {
@@ -287,17 +324,14 @@
       thoughts.forEach(node => {
         if (!node.closest('response-footer, .response-footer') && !thoughts.some(other => other !== node && other.contains(node))) mark(node, 'thinking');
       });
-      const thinkingOnly = thoughts.length > 0 && !mr.querySelector('message-content, response-footer, .response-footer');
+      const thinkingOnly = thoughts.length > 0 && ![...mr.querySelectorAll(answerContent)]
+        .some(content => !content.closest('[data-kg="thinking"]'));
       if (mr.hasAttribute('data-kg-thinking-only') !== thinkingOnly) {
         mr.toggleAttribute('data-kg-thinking-only', thinkingOnly);
       }
     });
-    const rt = root === document ? queryComposerTextarea() :
-      root.closest?.('input-area-v2, input-container')?.querySelector('rich-textarea:not(.edit-rich-textarea)') ||
-      root.querySelector('rich-textarea:not(.edit-rich-textarea)');
-    if (rt) {
-      const composer = rt.closest('input-area-v2') || climbToPainted(rt) || rt;
-      mark(composer, 'composer');
+    for (const editor of scoped(root, chatEditor)) {
+      mark(composerSurface(editor), 'composer');
     }
     // Notification live-region was the known dark box; never inspect every body descendant.
     scoped(root, 'aside[aria-label="Notifications"]').forEach(el => mark(el, 'ghost'));
@@ -323,12 +357,13 @@
   // A single inherited value sizes existing and virtualized replies. Never hold references to
   // old cards or overwrite the host's inline styles. Height-only changes don't resize a column.
   let columnAnchor = null, navAnchor = null, columnObserver = null;
-  let composerAnchor = null, chatAnchor = null;
-  const watchWidths = (column, nav) => {
-    if (!window.ResizeObserver || (column === columnAnchor && nav === navAnchor)) return;
+  let composerAnchor = null, chatAnchor = null, scrollerAnchor = null;
+  const watchWidths = (column, nav, scroller) => {
+    if (!window.ResizeObserver || (column === columnAnchor && nav === navAnchor && scroller === scrollerAnchor)) return;
     columnObserver?.disconnect();
     columnAnchor = column;
     navAnchor = nav;
+    scrollerAnchor = scroller;
     const widths = new WeakMap();
     columnObserver = new ResizeObserver(entries => {
       for (const { target, contentRect } of entries) {
@@ -339,27 +374,62 @@
     });
     if (column) columnObserver.observe(column);
     if (nav) columnObserver.observe(nav);
+    if (scroller) columnObserver.observe(scroller);
+  };
+  // Unknown layout wrappers can create a backdrop root too. Mark only the
+  // common path from the scroller / input to the app, never the whole history.
+  const glassPath = new Set();
+  const syncGlassPath = (scroller, pill) => {
+    const next = new Set();
+    for (const surface of [scroller, pill]) {
+      for (let node = surface?.parentElement; node && node !== document.body; node = node.parentElement) {
+        if (node.matches('dialog, [role="dialog"], [role="menu"], [data-kg="card"], model-response, user-query')) break;
+        if (node.matches('div, main, section, chat-window, chat-app-orchestrator, side-navigation-content')) next.add(node);
+        if (node.matches('main')) break;
+      }
+    }
+    for (const node of glassPath) {
+      if (!next.has(node)) {
+        node.removeAttribute('data-kg-glass-path');
+        glassPath.delete(node);
+      }
+    }
+    for (const node of next) {
+      if (glassPath.has(node)) continue;
+      node.setAttribute('data-kg-glass-path', '');
+      glassPath.add(node);
+    }
   };
   const updateGeometry = () => {
     if (!skinCurrentlyEnabled) return;
-    // Read all shared geometry before any writes. Unchanged widths never invalidate layout.
+    // Resolve the painted input before clearing backgrounds on its ancestors.
     const uq = document.querySelector('user-query');
     const rt = queryComposerTextarea();
-    const pill = rt?.closest('input-area-v2');
+    const pill = rt?.closest('input-area-v2, [data-kg="composer"]') || (rt && composerSurface(rt));
     const nav = document.querySelector('bard-sidenav');
     composerAnchor = rt;
     chatAnchor = uq || document.querySelector('model-response');
-    watchWidths(uq || pill, nav);
+    const scroller = chatAnchor?.closest('infinite-scroller, .chat-history');
+    watchWidths(uq || pill, nav, isGeckoEngine() || document.documentElement.dataset.kgGlassMode ? scroller : null);
+    syncGlassPath(scroller || chatAnchor, pill);
+    if (pill) mark(pill, 'composer');
     const measured = uq ? uq.getBoundingClientRect().width : (pill ? pill.getBoundingClientRect().width + 48 : 720);
     const width = measured >= 480 && measured <= 880 ? Math.round(measured) : 720;
-    updatePaneGeometry(nav);
+    updatePaneGeometry(nav, scroller);
     setStyleVar(document.documentElement, '--kg-column-width', width + 'px');
     syncHomeState();
     fixedFade?.update(wallpaperEl, currentSkinOpacity, rt);
   };
-  const updatePaneGeometry = (nav) => {
+  const updatePaneGeometry = (nav, scroller) => {
     if (!wallpaperEl || !skinCurrentlyEnabled) return;
     const left = Math.max(0, Math.round(nav ? nav.getBoundingClientRect().right : 0));
+    // Align the single fixed glass layer with the chat pane, including split view.
+    if (isGeckoEngine() || document.documentElement.dataset.kgGlassMode) {
+      const bounds = scroller?.getBoundingClientRect();
+      const center = bounds ? (bounds.left + bounds.right) / 2 : (window.innerWidth + left) / 2;
+      setStyleVar(wallpaperEl, '--kg-chat-center', Math.round(center - left) + 'px');
+      setStyleVar(wallpaperEl, '--kg-chat-span', Math.round(bounds?.width || window.innerWidth - left) + 'px');
+    }
     const values = { left: left + 'px', top: '0px', width: Math.max(240, window.innerWidth - left) + 'px', height: window.innerHeight + 'px', right: 'auto', bottom: 'auto', 'border-radius': '22px', 'box-shadow': 'inset 0 0 0 1px rgba(174, 142, 218, 0.14)' };
     for (const [key, value] of Object.entries(values)) {
       if (wallpaperEl.style.getPropertyValue(key) !== value) wallpaperEl.style.setProperty(key, value, 'important');
@@ -508,7 +578,7 @@
       }
     }
   };
-  const anchors = 'user-query, model-response, message-content, response-footer, .response-footer, input-area-v2, input-container, rich-textarea, bard-sidenav, aside[aria-label="Notifications"], details, model-thoughts, .thought-container, .thought-box, .thinking-container';
+  const anchors = answerContent + ', user-query, model-response, input-area-v2, input-container, rich-textarea, bard-sidenav, aside[aria-label="Notifications"], details, model-thoughts, .thought-container, .thought-box, .thinking-container';
   const layoutShells = 'input-area-v2, input-container, rich-textarea:not(.edit-rich-textarea), bard-sidenav, infinite-scroller.chat-history, .gem-banner-container, .inline-upgrade-banner-row, [data-test-id="gem-banner-description-input"]';
   const queueMutation = (mutation) => {
     const parent = mutation.target.nodeType === 1 ? mutation.target : mutation.target.parentElement;
@@ -516,11 +586,14 @@
     if (activeAtPane && mutation.removedNodes?.length && !activeAtPane.isConnected) {
       clearAtMentionsPlacement();
     }
+    // Ordinary typing only changes the editor contents. ResizeObserver
+    // handles wrapping and multiline height changes.
+    if (parent.closest(chatEditor)) return;
     if (mutation.removedNodes.length && ((chatAnchor && !chatAnchor.isConnected) ||
         (composerAnchor && !composerAnchor.isConnected) || (navAnchor && !navAnchor.isConnected) ||
         parent.closest('input-container, input-area-v2'))) scheduleGeometry();
     const inOverlay = parent === document.body || !!parent.closest?.('.cdk-overlay-container');
-    const inMsgContent = !!parent.closest?.('message-content');
+    const inMsgContent = !!parent.closest('message-content, .message-content, structured-content, .structured-content, .markdown');
     for (const node of mutation.addedNodes) {
       if (node.nodeType === 3) {
         if (parent.closest(toastSelector)) findCopyToast(parent);
@@ -536,7 +609,10 @@
           (node.matches(toastSelector) || node.closest(toastSelector) || node.querySelector(toastSelector))) {
         findCopyToast(node);
       }
-      if (inMsgContent && node.childElementCount === 0 && node.tagName !== 'BUTTON' && node.getAttribute('role') !== 'button') {
+      // A streamed paragraph or toolbar is not a new turn. Inspect only
+      // controls in the inserted fragment, never the accumulating response.
+      if (inMsgContent) {
+        if (node.childElementCount || node.matches('button, [role="button"]')) tagExpandButtons(node);
         continue;
       }
       // Streaming toolbars and code buttons have no bearing on shared chat geometry.
@@ -544,9 +620,9 @@
         tagExpandButtons(node);
         continue;
       }
-      if (!inMsgContent && (node.matches(layoutShells) || node.querySelector(layoutShells) ||
+      if (node.matches(layoutShells) || node.querySelector(layoutShells) ||
           (!chatAnchor && (node.matches('user-query, model-response') || node.querySelector('user-query, model-response'))) ||
-          (chatAnchor?.localName !== 'user-query' && (node.matches('user-query') || node.querySelector('user-query'))))) {
+          (chatAnchor?.localName !== 'user-query' && (node.matches('user-query') || node.querySelector('user-query')))) {
         scheduleGeometry();
       }
       const quotaSurface = location.pathname === '/usage' && (node.matches('li, section') || node.querySelector('li, section'));
@@ -558,13 +634,14 @@
   };
   const resetManagedStyles = () => {
     clearAtMentionsPlacement();
+    syncGlassPath(null, null);
     if (geometryTimer !== null) clearTimeout(geometryTimer);
     geometryTimer = null;
     if (annotateTimer !== null) clearTimeout(annotateTimer);
     annotateTimer = null;
     dirtyRoots.clear();
     columnObserver?.disconnect();
-    columnObserver = columnAnchor = navAnchor = composerAnchor = chatAnchor = null;
+    columnObserver = columnAnchor = navAnchor = composerAnchor = chatAnchor = scrollerAnchor = null;
     document.documentElement.style.removeProperty('--kg-column-width');
     document.documentElement.removeAttribute('data-kg-usage-page');
     activeToast?.removeAttribute('data-kg-copy-toast');
@@ -583,6 +660,70 @@
     }, 16);
   };
 
+  // Third-party dark-mode extensions (Dark Reader and forks such as Gloom Dark Mode)
+  // may inject a page-wide fallback sheet (`.dm-fb` / `darkreader--fallback`) that
+  // paints every element with `!important` solid colors. On Gemini's Material
+  // surfaces that turns translucent layers opaque and covers buttons/links with
+  // opaque `.mat-focus-indicator` overlays. While the skin is active, keep those
+  // broken fallback sheets disabled; restore them when the skin is turned off.
+  const DARK_FALLBACK_CLASS = /(?:^|\s)(?:dm-fb|darkreader--fallback)(?:\s|$)/;
+  const DARK_FALLBACK_TEXT = /body\s*:not\(\s*iframe\s*\)/;
+  const isDarkFallbackStyle = (el) => {
+    if (!el || el.tagName !== 'STYLE' || !el.isConnected) return false;
+    const cls = String(el.className || '');
+    if (!DARK_FALLBACK_CLASS.test(cls)) return false;
+    const text = el.textContent || '';
+    if (!text || text.length > 8192) return false;
+    return DARK_FALLBACK_TEXT.test(text) && /!important/.test(text);
+  };
+  const guardDarkFallbacks = (signal) => {
+    // Own only sheets changed by this scope. Text replacement creates a new sheet.
+    const owned = new Map();
+    const inspect = el => {
+      if (el?.tagName !== 'STYLE') return;
+      const sheet = el.sheet;
+      const previous = owned.get(el);
+      if (!isDarkFallbackStyle(el) || !sheet) {
+        if (previous && previous === sheet) previous.disabled = false;
+        owned.delete(el);
+        return;
+      }
+      if (previous !== sheet) owned.delete(el);
+      if (sheet.disabled) return;
+      sheet.disabled = true;
+      owned.set(el, sheet);
+    };
+    const observer = new MutationObserver(records => {
+      const changed = new Set();
+      for (const record of records) {
+        const target = record.target;
+        changed.add(target.nodeType === 3 ? target.parentElement : target);
+        for (const node of record.addedNodes) {
+          if (node.nodeType !== 1) continue;
+          if (node.tagName === 'STYLE') changed.add(node);
+          else node.querySelectorAll('style').forEach(el => changed.add(el));
+        }
+      }
+      for (const el of owned.keys()) if (!el.isConnected) owned.delete(el);
+      changed.forEach(inspect);
+    });
+    const watch = () => {
+      if (!document.head) return;
+      document.querySelectorAll('style').forEach(inspect);
+      observer.observe(document.head, { childList: true, subtree: true, characterData: true,
+        attributes: true, attributeFilter: ['class'] });
+    };
+    if (document.head) watch();
+    else document.addEventListener('DOMContentLoaded', watch, { once: true, signal });
+    signal.addEventListener('abort', () => {
+      observer.disconnect();
+      for (const [el, sheet] of owned) {
+        if (el.isConnected && el.sheet === sheet) sheet.disabled = false;
+      }
+      owned.clear();
+    }, { once: true });
+  };
+
   // Only the preference subscription survives native mode. A single scope owns all
   // page work, including SPA recovery, so toggling repeatedly cannot stack listeners.
   let skinScope = null;
@@ -594,6 +735,7 @@
     if (skinScope) return;
     skinScope = new AbortController();
     const { signal } = skinScope;
+    guardDarkFallbacks(signal);
     const ensureSkinAlive = () => {
       if (!skinCurrentlyEnabled) return;
       if (!document.documentElement.classList.contains('kimino-dream-active') ||
@@ -626,6 +768,7 @@
     window.addEventListener('focus', recover, { signal });
     document.addEventListener('visibilitychange', () => {
       wallpaperController?.setVisible(!document.hidden);
+      syncMovie();
       recover();
     }, { signal });
     window.addEventListener('resize', () => {
@@ -673,7 +816,7 @@
           before?.desktop?.wallpaperFit !== after?.desktop?.wallpaperFit || before?.desktop?.opacity !== after?.desktop?.opacity;
         if (
           changes.skinStyle || changes.skinEnabled || changes.onlinePalette || changes.customWallpaper ||
-          changes.wallpaperId || changes.customWallpapers || changes.syncWallpaper ||
+          changes.webSharedGlass || changes.wallpaperId || changes.customWallpapers || changes.syncWallpaper ||
           changes.agySyncedWallpaper || bridgeAffectsWallpaper ||
           changes.webWallpaperSlideshow || changes.webWallpaperCycle || changes.webWallpaperInterval ||
           changes.webWallpaperFit || changes.webWallpaperTransition

@@ -332,7 +332,7 @@ async function main() {
       });
       assert.equal(geckoOffload.cardBlur, 'none');
       assert.deepEqual(geckoOffload.shadows, ['none', 'none']);
-      assert.equal(geckoOffload.composerBlur, 'none');
+      assert.match(geckoOffload.composerBlur, /blur\(8px\)/);
       const filters = await page.evaluate(() => {
         const banner = document.createElement('div');
         banner.className = 'inline-upgrade-banner-row';
@@ -379,9 +379,9 @@ async function main() {
           const cs = window.readStyle(el, pseudo);
           return cs.backgroundImage !== 'none' || cs.boxShadow !== 'none';
         }))) result.toggleShadowFrames++;
-        if (!window.readStyle(bubble).backdropFilter.includes('blur(25px)') ||
-            !window.readStyle(document.querySelector('model-response')).backdropFilter.includes('blur(25px)') ||
-            !window.readStyle(document.querySelector('input-area-v2')).backdropFilter.includes('blur(22px)')) result.blurChanges++;
+        if (!window.readStyle(bubble).backdropFilter.includes('blur(18px)') ||
+            !window.readStyle(document.querySelector('model-response')).backdropFilter.includes('blur(18px)') ||
+            !window.readStyle(document.querySelector('input-area-v2')).backdropFilter.includes('blur(16px)')) result.blurChanges++;
         if ([...document.styleSheets].some(s => s.disabled)) result.disabledFrames++;
         result.samples++;
         if (now - start < 1500) requestAnimationFrame(sample);
@@ -429,9 +429,43 @@ async function main() {
     assert.equal(await page.locator('input-area-v2').getAttribute('data-kg'), 'composer');
     await page.setViewportSize({ width: 900, height: 900 });
     await page.waitForTimeout(250);
+    // A third-party dark-mode fallback sheet (Dark Reader / Gloom Dark Mode) is
+    // neutralized while the skin is active and restored when the skin is disabled.
+    await page.evaluate(() => {
+      const style = document.createElement('style');
+      style.className = 'dm-m2 dm-fb';
+      style.textContent = 'html, body, body :not(iframe):not(div[style^="position:absolute;top:0;left:-"]) { background-color: #181a1b !important; border-color: #776e62 !important; color: #e8e6e3 !important; } html, body { opacity: 1 !important; transition: none !important; }';
+      const inactive = style.cloneNode(true);
+      inactive.className = 'darkreader--fallback';
+      const unrelated = style.cloneNode(true);
+      unrelated.className = 'site-fallback';
+      unrelated.textContent = 'body :not(iframe) { outline-color: red !important }';
+      document.head.append(inactive, unrelated);
+      inactive.sheet.disabled = true;
+      document.head.append(style);
+    });
+    await page.waitForTimeout(80);
+    assert.equal(await page.locator('style.dm-fb').evaluate(el => el.sheet.disabled), true, 'dark-mode fallback sheet must be disabled while the skin is active');
+    assert.notEqual(await page.locator('bard-sidenav').evaluate(el => getComputedStyle(el).backgroundColor), 'rgb(24, 26, 27)');
+    await page.evaluate(() => {
+      const old = document.querySelector('style.dm-fb');
+      const replacement = old.cloneNode(true);
+      old.remove();
+      document.head.append(replacement);
+    });
+    await page.waitForTimeout(80);
+    assert.equal(await page.locator('style.dm-fb').evaluate(el => el.sheet.disabled), true, 'reinserted dark-mode fallback sheet must be disabled too');
     await page.evaluate(() => window.changeSkin(false));
     await page.waitForTimeout(150);
     assert.equal(await page.locator('html').evaluate(el => el.classList.contains('kimino-dream-active')), false);
+    assert.equal(await page.locator('style.dm-fb').evaluate(el => el.sheet.disabled), false, 'disabling the skin restores the third-party fallback sheet');
+    assert.deepEqual(await page.evaluate(() => {
+      const a = document.querySelector('style.darkreader--fallback');
+      const b = document.querySelector('style.site-fallback');
+      const states = [a.sheet.disabled, b.sheet.disabled];
+      a.remove(); b.remove(); document.querySelector('style.dm-fb').remove();
+      return states;
+    }), [true, false], 'do not enable an already disabled sheet or change site styles');
     assert.equal(await page.locator('model-response').first().getAttribute('style'), null);
     assert.equal(await page.locator('#kimino-static-fade').count(), 0);
     assert.equal(await page.locator('html').evaluate(el => el.style.getPropertyValue('--kg-column-width')), '');
@@ -457,6 +491,23 @@ async function main() {
     });
     await page.waitForTimeout(200);
     assert.equal(await page.locator('.host-bubble-variant').getAttribute('data-kg'), 'bubble');
+    await page.evaluate(() => {
+      const scroller = document.querySelector('.chat-history');
+      const shell = document.createElement('div');
+      shell.id = 'host-mask';
+      shell.style.maskImage = 'linear-gradient(black, black)';
+      scroller.replaceWith(shell);
+      shell.append(scroller);
+      const turn = document.createElement('model-response');
+      turn.id = 'structured-turn';
+      turn.innerHTML = '<model-thoughts><div class="markdown">Thinking</div></model-thoughts>';
+      scroller.append(turn);
+    });
+    await page.waitForSelector('#structured-turn[data-kg-thinking-only]', {state:'attached'});
+    await page.locator('#structured-turn').evaluate(el => el.insertAdjacentHTML('beforeend',
+      '<structured-content>Answer</structured-content>'));
+    await page.waitForSelector('#structured-turn:not([data-kg-thinking-only])', {state:'attached'});
+    assert.equal(await page.locator('#host-mask').evaluate(el => getComputedStyle(el).maskImage), 'none');
     const oldMask = await page.locator('#kimino-static-fade').evaluate(el => el.style.cssText);
     await page.evaluate(() => {
       window.scrollStyleWrites = 0;
@@ -475,6 +526,9 @@ async function main() {
       const cards = [...scroller.querySelectorAll('model-response')];
       const rect = Element.prototype.getBoundingClientRect;
       const all = Document.prototype.querySelectorAll;
+      const descendants = Element.prototype.querySelectorAll;
+      const editor = document.querySelector('.ql-editor');
+      const content = document.querySelector('message-content');
       let reads = 0, scans = 0, writes = 0;
       const watch = new MutationObserver(rows => { writes += rows.length; });
       watch.observe(document.documentElement, { subtree: true, attributes: true, attributeFilter: ['style'] });
@@ -482,6 +536,10 @@ async function main() {
       try {
         Element.prototype.getBoundingClientRect = function () { reads++; return rect.call(this); };
         Document.prototype.querySelectorAll = function (s) { if (s.includes('model-response')) scans++; return all.call(this, s); };
+        Element.prototype.querySelectorAll = function (selector) {
+          if (this.localName === 'model-response') scans++;
+          return descendants.call(this, selector);
+        };
         let last;
         for (let i = 0; i < 100; i++) {
           const now = await new Promise(requestAnimationFrame);
@@ -492,14 +550,18 @@ async function main() {
             const button = document.createElement('button');
             button.setAttribute('aria-label', 'Show more');
             cards[i / 4].append(button);
+            editor.textContent = 'typing ' + i;
+            content.insertAdjacentHTML('beforeend', '<div><button aria-label="Expand">+</button></div>');
           }
         }
         await new Promise(resolve => setTimeout(resolve, 150));
         return { scans, reads, writes, frames: intervals.length, p95: intervals.sort((a, b) => a - b)[94],
-          slow: intervals.filter(n => n >= 30).length, marked: cards[24].lastChild.hasAttribute('data-kg-expand-btn') };
+          slow: intervals.filter(n => n >= 30).length, marked: cards[24].lastChild.hasAttribute('data-kg-expand-btn') &&
+            content.lastChild.firstChild.hasAttribute('data-kg-expand-btn') };
       } finally {
         Element.prototype.getBoundingClientRect = rect;
         Document.prototype.querySelectorAll = all;
+        Element.prototype.querySelectorAll = descendants;
         watch.disconnect();
       }
     });
@@ -529,6 +591,14 @@ async function main() {
     assert.equal(await shell.evaluate(el => getComputedStyle(el).backgroundColor), 'rgba(0, 0, 0, 0)');
     assert.equal(await shell.evaluate(el => getComputedStyle(el).backdropFilter), 'none');
     assert.notEqual(await shell.locator('li').evaluate(el => getComputedStyle(el).backgroundColor), 'rgba(0, 0, 0, 0)');
+    await page.evaluate(() => {
+      document.querySelector('input-container').innerHTML =
+        '<div class="future-pill" style="background:#111"><rich-textarea></rich-textarea></div>';
+      document.body.insertAdjacentHTML('beforeend', '<div role="dialog"><rich-textarea></rich-textarea></div>');
+    });
+    await page.waitForSelector('.future-pill[data-kg="composer"]', {state:'attached'});
+    assert.match(await page.locator('.future-pill').evaluate(el => getComputedStyle(el).backdropFilter), /blur/);
+    assert.equal(await page.locator('[role="dialog"] [data-kg="composer"]').count(), 0);
     assert.deepEqual(errors, [], 'no late errors during edit, toggle, scroll, resize or cleanup');
     console.log('PASS: continuous blur, no stylesheet swap, scoped work, repeated toggle, edit/composer, attachment, code decoration, disable/re-enable, streaming.');
   } finally { await browser.close(); }

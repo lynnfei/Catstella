@@ -200,6 +200,15 @@
       transform-origin: bottom center;
     }
 
+    /* Move the cached sprite as a single layer. The hit target, mirroring
+       and filtered artwork never change geometry during a press. */
+    .kimino-press-layer {
+      transform-origin: center bottom;
+      pointer-events: none;
+      will-change: transform;
+    }
+    .kimino-character-box[data-head-pressed] { animation-play-state: paused; }
+
     .kimino-sleep-shell {
       transform: translateY(0);
       transform-origin: bottom center;
@@ -307,13 +316,13 @@
       bottom: 102%;
       right: 0;
       width: min(304px, calc(100vw - 16px));
-      background-color: rgba(22, 16, 38, 0.94);
+      background-color: rgba(var(--kg-palette-shade-rgb, 22, 16, 38), .84);
       background-image:
         radial-gradient(125% 95% at 12% 0%, rgba(244, 114, 182, 0.16) 0%, transparent 56%),
         radial-gradient(110% 85% at 92% 100%, rgba(56, 189, 248, 0.14) 0%, transparent 58%),
         linear-gradient(168deg, rgba(255, 255, 255, 0.06) 0%, rgba(255, 255, 255, 0) 46%);
-      backdrop-filter: blur(26px) saturate(165%);
-      -webkit-backdrop-filter: blur(26px) saturate(165%);
+      backdrop-filter: blur(10px) saturate(120%);
+      -webkit-backdrop-filter: blur(10px) saturate(120%);
       border: 1px solid rgba(216, 180, 254, 0.38);
       border-radius: 20px;
       box-shadow:
@@ -1218,7 +1227,63 @@
   const readHonorificMode = mode => mode === 'zayu' ? 'none' : (['none', 'custom'].includes(mode) ? mode : 'desktop');
   const readHonorificName = name => typeof name === 'string' ? name.trim().slice(0, 16) : '';
 
-  const interactionAudio = new window.CatstellaInteractionAudio(path => api.getURL(path));
+  // Ordinary controls still use the single-voice player. A pat has two
+  // distinct transients: releasing a quick tap must not cut off the press.
+  class WidgetAudio extends window.CatstellaInteractionAudio {
+    contacts = new Map();
+
+    stopContact(type) {
+      const source = this.contacts.get(type);
+      if (!source) return;
+      this.contacts.delete(type);
+      source.onended = null;
+      source.stop();
+      source.disconnect();
+    }
+
+    stop() {
+      super.stop();
+      clearTimeout(this.contactTimeout);
+      for (const type of this.contacts.keys()) this.stopContact(type);
+    }
+
+    playContact(type) {
+      if (!this.enabled || !this.visible) return 0;
+      const buffer = this.buffers.get(type);
+      if (!buffer || this.context.state === 'closed') {
+        this.play(type);
+        return 0;
+      }
+      super.stop();
+      this.stopContact(type);
+      try {
+        const source = this.context.createBufferSource();
+        source.buffer = buffer;
+        source.connect(this.gain);
+        source.onended = () => {
+          source.disconnect();
+          if (this.contacts.get(type) === source) this.contacts.delete(type);
+        };
+        // Only the press WAV has an initial 10 ms of silence.
+        source.start(0, type === 'press' ? .010 : 0);
+        this.contacts.set(type, source);
+      } catch {
+        this.fallback(type);
+        return 0;
+      }
+      clearTimeout(this.contactTimeout);
+      if (this.context.state !== 'running') {
+        this.unlock();
+        this.contactTimeout = setTimeout(() => {
+          if (this.context.state !== 'running') this.stop();
+        }, 80);
+      }
+      // Shift the peak, never the onset. Don't slow motion down for high
+      // latency devices or browsers that don't expose an output estimate.
+      return Math.min(40, (this.context.outputLatency || 0) * 1000);
+    }
+  }
+  const interactionAudio = new WidgetAudio(path => api.getURL(path));
   const syncAudioVisibility = () => interactionAudio.setVisible(!document.hidden);
   syncAudioVisibility();
   document.addEventListener('visibilitychange', syncAudioVisibility);
@@ -1458,8 +1523,10 @@
       </div>
 
       <div class="kimino-sleep-clip"><div class="kimino-sleep-shell"><div class="kimino-character-box" role="button" tabindex="0" aria-label="猫娘，点击互动">
-        <div class="kimino-ear-glow glow-idle"></div>
-        <img class="kimino-sprite" src="${getFrameUrl('idle')}" alt="Kimino Cat Pet" draggable="false" style="width: ${widgetScale}px;">
+        <div class="kimino-press-layer">
+          <div class="kimino-ear-glow glow-idle"></div>
+          <img class="kimino-sprite" src="${getFrameUrl('idle')}" alt="Kimino Cat Pet" draggable="false" style="width: ${widgetScale}px;">
+        </div>
         <span class="kimino-touch-spark" aria-hidden="true">✦</span>
       </div></div></div>
 
@@ -1654,6 +1721,12 @@
               </div>
             </div>
 
+            <div class="kg-card">
+              <div class="kg-row">
+                <label for="kg-shared-glass" class="kg-row-label"><span>阅读区共享模糊</span><small>静态壁纸 · 关闭后恢复逐卡片毛玻璃</small></label>
+                <label class="kg-switch"><input id="kg-shared-glass" type="checkbox" class="kg-cfg" data-key="webSharedGlass"><span class="kg-switch-track"></span></label>
+              </div>
+            </div>
             <div class="kg-mode-banner kg-wall-sync-banner">
               <div><b class="kg-wall-sync-text"></b><small class="kg-wall-saved"></small><small class="kg-wall-mode"></small></div>
               <div class="kg-mode-actions">
@@ -1673,7 +1746,8 @@
 
             <div class="kg-local-wall-controls">
               <div class="kg-action-row">
-                <button type="button" class="kg-btn-wide kg-btn-wallpaper">📤 上传网页自定义壁纸</button>
+                <button type="button" class="kg-btn-wide kg-btn-wallpaper">上传图片</button>
+                <button type="button" class="kg-btn-wide kg-local-video">导入本地视频</button>
               </div>
             </div>
           </div>
@@ -1694,6 +1768,7 @@
     const bubble = wrapper.querySelector('.kimino-bubble');
     // 对话气泡颜色与透明度：改动即时反映到桌宠气泡本身，设置面板不另做预览。
     const DEFAULT_CHAT_TINT = '#181224';
+    const defaultChatOpacity = window.KiminoDefaultChatOpacity ?? 58;
     const normalizeChatTint = value => /^#[0-9a-f]{6}$/i.test(value) ? value : DEFAULT_CHAT_TINT;
     const previewChatStyle = (tint,opacity,reply) => window.KiminoPreviewChatStyle?.(tint,opacity,reply);
     const dialogueEl = wrapper.querySelector('.kimino-dialogue');
@@ -1848,7 +1923,7 @@
         }
       }
       renderUsage();
-      adjustBubblePlacement();
+      // The bubble ResizeObserver positions it before paint on reveal or resize.
     }
 
     function adjustBubblePlacement() {
@@ -1892,6 +1967,7 @@
     window.addEventListener('resize', adjustBubblePlacement);
     const bubbleSizeObserver = new ResizeObserver(adjustBubblePlacement);
     bubbleSizeObserver.observe(bubble);
+    bubbleSizeObserver.observe(wrapper);
 
     let settingsMotion;
     const playSettingsMotion = opening => {
@@ -2142,21 +2218,70 @@
       showStatusLine(kind, ongoing ? 0 : Math.max(1, expiresAt - Date.now()), { step: stepIndex }, 'agy');
     }
 
-    let touchFeedback, sparkFeedback, sparkReduced, lastTalkClick = -Infinity;
+    let sparkFeedback, sparkReduced, lastTalkClick = -Infinity;
     const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const pressLayer = wrapper.querySelector('.kimino-press-layer');
     const touchSpark = wrapper.querySelector('.kimino-touch-spark');
     const replay = animation => { animation.currentTime = 0; animation.play(); };
+    // One compositor animation for the whole gesture. Samples describe
+    // compression (0 = neutral, 1 = desktop press, negative = rebound).
+    // A new input splices into the displayed pose without a style/layout read.
+    let motion, samples, holdTimer;
+    function compression() {
+      const progress = motion?.effect.getComputedTiming().progress;
+      if (progress == null) return 0;
+      const index = progress * (samples.length - 1);
+      const i = Math.min(Math.floor(index), samples.length - 2);
+      return samples[i] + (samples[i + 1] - samples[i]) * (index - i);
+    }
+    function animateContact(values, duration, holding) {
+      if (reducedMotion.matches) return motion?.cancel();
+      samples = values;
+      const frames = values.map(v => ({ transform: `scale(${1 + .08 * v}, ${1 - .14 * v})` }));
+      const timing = { duration, fill: holding ? 'forwards' : 'none' };
+      if (!motion) {
+        motion = pressLayer.animate(frames, timing);
+        motion.id = 'catstella-head-press';
+      } else {
+        motion.effect.setKeyframes(frames);
+        motion.effect.updateTiming(timing);
+        replay(motion);
+      }
+      if (document.timeline.currentTime != null) motion.startTime = document.timeline.currentTime;
+    }
+    function pressHead() {
+      const latency = interactionAudio.playContact('press');
+      const from = compression();
+      // Bottom-anchored 1.08 x .86, with the desktop curve's soft overshoot.
+      animateContact([0, .53, .86, 1.02, 1.075, 1.06, 1.025, 1, 1]
+        .map(v => from + (1 - from) * v), 150 + latency, true);
+      charBox.setAttribute('data-head-pressed', '');
+      holdTimer = setTimeout(cancelHead, PetBehavior.tapLimit);
+    }
+    function cancelHead() {
+      clearTimeout(holdTimer);
+      if (!charBox.hasAttribute('data-head-pressed')) return;
+      charBox.removeAttribute('data-head-pressed');
+      const from = compression();
+      animateContact([from, from * .48, from * .14, 0], 90, false);
+    }
+    function releaseHead() {
+      clearTimeout(holdTimer);
+      charBox.removeAttribute('data-head-pressed');
+      const latency = interactionAudio.playContact('release');
+      const from = compression();
+      // Down and up can land before a single paint. Finish the impulse only
+      // for those short taps. The lift peaks with the WAV at ~102 ms + latency.
+      const impulse = Math.min(1, Math.max(0, (.85 - from) / .4));
+      const lift = [from, from * .68 + (.56 - .36 * from) * impulse,
+        from * .22 * (1 - impulse) + .8 * impulse, -.08 + .5 * impulse, -.3 + .16 * impulse];
+      animateContact([...lift, -.39, -.31, -.1, .07, .095, .03, 0], (102 + latency) * 11 / 5, false);
+      if (motion) motion.id = 'catstella-head-tap';
+    }
+    reducedMotion.addEventListener('change', () => motion?.cancel());
+
     function showHeadFeedback(x, y) {
       const reduce = reducedMotion.matches;
-      if (reduce) touchFeedback?.cancel();
-      else if (!touchFeedback) {
-        touchFeedback = spriteImg.animate([
-          { scale: '1', translate: '0 0' }, { scale: '1.05 .90', translate: '0 3px', offset:.20 },
-          { scale: '.99 1.055', translate: '0 -5px', offset:.53 }, { scale: '1.01 .99', translate: '0 1px', offset:.78 },
-          { scale: '1', translate: '0 0' }
-        ], { duration:235, easing:'ease-out' });
-        touchFeedback.id = 'catstella-head-tap';
-      } else replay(touchFeedback);
       const left = Math.max(8, Math.min(92, Math.round(x * 100))) + '%';
       const top = Math.max(8, Math.min(82, Math.round(y * 100))) + '%';
       if (touchSpark.style.left !== left) touchSpark.style.left = left;
@@ -2168,7 +2293,7 @@
           ? [{ opacity:.9 }, { opacity:0 }]
           : [{ opacity:1, scale:'.62', translate:'0 0' }, { opacity:1, scale:'1.05', translate:'0 -5px', offset:.28 },
             { opacity:0, scale:'1.3', translate:'0 -16px' }],
-          { duration:reduce ? 240 : 330, easing:'ease-out' });
+          { duration:reduce ? 160 : 180, easing:'ease-out' });
         sparkFeedback.id = 'catstella-head-spark';
       } else replay(sparkFeedback);
     }
@@ -2189,6 +2314,13 @@
       if (head) pet.tap();
     }
 
+    // A stationary tap never needs to measure the wrapper or the page.
+    // Capture the original position only when the gesture turns into a drag.
+    function beginDrag() {
+      if (pointer.origin) return;
+      cancelHead();
+      pointer.origin = wrapper.getBoundingClientRect();
+    }
     const pointerDistance = event => Math.hypot(event.clientX - pointer.x, event.clientY - pointer.y);
     function faceViewport(center, margin = 12) {
       if (center < innerWidth / 2 - margin) wrapper.dataset.facing = 'left';
@@ -2207,57 +2339,73 @@
     };
     charBox.addEventListener('pointerdown', event => {
       if (event.button !== 0 || !event.isPrimary || pointer) return;
-      const area = charBox.getBoundingClientRect();
-      const x = (event.clientX - area.left) / area.width;
-      const y = (event.clientY - area.top) / area.height;
-      const { left, top } = wrapper.getBoundingClientRect();
-      pointer = { id: event.pointerId, x: event.clientX, y: event.clientY, distance: 0, left, top, facing: wrapper.dataset.facing,
+      // The artwork and spark are pointer-transparent, so offsets are relative
+      // to the unscaled hit target even while the pet breathes or rebounds.
+      const x = event.offsetX / charBox.clientWidth;
+      const y = event.offsetY / charBox.clientHeight;
+      pointer = { id: event.pointerId, x: event.clientX, y: event.clientY, distance: 0, origin: null, facing: wrapper.dataset.facing,
         startedAt: performance.now(),
         sleeping: pet.rest === 'sleeping', head: x >= .04 && x <= .96 && y >= 0 && y <= .84, headX:x, headY:y };
       charBox.setPointerCapture(event.pointerId);
-      if (!pointer.sleeping) playSound('press');
+      pointer.pressingHead = pointer.head && pet.rest === 'awake';
+      if (pointer.pressingHead) pressHead();
+      else if (!pointer.sleeping) playSound('press');
       pet.activity();
       syncPet();
     });
     charBox.addEventListener('pointermove', event => {
       if (pointer?.id === event.pointerId) {
         pointer.distance = Math.max(pointer.distance, pointerDistance(event));
-        if (pointer.distance > PetBehavior.tapSlop) placeWidget({
-          x: pointer.left + event.clientX - pointer.x, y: pointer.top + event.clientY - pointer.y
-        });
+        if (pointer.distance > PetBehavior.tapSlop) {
+          beginDrag();
+          placeWidget({
+            x: pointer.origin.left + event.clientX - pointer.x, y: pointer.origin.top + event.clientY - pointer.y
+          });
+        }
       }
     });
     charBox.addEventListener('pointerenter', () => pet.activity());
     function release(cancel, event) {
       if (!pointer || (event && event.pointerId !== pointer.id)) return;
-      const { sleeping, head, headX, headY, startedAt } = pointer;
+      const { sleeping, head, headX, headY, startedAt, pressingHead } = pointer;
       const distance = event ? Math.max(pointer.distance, pointerDistance(event)) : pointer.distance;
       const isTap = !cancel && PetBehavior.isTap(performance.now() - startedAt, distance);
       if (pointer.distance > PetBehavior.tapSlop || (!cancel && distance > PetBehavior.tapSlop)) {
+        beginDrag();
         if (cancel) {
-          placeWidget({ x: pointer.left, y: pointer.top });
+          placeWidget({ x: pointer.origin.left, y: pointer.origin.top });
           wrapper.dataset.facing = pointer.facing || 'right';
         }
         else {
           const widgetPos = placeWidget({
-            x: pointer.left + event.clientX - pointer.x, y: pointer.top + event.clientY - pointer.y
+            x: pointer.origin.left + event.clientX - pointer.x, y: pointer.origin.top + event.clientY - pointer.y
           }, true);
           void api.storageSet({ widgetPos });
         }
       }
       pointer = null;
-      if (isTap) playSound('release');
+      if (!isTap) cancelHead();
+      else if (pressingHead) releaseHead();
+      else playSound('release');
       syncPet();
       if (isTap && !pet.activity(true) && !sleeping && pet.rest === 'awake') {
+        if (head) showHeadFeedback(headX, headY);
         activate(head);
-        if (head) { showHeadFeedback(headX, headY); void recordHeadPat(); }
+        if (head) void recordHeadPat();
       }
     }
     charBox.addEventListener('pointerup', event => release(false, event));
     charBox.addEventListener('pointercancel', event => release(true, event));
     charBox.addEventListener('lostpointercapture', event => release(true, event));
     window.addEventListener('blur', () => release(true));
-    document.addEventListener('visibilitychange', syncPet);
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) {
+        release(true);
+        motion?.cancel();
+        sparkFeedback?.cancel();
+      }
+      syncPet();
+    });
     charBox.addEventListener('keydown', event => {
       if (event.key !== ' ' && event.key !== 'Enter') return;
       event.preventDefault();
@@ -2380,7 +2528,7 @@
     };
     const settingsKeys = [
       'enabled', 'skinStyle', 'skinEnabled', 'quotaView', 'quotaDisplay', 'syncAgyUsage', 'showAgyQuotaInCompact', 'bubbleVisible', 'chatTint', 'chatOpacity', 'replyOpacity', 'syncChatStyle', 'ambientChatter', 'soundEnabled', 'widgetScale',
-      'wallpaperOpacity', 'wallpaperBlur', 'character', 'wallpaperId', 'customWallpapers',
+      'wallpaperOpacity', 'wallpaperBlur', 'webSharedGlass', 'character', 'wallpaperId', 'customWallpapers',
       'webWallpaperSlideshow','webWallpaperInterval','webWallpaperCycle','webWallpaperFit','webWallpaperTransition',
       'dialogueLocale', 'userHonorificMode', 'customHonorific',
       'syncCharacter', 'syncWallpaper', 'petDisplayMode', 'agyBridgeState', 'agySyncedWallpaper'
@@ -2456,7 +2604,7 @@
         const rReply = settingsPanel.querySelector('#kg-reply-opacity');
         for (const control of [chatTintInput,rBubble,rReply]) control.disabled = appearance.following;
         if (appearance.following || shadow.activeElement !== chatTintInput) chatTintInput.value = normalizeChatTint(appearance.tint);
-        if (appearance.following || shadow.activeElement !== rBubble) rBubble.value = Number.isFinite(appearance.opacity) ? appearance.opacity : 76;
+        if (appearance.following || shadow.activeElement !== rBubble) rBubble.value = Number.isFinite(appearance.opacity) ? appearance.opacity : defaultChatOpacity;
         const hasReply = Number.isFinite(appearance.reply);
         if (appearance.following || shadow.activeElement !== rReply) rReply.value = hasReply ? appearance.reply : rBubble.value;
         settingsPanel.querySelector('.kg-val-chat').textContent = rBubble.value + '%';
@@ -2553,7 +2701,7 @@
         const customs = st.customWallpapers || [];
         const items = [
           ...(man.wallpapers || []).map(w => ({ id: w.id, title: w.name || w.id, src: api.getURL(w.src), custom: false })),
-          ...customs.map((c, idx) => ({ id: c.id, title: c.title || `自定义 #${idx + 1}`, src: c.dataUrl, custom: true, pack:c.pack }))
+          ...customs.map((c, idx) => ({ id: c.id, title: c.title || `自定义 #${idx + 1}`, src: c.dataUrl, custom: true, kind:c.kind, pack:c.pack }))
         ];
         const savedId = wallpaperSettings?.id(st) || st.wallpaperId;
         const localId = savedId === 'gemini-sheet' ? 'gemini-character-sheet-v1' : savedId;
@@ -2664,6 +2812,12 @@
                 del.title = `删除 ${item.title}`;
                 del.addEventListener('click', async () => {
                   playSound('press');
+                  if (item.kind === 'video') {
+                    const result = await api.sendMessage({type:'KG_VIDEO_DELETE',id:item.id});
+                    if (!result?.ok) reportSettings('未能移除本地视频，请重试。');
+                    else await syncSettingsUI();
+                    return;
+                  }
                   const current = await api.storageGet(['customWallpapers', 'wallpaperId']);
                   const payload = { customWallpapers: (current.customWallpapers || []).filter(c => c.id !== item.id) };
                   if (current.wallpaperId === item.id) payload.wallpaperId = man.wallpapers?.[0]?.id || '';
@@ -2907,7 +3061,7 @@
             const appearance = window.KiminoReadChatStyle?.(saved) || {tint:saved.chatTint,opacity:saved.chatOpacity,reply:saved.replyOpacity};
             previewChatStyle(appearance.tint,appearance.opacity,appearance.reply);
             chatTintInput.value = normalizeChatTint(appearance.tint);
-            chatOpacitySlider.value = Number.isFinite(appearance.opacity) ? appearance.opacity : 76;
+            chatOpacitySlider.value = Number.isFinite(appearance.opacity) ? appearance.opacity : defaultChatOpacity;
             replySlider.value = Number.isFinite(appearance.reply) ? appearance.reply : chatOpacitySlider.value;
             await syncSettingsUI();
           }
@@ -2983,6 +3137,11 @@
           setTimeout(() => { resetBtn.textContent = '📍 复位桌宠至右下角'; }, 1200);
         });
       }
+
+      settingsPanel.querySelector('.kg-local-video').addEventListener('click', async () => {
+        const result = await api.sendMessage({type:'KG_VIDEO_OPEN'});
+        if (!result?.ok) reportSettings('未能打开视频选择页，请重新加载扩展。');
+      });
 
       // Upload updates the saved Web wallpaper without touching sync.
       {
@@ -3144,7 +3303,7 @@
           } else if (activityChanged && statusSource === 'web') clearStatusLine();
         }
         renderUsage();
-        if (quotaView === 'compact') adjustBubblePlacement();
+        // Size changes are handled by the bubble observer.
         syncPet();
         paintFrame();
       });

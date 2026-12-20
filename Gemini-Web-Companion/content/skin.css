@@ -66,14 +66,24 @@ html[data-kg-wallpaper-blurred] :is(#kimino-dream-wallpaper, #kimino-static-fade
   clip-path: inset(0 round 22px);
 }
 
-/* Shared by every themed surface, including nested controls and pinned alerts. */
+/* Only the outer surface samples the backdrop. Keep palette and filter
+   decisions here so alternate host markup shares the same material. */
+html.kimino-dream-active {
+  background-color: transparent !important;
+  --kg-reading-filter: blur(18px) saturate(135%);
+  --kg-input-filter: blur(16px) saturate(125%);
+  --kg-panel-filter: blur(10px) saturate(115%);
+  --kg-reading-fill: rgba(var(--kg-palette-shade-rgb, 24, 18, 36), var(--kg-chat-alpha, .58));
+  --kg-rim: rgba(var(--kg-palette-accent-rgb, 189, 162, 242), .22);
+  --kg-edge-light: inset 0 1px 0 rgba(255, 255, 255, .12);
+}
+
 html.kimino-dream-active[data-kimino-style="solid"] {
   --kg-filter-override: none;
 }
 
 /* 基底层：全窗基底色（z -100000，垫在壁纸 -99999 之下）
    ⚠️ body 必须保持透明——body 不透明背景会盖住负 z-index 的壁纸/基底层 */
-html.kimino-dream-active,
 html.kimino-dream-active body {
   background-color: transparent !important;
 }
@@ -97,6 +107,23 @@ html.kimino-dream-active :is(
 ) {
   background-color: transparent !important;
   background-image: none !important;
+}
+
+/* A mask, filter or will-change on a layout shell cuts off the wallpaper
+   from every glass surface beneath it. Keep the fade on its sibling plane.
+   Preserve masks on images, text truncation and the editor itself. */
+html.kimino-dream-active:not([data-kimino-style="solid"]) :is(
+  chat-window, infinite-scroller.chat-history, .conversation-container,
+  input-container, user-query, .user-query-container, user-query-content,
+  [data-kg-glass-path]
+):where(:not([data-kg="bubble"], [data-kg="composer"], .user-query-bubble-with-background)) {
+  background-color: transparent !important;
+  background-image: none !important;
+  mask-image: none !important;
+  -webkit-mask-image: none !important;
+  backdrop-filter: none !important;
+  filter: none !important;
+  will-change: auto !important;
 }
 
 /* Repaint only the new-chat ambient effect; leave the wallpaper and chat fade alone. */
@@ -196,17 +223,16 @@ html.kimino-dream-active[data-kg-home] chat-window .blur-bg:not(
 }
 
 /* ================================================================
-   2. 侧边栏：毛玻璃面板 + 斜向微网格（半透明 + blur，壁纸隐约透出）
+   2. 侧边栏：单层磨砂面板（半透明 + blur，壁纸隐约透出）
    ⚠️ 选择器只用 bard-sidenav：mat-nav-list 宿主自带 role="navigation"，
-   裸 [role="navigation"] 会把微网格装饰刷到每组列表上（渐变阴影Bug根因）
+   裸 [role="navigation"] 会让每组列表重复绘制背景
    ================================================================ */
 html.kimino-dream-active bard-sidenav {
   background-color: rgba(var(--kg-palette-rgb, 33, 30, 45), 0.68) !important;
-  background-image: radial-gradient(ellipse at 0 0, rgba(168, 142, 229, 0.12), transparent 65%),
-                    repeating-linear-gradient(135deg, transparent 0 38px, rgba(185, 148, 238, 0.03) 38px 39px) !important;
-  border-right: 1px solid rgba(174, 142, 218, 0.22) !important;
-  backdrop-filter: var(--kg-filter-override, blur(20px) saturate(120%)) !important;
-  -webkit-backdrop-filter: var(--kg-filter-override, blur(20px) saturate(120%)) !important;
+  background-image: radial-gradient(ellipse at 0 0, rgba(var(--kg-palette-accent-rgb, 189, 162, 242), .12), transparent 65%) !important;
+  border-right: 1px solid var(--kg-rim) !important;
+  backdrop-filter: var(--kg-filter-override, var(--kg-panel-filter)) !important;
+  -webkit-backdrop-filter: var(--kg-filter-override, var(--kg-panel-filter)) !important;
 }
 
 html.kimino-dream-active :is(
@@ -252,22 +278,20 @@ html.kimino-dream-active bard-sidenav :is(
   box-shadow: none !important;
 }
 
-/* 选中会话：#443754 + 星光颗粒 (桌面同款装饰) */
-html.kimino-dream-active bard-sidenav :is([aria-selected="true"], [aria-current="true"], .selected, .active) {
+/* A single tinted selection follows the host row, including keyboard navigation. */
+html.kimino-dream-active bard-sidenav :is([aria-selected="true"], [aria-current="true"], [aria-current="page"], .selected, .active) {
   background-color: var(--kg-palette-selected, #443754) !important;
-  background-image: radial-gradient(circle at 92% 22%, rgba(240, 197, 255, 0.33) 0 2px, transparent 3px),
-                    repeating-linear-gradient(125deg, transparent 0 18px, rgba(185, 162, 245, 0.10) 18px 19px),
-                    linear-gradient(110deg, rgba(158, 140, 229, 0.14), rgba(229, 181, 244, 0.08)) !important;
-  box-shadow: inset 3px 0 var(--kg-palette-accent, #bda2f2), inset 0 0 0 1px rgba(var(--kg-palette-accent-rgb, 189, 162, 242), 0.22) !important;
-  border-radius: 9px !important;
+  background-image: linear-gradient(105deg, rgba(var(--kg-palette-accent-rgb, 189, 162, 242), .16), transparent) !important;
+  box-shadow: var(--kg-edge-light) !important;
+  border-radius: 20px !important;
 }
 
-html.kimino-dream-active bard-sidenav :is(button, a, [role="button"]):hover:not(:disabled):not([aria-selected="true"]):not([aria-current="true"]):not(.selected):not(.active) {
-  background-color: rgba(165, 138, 222, 0.11) !important;
+html.kimino-dream-active bard-sidenav :is(button, a, [role="button"]):is(:hover, :focus-visible):not(:disabled, [aria-selected="true"], [aria-current="true"], [aria-current="page"], .selected, .active) {
+  background-color: rgba(var(--kg-palette-accent-rgb, 189, 162, 242), .13) !important;
 }
 
 /* ================================================================
-   3. 对话区：消息阅读面（毛玻璃 0.74 + blur18，壁纸柔光透出）
+   3. 对话区：消息阅读面
    ================================================================ */
 /* 用户外层容器：100% 纯透明无边框无阴影（彻底消灭外层套娃双层大遮罩） */
 html.kimino-dream-active :is(
@@ -277,7 +301,7 @@ html.kimino-dream-active :is(
   user-query-content,
   .user-query-content,
   .user-query-bubble-container
-) {
+):where(:not([data-kg="bubble"], .user-query-bubble-with-background)) {
   background: transparent !important;
   background-color: transparent !important;
   background-image: none !important;
@@ -287,16 +311,17 @@ html.kimino-dream-active :is(
   -webkit-backdrop-filter: none !important;
 }
 
-/* 仅唯一真实用户气泡渲染毛玻璃质感（展开前后色泽绝对恒定，单层纯净） */
-html.kimino-dream-active .user-query-bubble-with-background,
-html.kimino-dream-active [data-kg="bubble"] {
-  background-color: rgba(24, 18, 36, 0.76) !important;
+html.kimino-dream-active :is(
+  .user-query-bubble-with-background, [data-kg="bubble"], .edit-form.rich-edit-form,
+  model-response, [data-kg="card"]
+) {
+  background-color: var(--kg-reading-fill) !important;
   background-image: none !important;
-  backdrop-filter: var(--kg-filter-override, blur(25px) saturate(140%)) !important;
-  -webkit-backdrop-filter: var(--kg-filter-override, blur(25px) saturate(140%)) !important;
-  border: 1px solid rgba(174, 142, 218, 0.28) !important;
+  backdrop-filter: var(--kg-filter-override, var(--kg-reading-filter)) !important;
+  -webkit-backdrop-filter: var(--kg-filter-override, var(--kg-reading-filter)) !important;
+  border: 1px solid var(--kg-rim) !important;
   border-radius: 22px !important;
-  box-shadow: 0 4px 16px rgba(16, 12, 27, 0.18) !important;
+  box-shadow: var(--kg-edge-light) !important;
 }
 
 /* Small controls already have a layered tint. Avoid a separate live backdrop per button. */
@@ -311,10 +336,10 @@ html.kimino-dream-active user-query :is(button, [role="button"]):is(
   width: 28px !important;
   height: 28px !important;
   min-width: 28px !important;
-  border-radius: 8px !important;
-  background-color: rgba(38, 28, 54, 0.72) !important;
-  background-image: linear-gradient(135deg, rgba(120, 90, 175, 0.35), rgba(30, 20, 48, 0.75)) !important;
-  border: 1px solid rgba(190, 160, 240, 0.35) !important;
+  border-radius: 50% !important;
+  background-color: rgba(var(--kg-palette-glass-rgb, 65, 56, 88), .76) !important;
+  background-image: none !important;
+  border: 1px solid var(--kg-rim) !important;
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
   color: #ede6fc !important;
@@ -323,9 +348,9 @@ html.kimino-dream-active user-query :is(button, [role="button"]):is(
   display: inline-flex !important;
   align-items: center !important;
   justify-content: center !important;
-  box-shadow: 0 2px 8px rgba(16, 12, 27, 0.25) !important;
+  box-shadow: none !important;
   cursor: pointer !important;
-  transition: background-color 0.15s ease, border-color 0.15s ease, transform 0.15s ease, box-shadow 0.15s ease !important;
+  transition: background-color 120ms ease, border-color 120ms ease !important;
 }
 
 html.kimino-dream-active user-query :is(button, [role="button"]):is(
@@ -335,11 +360,9 @@ html.kimino-dream-active user-query :is(button, [role="button"]):is(
   [aria-label*="edit" i],
   [data-test-id*="copy"],
   [data-test-id*="edit"]
-):not([data-kg-expand-btn="true"]):hover {
-  background-color: rgba(65, 48, 92, 0.90) !important;
-  border-color: rgba(220, 195, 255, 0.70) !important;
-  box-shadow: 0 4px 14px rgba(160, 120, 240, 0.45) !important;
-  transform: scale(1.08) !important;
+):not([data-kg-expand-btn="true"]):is(:hover, :focus-visible) {
+  background-color: var(--kg-palette-selected, #544469) !important;
+  border-color: var(--kg-palette-accent, #bda2f2) !important;
 }
 
 html.kimino-dream-active user-query :is(button, [role="button"]):is(
@@ -384,12 +407,7 @@ html.kimino-dream-active model-response :is(
 html.kimino-dream-active model-response,
 html.kimino-dream-active [data-kg="card"] {
   display: block !important;
-  background-color: rgba(24, 18, 36, 0.76) !important;
-  backdrop-filter: var(--kg-filter-override, blur(25px) saturate(140%)) !important;
-  -webkit-backdrop-filter: var(--kg-filter-override, blur(25px) saturate(140%)) !important;
-  border: 1px solid rgba(174, 142, 218, 0.16) !important;
-  border-radius: 22px !important;
-  box-shadow: 0 4px 16px rgba(16, 12, 27, 0.18) !important;
+  border-color: rgba(var(--kg-palette-accent-rgb, 189, 162, 242), .14) !important;
   padding: 16px 22px !important;
   margin: 14px auto !important;
   box-sizing: border-box !important;
@@ -398,7 +416,7 @@ html.kimino-dream-active [data-kg="card"] {
 }
 
 /* Keep native disclosure geometry. Tint only the outer thought surface. */
-html.kimino-dream-active model-response[data-kg-thinking-only] {
+html.kimino-dream-active :is(model-response, [data-kg="card"])[data-kg-thinking-only] {
   background: transparent !important;
   border-color: transparent !important;
   box-shadow: none !important;
@@ -431,9 +449,9 @@ html.kimino-dream-active [data-kg-copy-toast] {
 html.kimino-dream-active :is(
   response-footer,
   .response-footer,
-  .has-thoughts,
-  .has-thought
-) {
+  model-response .has-thoughts,
+  model-response .has-thought
+):where(:not(model-response, [data-kg="card"])) {
   background: transparent !important;
   background-color: transparent !important;
   background-image: none !important;
@@ -460,7 +478,7 @@ html.kimino-dream-active :is(
 html.kimino-dream-active li.x9f619.x1gbzdpk,
 html.kimino-dream-active [data-kg="usage-card"] {
   background-color: rgba(var(--kg-palette-card-rgb, 38, 33, 50), 0.66) !important;
-  backdrop-filter: var(--kg-filter-override, blur(16px)) !important;
+  backdrop-filter: var(--kg-filter-override, var(--kg-panel-filter)) !important;
   border: 1px solid rgba(174, 142, 218, 0.22) !important;
   border-radius: 12px !important;
   box-shadow: 0 4px 16px rgba(16, 12, 27, 0.18) !important;
@@ -507,7 +525,7 @@ html.kimino-dream-active [data-kg-fade-host] {
 }
 
 /* ================================================================
-   4. Composer：水晶药丸针对性重绘（去 var，浓度加强版玻璃）
+   4. Composer：单层玻璃与聚焦描边
    ================================================================ */
 html.kimino-dream-active :is(input-container, .autosuggest-scrim, input-area-container) {
   background-color: transparent !important;
@@ -524,12 +542,17 @@ html.kimino-dream-active :is(input-container, input-area-container, input-area-v
 
 html.kimino-dream-active input-area-v2,
 html.kimino-dream-active [data-kg="composer"] {
-  border-radius: 22px !important;
-  background-color: rgba(var(--kg-palette-rgb, 33, 30, 45), 0.72) !important;
-  --kg-composer-fill: linear-gradient(165deg, rgba(var(--kg-palette-glass-rgb, 75, 62, 84), .55), rgba(var(--kg-palette-shade-rgb, 23, 18, 31), .72));
+  border-radius: 30px !important;
+  background-color: rgba(var(--kg-palette-rgb, 33, 30, 45), .54) !important;
+  --kg-composer-fill: linear-gradient(165deg, rgba(var(--kg-palette-glass-rgb, 75, 62, 84), .22), rgba(var(--kg-palette-shade-rgb, 23, 18, 31), .30));
   background-image: var(--kg-composer-fill) !important;
-  backdrop-filter: var(--kg-filter-override, blur(22px) saturate(125%)) !important;
-  box-shadow: inset 0 1px 0 rgba(227, 212, 255, 0.16), inset 0 0 0 1px rgba(200, 175, 230, 0.18), 0 10px 30px rgba(16, 12, 27, 0.15) !important;
+  backdrop-filter: var(--kg-filter-override, var(--kg-input-filter)) !important;
+  box-shadow: var(--kg-edge-light), inset 0 0 0 1px var(--kg-rim), 0 5px 16px rgba(16, 12, 27, .14) !important;
+}
+
+html.kimino-dream-active :is(input-area-v2, [data-kg="composer"]):focus-within {
+  box-shadow: var(--kg-edge-light), inset 0 0 0 1px rgba(var(--kg-palette-accent-rgb, 189, 162, 242), .58),
+    0 3px 16px -6px rgba(var(--kg-palette-accent-rgb, 189, 162, 242), .32) !important;
 }
 
 /* Solid mode keeps the wallpaper and palette, but skips blur on large reading
@@ -548,9 +571,9 @@ html.kimino-dream-active[data-kimino-style="solid"] :is(
 
 /* Like the task composer, keep the glow near the right edge of the input.
    No dark overlay, backdrop layer, or animation on the welcome area. */
-html.kimino-dream-active .welcome-grow-container :is(input-area-v2, [data-kg="composer"]),
-html.kimino-dream-active chat-window:has(> .welcome-grow-container) :is(input-area-v2, [data-kg="composer"]),
-html.kimino-dream-active[data-kg-home] chat-window :is(input-area-v2, [data-kg="composer"]) {
+html.kimino-dream-active:not([data-kimino-style="solid"])
+  :where(.welcome-grow-container, chat-window:has(> .welcome-grow-container), [data-kg-home] chat-window)
+  :is(input-area-v2, [data-kg="composer"]):not(:focus-within) {
   background-image:
     radial-gradient(ellipse 130px 48px at 98% 100%, rgba(var(--kg-palette-accent-rgb, 189, 162, 242), .30), transparent),
     var(--kg-composer-fill) !important;
@@ -560,6 +583,8 @@ html.kimino-dream-active[data-kg-home] chat-window :is(input-area-v2, [data-kg="
 
 /* 核心：输入框除按钮与模型胶囊外的所有内部嵌套容器全部透明化，彻底挖空 #282a2c 实体暗底（严格排除引用卡片） */
 html.kimino-dream-active :is(input-area-v2, [data-kg="composer"], .input-area-container, .input-area) :is(
+  .input-area-container,
+  .input-area,
   fieldset,
   form,
   rich-textarea,
@@ -570,7 +595,8 @@ html.kimino-dream-active :is(input-area-v2, [data-kg="composer"], .input-area-co
   .textarea-wrapper,
   .ql-editor,
   textarea
-) {
+):not([data-kg="composer"], input-area-v2) {
+  backdrop-filter: none !important;
   background-color: transparent !important;
   background-image: none !important;
   box-shadow: none !important;
@@ -582,12 +608,11 @@ html.kimino-dream-active :is(input-area-v2, [data-kg="composer"], .input-area-co
    ================================================================ */
 /* One outer quote/attachment surface; nested labels do not become more cards. */
 html.kimino-dream-active :is(input-area-v2, [data-kg="composer"], .input-area-container, .input-area) :is(.quote, .quote-container, .quoted-text, .quoted-text-container, .citation, .citation-container, .reply, .reply-container, .snippet, .snippet-container, .selection, .selection-container, .attachment, .attachment-container, .gem-attachment, mat-chip):not(:is(.quote, .quote-container, .quoted-text, .quoted-text-container, .citation, .citation-container, .reply, .reply-container, .snippet, .snippet-container, .selection, .selection-container, .attachment, .attachment-container, .gem-attachment, mat-chip) *) {
-  background-color: rgba(45, 35, 62, 0.78) !important;
-  background-image: linear-gradient(135deg, rgba(120, 95, 175, 0.25), rgba(30, 20, 48, 0.70)) !important;
-  border: 1px solid rgba(190, 160, 240, 0.35) !important;
+  background-color: rgba(var(--kg-palette-glass-rgb, 75, 62, 84), .56) !important;
+  background-image: none !important;
+  border: 1px solid var(--kg-rim) !important;
   border-radius: 14px !important;
-  backdrop-filter: var(--kg-filter-override, blur(12px)) !important;
-  -webkit-backdrop-filter: var(--kg-filter-override, blur(12px)) !important;
+  backdrop-filter: none !important;
   color: #ede6fc !important;
 }
 html.kimino-dream-active :is(input-area-v2, [data-kg="composer"], .input-area-container, .input-area) :is(.quote, .quote-container, .quoted-text, .quoted-text-container, .citation, .citation-container, .reply, .reply-container, .snippet, .snippet-container, .selection, .selection-container, .attachment, .attachment-container, .gem-attachment, mat-chip) :is(.quote, .quote-container, .quoted-text, .quoted-text-container, .citation, .citation-container, .reply, .reply-container, .snippet, .snippet-container, .selection, .selection-container, .attachment, .attachment-container, .gem-attachment, mat-chip) {
@@ -668,12 +693,7 @@ html.kimino-dream-active .edit-form.rich-edit-form {
   max-width: 100% !important;
   min-height: 148px !important;
   box-sizing: border-box !important;
-  background-color: rgba(24, 18, 36, 0.76) !important;
-  background-image: none !important;
-  backdrop-filter: var(--kg-filter-override, blur(25px) saturate(140%)) !important;
-  -webkit-backdrop-filter: var(--kg-filter-override, blur(25px) saturate(140%)) !important;
-  border: 1px solid rgba(174, 142, 218, 0.28) !important;
-  box-shadow: 0 4px 16px rgba(16, 12, 27, 0.18) !important;
+  border: 1px solid var(--kg-rim) !important;
 }
 
 /* 内层 rich-textarea / ql 容器：彻底归零（CSS 兜底，配合 skin.js 清内联）+ 撑满编辑卡高度 */
@@ -777,15 +797,46 @@ html.kimino-dream-active :is(input-area-v2, [data-kg="composer"], .input-area-co
 html.kimino-dream-active :is(
   [role="menu"],
   [role="listbox"],
+  .mat-mdc-menu-panel,
   .mat-menu-panel
 ),
 /* Media dialogs preserve their native viewport-based positioning. */
 html.kimino-dream-active [role="dialog"]:not(:has(img, canvas, video)) {
-  background-color: rgba(24, 20, 36, 0.90) !important;
-  border-color: rgba(174, 142, 218, 0.22) !important;
-  backdrop-filter: var(--kg-filter-override, blur(10px)) !important;
+  background-color: rgba(var(--kg-palette-shade-rgb, 24, 20, 36), .84) !important;
+  border-color: var(--kg-rim) !important;
+  backdrop-filter: var(--kg-filter-override, var(--kg-panel-filter)) !important;
   box-shadow: 0 8px 28px rgba(21, 16, 31, 0.22) !important;
 }
+
+/* The viewer opens its menu in a sibling CDK pane, outside the dialog. */
+html.kimino-dream-active :is([role="menu"], .mat-menu-panel, .mat-mdc-menu-panel) {
+  --mat-menu-item-label-text-color: #f1edfa;
+  --mat-menu-item-icon-color: #f1edfa;
+  color: #f1edfa !important;
+  box-shadow: var(--kg-edge-light), 0 6px 22px rgba(16, 12, 27, .22) !important;
+}
+
+html.kimino-dream-active :is([role="menu"], .mat-menu-panel, .mat-mdc-menu-panel)
+  :is(button, [role^="menuitem"], .mat-menu-item, .mat-mdc-menu-item) {
+  color: #f1edfa !important;
+  background-color: transparent !important;
+}
+
+html.kimino-dream-active :is([role="menu"], .mat-menu-panel, .mat-mdc-menu-panel)
+  :is(button, [role^="menuitem"], .mat-menu-item, .mat-mdc-menu-item):is(:disabled, [aria-disabled="true"]) {
+  color: #b0a9bf !important;
+}
+
+html.kimino-dream-active :is([role="menu"], .mat-menu-panel, .mat-mdc-menu-panel)
+  :is(button, [role^="menuitem"], .mat-menu-item, .mat-mdc-menu-item):is(:hover, :focus-visible, .cdk-keyboard-focused):not(:disabled, [aria-disabled="true"]) {
+  background-color: rgba(var(--kg-palette-accent-rgb, 190, 163, 240), .18) !important;
+}
+
+html.kimino-dream-active :is([role="menu"], .mat-menu-panel, .mat-mdc-menu-panel)
+  :is(span, mat-icon, .mat-icon, svg, .mat-mdc-menu-item-text) {
+  color: inherit !important;
+}
+
 html.kimino-dream-active :is(pre, code, .code-block, table):not(:is(pre, code, .code-block, table) *) {
   background-color: rgba(24, 20, 36, 0.88) !important;
   border-color: rgba(174, 142, 218, 0.22) !important;
@@ -822,9 +873,9 @@ html.kimino-dream-active .cdk-overlay-pane[data-kg-at-placement] :is(#at-mention
   max-height: var(--kg-at-max-h) !important;
 }
 html.kimino-dream-active :is(#at-mentions-v2-panel, .at-mentions-v2-panel) {
-  background-color: rgba(var(--kg-palette-rgb, 24, 20, 36), 0.94) !important;
-  backdrop-filter: var(--kg-filter-override, blur(20px) saturate(135%)) !important;
-  -webkit-backdrop-filter: var(--kg-filter-override, blur(20px) saturate(135%)) !important;
+  background-color: rgba(var(--kg-palette-rgb, 24, 20, 36), 0.84) !important;
+  backdrop-filter: var(--kg-filter-override, var(--kg-panel-filter)) !important;
+  -webkit-backdrop-filter: var(--kg-filter-override, var(--kg-panel-filter)) !important;
   border: 1px solid rgba(var(--kg-palette-accent-rgb, 189, 162, 242), 0.28) !important;
   border-radius: 18px !important;
   box-shadow: 0 12px 34px rgba(10, 8, 20, 0.48), inset 0 1px 0 rgba(255, 255, 255, 0.08) !important;
@@ -870,7 +921,7 @@ html.kimino-dream-active .at-mentions-v2-item-subtitle {
    ================================================================ */
 html.kimino-dream-active .cdk-overlay-backdrop.image-expansion-dialog-backdrop {
   background-color: rgba(16, 12, 27, 0.62) !important;
-  backdrop-filter: var(--kg-filter-override, blur(18px) saturate(120%)) !important;
+  backdrop-filter: var(--kg-filter-override, var(--kg-panel-filter)) !important;
 }
 
 html.kimino-dream-active .image-expansion-dialog {
@@ -882,19 +933,28 @@ html.kimino-dream-active .image-expansion-dialog {
   box-shadow: none !important;
 }
 
-html.kimino-dream-active .image-expansion-dialog button {
-  background-color: rgba(65, 56, 88, 0.78) !important;
-  border: 1px solid rgba(200, 175, 230, 0.35) !important;
+/* Keep image actions legible over light pixels without filtering each chip. */
+html.kimino-dream-active :is(generated-image, single-image, .generated-image, .image-actions, .image-expansion-dialog)
+  :is(button, [role="button"]):not([role^="menuitem"], [role="menu"] *, :has(img, canvas, video)) {
+  background-color: rgba(var(--kg-palette-glass-rgb, 65, 56, 88), .9) !important;
   color: #f1edfa !important;
-  border-radius: 14px !important;
-  backdrop-filter: var(--kg-filter-override, blur(12px)) !important;
-  box-shadow: 0 4px 14px rgba(16, 12, 27, 0.45) !important;
 }
 
-html.kimino-dream-active .image-expansion-dialog button mat-icon,
-html.kimino-dream-active .image-expansion-dialog button .mat-icon,
-html.kimino-dream-active .image-expansion-dialog button span {
-  color: #f1edfa !important;
+html.kimino-dream-active :is(generated-image, single-image, .generated-image, .image-actions, .image-expansion-dialog)
+  :is(button, [role="button"]):not([role^="menuitem"], [role="menu"] *, :has(img, canvas, video)) :is(mat-icon, .mat-icon, svg, span) {
+  color: inherit !important;
+}
+
+html.kimino-dream-active .image-expansion-dialog button:not([role^="menuitem"], [role="menu"] *) {
+  border: 1px solid var(--kg-rim) !important;
+  border-radius: 24px !important;
+  box-shadow: var(--kg-edge-light) !important;
+}
+
+html.kimino-dream-active :is(generated-image, single-image, .generated-image, .image-actions, .image-expansion-dialog)
+  :is(button, [role="button"]):not([role^="menuitem"], [role="menu"] *, :has(img, canvas, video), :disabled, [aria-disabled="true"]):is(:hover, :focus-visible) {
+  background-color: var(--kg-palette-selected, #544469) !important;
+  box-shadow: inset 0 0 0 1px var(--kg-rim) !important;
 }
 
 /* ================================================================
@@ -1068,7 +1128,54 @@ html.kimino-dream-active[data-kg-engine="gecko"] :is(
   box-shadow: none !important;
 }
 
-/* Keep glass tints on Gecko without a live backdrop. Chromium keeps full live blur. */
+/* Static reading glass. Inherit the exact workspace crop on the incoming
+   and current layer. Only the fixed layer is filtered, never the scroller. */
+html.kimino-dream-active[data-kg-glass-mode="shared"]:not([data-kg-home], [data-kimino-style="solid"], [data-kg-engine="gecko"])
+  :is(#kimino-dream-wallpaper, #kimino-dream-wallpaper > .kimino-wallpaper-incoming)::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: inherit;
+  pointer-events: none;
+  filter: blur(18px) saturate(135%);
+  --kg-half-column: min(50%, calc(var(--kg-chat-span, 100%) / 2), calc(var(--kg-column-width, 720px) / 2 + 36px));
+  --kg-start: calc(var(--kg-chat-center, 50%) - var(--kg-half-column));
+  --kg-end: calc(var(--kg-chat-center, 50%) + var(--kg-half-column));
+  mask-image: linear-gradient(to right, transparent var(--kg-start), black calc(var(--kg-start) + 36px),
+    black calc(var(--kg-end) - 36px), transparent var(--kg-end));
+}
+html.kimino-dream-active[data-kg-glass-mode]:not([data-kg-home]) {
+  --kg-reading-filter: none;
+}
+#kimino-dream-wallpaper > .kg-video-frame {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  border-radius: inherit;
+  pointer-events: none;
+}
+html[data-kg-glass-mode="video"] #kimino-static-fade > .kimino-fade-wallpaper {
+  background-image: none !important;
+}
+
+/* A single fixed backdrop for the Gecko reading column. Feather its edges
+   into the wallpaper, skip the second pass on already blurred wallpaper. */
+html.kimino-dream-active:is([data-kg-engine="gecko"], [data-kg-glass-mode="video"]):not([data-kimino-style="solid"], [data-kg-home], [data-kg-wallpaper-blurred])
+  #kimino-dream-wallpaper::after {
+  content: "";
+  position: absolute;
+  pointer-events: none;
+  inset-block: 0;
+  width: min(100%, var(--kg-chat-span, 100%), calc(var(--kg-column-width, 720px) + 64px));
+  left: var(--kg-chat-center, 50%);
+  transform: translateX(-50%);
+  backdrop-filter: blur(9px) saturate(115%);
+  mask-image: linear-gradient(to right, transparent, black 8%, black 92%, transparent);
+}
+
 html.kimino-dream-active[data-kg-engine="gecko"]:not([data-kimino-style="solid"]) :is(
   .user-query-bubble-with-background,
   [data-kg="bubble"],
@@ -1076,35 +1183,28 @@ html.kimino-dream-active[data-kg-engine="gecko"]:not([data-kimino-style="solid"]
   [data-kg="card"]:not([data-kg-thinking-only]),
   .edit-form.rich-edit-form
 ) {
-  background-color: rgba(24, 18, 36, 0.84) !important;
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
 }
 html.kimino-dream-active[data-kg-engine="gecko"]:not([data-kimino-style="solid"]) :is(
   bard-sidenav,
-  input-area-v2,
-  [data-kg="composer"],
-  .gem-banner-container,
   .inline-upgrade-banner-row,
+  .gem-banner-container,
   user-query button,
   user-query [role="button"]
 ) {
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
 }
-html.kimino-dream-active[data-kg-engine="gecko"]:not([data-kimino-style="solid"]) :is(
-  bard-sidenav,
-  input-area-v2,
-  [data-kg="composer"]
-) {
-  background-color: rgba(var(--kg-palette-rgb, 33, 30, 45), 0.86) !important;
+html.kimino-dream-active[data-kg-engine="gecko"] {
+  --kg-input-filter: blur(8px) saturate(115%);
 }
 
 /* Conversation controls affect reading backgrounds, never pet/quota surfaces or text opacity. */
 /* 用户消息与卡片走 --kg-chat-alpha；模型回答走 --kg-reply-alpha（未设置时回退 chat alpha，保持既有视觉）。 */
-html.kimino-dream-active[data-kg-chat-custom] :is(.user-query-bubble-with-background,[data-kg="bubble"],[data-kg="card"]) {
+html.kimino-dream-active[data-kg-chat-custom] :is(.user-query-bubble-with-background,[data-kg="bubble"]) {
  background-color:rgba(var(--kg-chat-rgb),var(--kg-chat-alpha))!important; background-image:none!important;
 }
-html.kimino-dream-active[data-kg-chat-custom] model-response:not([data-kg-thinking-only]) {
+html.kimino-dream-active[data-kg-chat-custom] :is(model-response, [data-kg="card"]):not([data-kg-thinking-only]) {
  background-color:rgba(var(--kg-chat-rgb),var(--kg-reply-alpha))!important; background-image:none!important;
 }

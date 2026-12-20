@@ -15,6 +15,14 @@
 3. **双端陪伴**。可拖动挂件、切换角色与台词，并与桌面套件联动角色、壁纸和额度。自动碎碎念可以在常用设置中开启。
 4. **更新与图库**。从扩展菜单打开「更新与在线图库」。主题和壁纸由项目的 GitHub 素材目录提供。
 
+### 本地视频与阅读区毛玻璃
+
+在 Gemini 桌宠的「设置 → 壁纸」中切到「独立设置」，点击「导入本地视频」。选择浏览器能解码的 MP4 或 WebM，拖动进度条选封面，再保存。视频静音循环，支持填满、完整显示和本地轮播。同步桌面壁纸时，网页选择保留为备用。
+
+隐藏页面会暂停播放。后台约 30 秒后会尝试释放播放器，恢复可见时重新加载。减少动态效果时仅显示封面。扩展会在本机保存一份视频副本，删除画廊中的视频可清理副本。封面会作为网页背景渲染，请选择适合在页面中展示的画面。
+
+静态壁纸的「阅读区共享模糊」默认关闭。开启后，Chromium 使用一层固定模糊背景覆盖阅读列，输入框和浮层仍各自处理。Firefox 沿用原有的阅读列模式。
+
 ### 🛡️ 隐私与许可
 
 - 界面在浏览器本地渲染。扩展与桌面套件通过本机环回通信，更新检测和在线图库会请求项目的 GitHub 地址。
@@ -50,6 +58,12 @@
 2. **Dream Skin**. Provides a translucent theme, custom wallpapers, and crossfades. Code blocks keep their reading backgrounds.
 3. **Desktop sync**. Drag the pet, switch characters, and optionally sync characters, wallpapers, and usage with the desktop suite. Idle chatter is optional.
 4. **Updates and gallery**. Open Updates and Online Gallery from the extension menu. Themes and wallpapers come from the project's GitHub catalog.
+
+### Local video and reading glass
+
+Open the pet's wallpaper settings, switch to independent mode, and import a browser-compatible MP4 or WebM. Seek to choose a cover before saving. The extension stores a local copy and plays it muted in a loop. Hidden pages pause playback and request resource release after about 30 seconds. Reduced motion shows the cover only. Removing the item deletes the local copy. Desktop sync preserves the web selection as a fallback.
+
+The optional shared blur setting gives Chromium one fixed reading layer for static wallpapers. Firefox keeps its existing column effect.
 
 ### 🛡️ Privacy and licensing
 
