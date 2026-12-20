@@ -14,7 +14,7 @@
   const imageTypes = { jpg: 'image/jpeg', png: 'image/png', webp: 'image/webp' };
   const maxImage = 5 * 1024 * 1024;
   const maxCharacter = 2 * 1024 * 1024;
-  const maxCatalog = 1024 * 1024;
+  const maxCatalog = 2 * 1024 * 1024;
   const maxPreview = 64 * 1024;
   const frameNames = ['idle', 'blink', 'proud', 'sad', 'shy', 'angry'];
   const imageData = (value, format, limit) => {
