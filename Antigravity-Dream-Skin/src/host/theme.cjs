@@ -1,7 +1,7 @@
 // Serialized into the host by its existing local CDP endpoint. No app files are modified.
 async function installTheme(config){
  const key="__agyDreamSkinV2";
- const engineRevision="2026-12-04-agy-wall-v12",mountKey="__agyDreamSkinMountV2";
+ const engineRevision="2026-12-20-agy-wall-v13",mountKey="__agyDreamSkinMountV2";
  if(window[key]){if(window[key].owner!==config.owner)throw new Error("皮肤由另一个运行实例管理");if(window[key].engineRevision===engineRevision&&window[key].status().applied){await window[key].update(config);return window[key].status();}window[key].destroy();}
  // Initial image decoding yields to other callers. Keep one initializer and let
  // later calls replace its desired config instead of leaving orphan observers.
@@ -118,6 +118,60 @@ async function installTheme(config){
  let wallpaperGen=0,incoming=null,committedImage=image,deferred=null,latest=config,retained=[],pendingDecode=null,presentedId=config.wallpaperId||null;
  // The settings window and tray take keyboard focus while the workbench stays visible.
  const canPresent=()=>!document.hidden;
+ // Keep the decoded cover underneath until the first frame actually plays.
+ const motion=window.matchMedia?.("(prefers-reduced-motion: reduce)");
+ let movie=null,movieUrl="",movieTime=0,releaseTimer=0,failed=false;
+ function releaseMovie(){
+  clearTimeout(releaseTimer);releaseTimer=0;
+  if(!movie)return;
+  const {video,box}=movie;movie=null;
+  movieTime=video.currentTime||movieTime;
+  video.onplaying=video.onloadedmetadata=video.onerror=null;
+  video.pause();video.removeAttribute("src");video.load();box.remove();
+ }
+ function layoutMovie(){
+  if(!movie)return;
+  const [width,height]=layer.style.backgroundSize.split(",").at(-1).trim().split(/\s+/);
+  const x=(config.positionX??50)+"%",y=(config.positionY??50)+"%";
+  Object.assign(movie.box.style,{width,height,left:x,top:y,transform:"translate(-"+x+",-"+y+")"});
+  movie.shade.style.background=movieScrim;
+ }
+ function syncMovie(){
+  if(!movieUrl||failed||motion?.matches){releaseMovie();return;}
+  if(!canPresent()){
+   if(movie){
+    movie.video.pause();
+    if(!releaseTimer)releaseTimer=setTimeout(releaseMovie,30000);
+   }
+   return;
+  }
+  clearTimeout(releaseTimer);releaseTimer=0;
+  if(!movie){
+   const box=document.createElement("div"),video=document.createElement("video"),shade=document.createElement("div");
+   Object.assign(box.style,{position:"absolute",visibility:"hidden",pointerEvents:"none"});
+   Object.assign(shade.style,{position:"absolute",inset:"0"});
+   Object.assign(video.style,{display:"block",width:"100%",height:"100%",maxWidth:"none",objectFit:"fill"});
+   video.muted=true;video.defaultMuted=true;video.loop=true;video.playsInline=true;
+   video.disablePictureInPicture=true;video.disableRemotePlayback=true;
+   movie={box,video,shade};
+   box.append(video,shade);layer.append(box);layoutMovie();
+   video.onerror=()=>{if(movie?.video===video){failed=true;releaseMovie();}};
+   video.onloadedmetadata=()=>{if(movieTime>0&&movieTime<video.duration)video.currentTime=movieTime;};
+   video.onplaying=()=>{box.style.visibility="visible";};
+   video.src=movieUrl;
+  }
+  const {video}=movie;
+  if(video.paused)video.play().catch(error=>{
+   if(movie?.video===video&&error.name!=="AbortError"){failed=true;releaseMovie();}
+  });
+ }
+ let movieScrim="";
+ function selectMovie(cfg,p){
+  const url=/^http:\/\/127\.0\.0\.1:\d+\/companion\/wallpaper-video\/[a-f0-9]{32}\/video-[a-f0-9]{32}$/.test(cfg.videoUrl)?cfg.videoUrl:"";
+  if(url!==movieUrl){releaseMovie();movieUrl=url;movieTime=0;failed=false;}
+  movieScrim="rgba("+p.scrimRgb+","+cfg.scrim+")";
+  syncMovie();layoutMovie();
+ }
  function discardIncoming(){
   for(const el of [...retained,...(incoming?[incoming]:[])]){
    for(const anim of el.getAnimations?.()||[]){anim.onfinish=null;anim.cancel();}
@@ -153,6 +207,7 @@ async function installTheme(config){
   layer.style.backgroundPosition="center,"+(cfg.positionX??50)+"% "+(cfg.positionY??50)+"%";
   layer.style.backgroundColor=cfg.fit==="adaptive"?p.adaptiveBg:"transparent";
   currentSrc=url;committedImage=image;
+  selectMovie(cfg,p);
   presentedId=cfg.wallpaperId||null;
  }
  const userRole='.agy-user-bubble,[data-testid="user-message-bubble"],[data-testid="user-input-step"],user-query,.user-query';
@@ -612,7 +667,7 @@ async function installTheme(config){
     const pos="center,"+(config.positionX??50)+"% "+(config.positionY??50)+"%";
     target.style.backgroundSize=size;target.style.backgroundPosition=pos;
    }
-   resizeLayer(layer,committedImage);resizeLayer(incoming,image);
+   resizeLayer(layer,committedImage);layoutMovie();resizeLayer(incoming,image);
   }
   return{region,scope:pane||root,width:r.width,height:r.height};
  }
@@ -727,6 +782,7 @@ async function installTheme(config){
  }
  function onWindowLifecycle(){
   if(!ensureMounted())return;
+  syncMovie();
   schedule();
   if(!canPresent()){
    pauseIncoming();
@@ -735,7 +791,7 @@ async function installTheme(config){
    if(anim.playState==="finished")anim.onfinish?.();else anim.play();
   }
  }
- const wallpaperKey=value=>JSON.stringify([value.image,value.themePreset,value.scrim,value.fit,value.zoom,value.positionX,value.positionY,value.transition]);
+ const wallpaperKey=value=>JSON.stringify([value.image,value.videoUrl,value.themePreset,value.scrim,value.fit,value.zoom,value.positionX,value.positionY,value.transition]);
  function syncConversationAppearance(){
   const chatCustom=/^#[0-9a-f]{6}$/i.test(config.chatTint||"")||Number.isFinite(config.chatOpacity);
   if(root.hasAttribute("data-agy-chat-custom")!==chatCustom)root.toggleAttribute("data-agy-chat-custom",chatCustom);
@@ -774,7 +830,7 @@ async function installTheme(config){
   }
   const thisGen=++wallpaperGen;
   pendingDecode=null;
-  const wantsFade=next.transition!=="none"&&Boolean(currentSrc)&&next.image!==currentSrc;
+  const wantsFade=!movieUrl&&!next.videoUrl&&next.transition!=="none"&&Boolean(currentSrc)&&next.image!==currentSrc;
   if(wantsFade&&!canPresent()){deferWallpaper(next);return;}
   deferred=null;
   let crossfade=false;
@@ -786,7 +842,7 @@ async function installTheme(config){
    pendingDecode=null;
    if(wantsFade&&!canPresent()){deferWallpaper(next);return;}
    image=fresh;
-   crossfade=next.transition!=="none"&&layer.isConnected&&Boolean(currentSrc);
+   crossfade=!movieUrl&&!next.videoUrl&&next.transition!=="none"&&layer.isConnected&&Boolean(currentSrc);
   }else image=committedImage;
   // A small appearance update can arrive while this image is decoding. Keep
   // that newer preference when committing the wallpaper, without restarting it.
@@ -822,6 +878,7 @@ async function installTheme(config){
   scan();
  }
  function destroy(){
+  motion?.removeEventListener?.("change",syncMovie);releaseMovie();
   active=false;clearTimeout(timer);observer?.disconnect();attrObserver?.disconnect();resize?.disconnect();
   window.removeEventListener("focus",onWindowLifecycle);window.removeEventListener("blur",onWindowLifecycle);document.removeEventListener("visibilitychange",onWindowLifecycle);
   deferred=null;discardIncoming();
@@ -841,6 +898,7 @@ async function installTheme(config){
  attrObserver.observe(document.documentElement,{attributes:true,attributeFilter:["class","style"]});
  if(document.body)attrObserver.observe(document.body,{attributes:true,attributeFilter:["class","style"]});
  attrObserver.observe(root,{attributes:true,attributeFilter:["class","style"]});
+ motion?.addEventListener?.("change",syncMovie);
  window.addEventListener("focus",onWindowLifecycle,{passive:true});
  window.addEventListener("blur",onWindowLifecycle,{passive:true});
  document.addEventListener("visibilitychange",onWindowLifecycle,{passive:true});

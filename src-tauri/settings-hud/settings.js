@@ -1012,10 +1012,12 @@
     hdPreviewPending.add(item.id);
     void api.online("preview-image", item.id).then((res) => {
       hdPreviewPending.delete(item.id);
-      if (res?.ok && res.url) {
-        hdPreviewCache.set(item.id, res.url);
-      }
+      // A failed request must not trigger an immediate render -> retry loop.
+      if (!res?.ok || !res.url) return;
+      hdPreviewCache.set(item.id, res.url);
       onLoaded?.();
+      // A second viewer may have joined while the first request was pending.
+      if ($("#immersiveDlg")?.open && immEntry?.frames?.[immIndex]?.id === item.id) renderImmersivePreview();
     }).catch(() => {
       hdPreviewPending.delete(item.id);
     });
@@ -1043,7 +1045,7 @@
         ? "正在下载校验…"
         : autoReady
           ? `立即重启安装 v${esc(updateNotice.latest)}`
-          : "一键自动更新";
+          : "下载并校验更新";
       const subText = updateAutoMsg
         ? esc(updateAutoMsg)
         : `当前运行 v${esc(updateNotice.current || "")}`;
@@ -1095,6 +1097,9 @@
       if (prep?.ok && prep.status === "ready") {
         updateAutoState = "ready";
         updateAutoVer = prep.version || ver;
+        if (updateNotice?.latest === ver && updateAutoVer !== ver) {
+          updateNotice = { ...updateNotice, latest: updateAutoVer };
+        }
         updateAutoMsg = `v${updateAutoVer} SHA-256 校验通过，点击即可静默升级`;
       } else {
         updateAutoState = "error";
@@ -1105,6 +1110,7 @@
           "checksum-unavailable": "校验清单下载失败（请检查网络/代理）",
           "checksum-missing": "校验清单中未匹配到安装包哈希",
           "up-to-date": "当前已是最新版本，无需升级",
+          "write-failed": "更新目录或校验文件写入失败，请检查磁盘空间和权限",
           "failed": "安装包写入或 PE 头校验失败"
         };
         updateAutoMsg = errMap[prep?.reason] || `自动准备失败 (${prep?.reason || "unknown"})，可点右侧手动下载`;
@@ -1345,7 +1351,7 @@
 
   function renderStoreDialog() {
     const entry = activeDlgEntry;
-    if (!entry) return;
+    if (!entry || document.hidden) return;
     if (activeDlgIndex < 0 || activeDlgIndex >= entry.frames.length) activeDlgIndex = 0;
     const item = entry.frames[activeDlgIndex] || entry.lead;
     const kindLabels = { wallpaper: "壁纸", character: "桌宠样式", theme: "主题配色" };
@@ -1469,7 +1475,7 @@
   function renderImmersivePreview() {
     const entry = immEntry;
     const dlg = $("#immersiveDlg");
-    if (!entry || !dlg) return;
+    if (!entry || !dlg || document.hidden) return;
     if (immIndex < 0 || immIndex >= entry.frames.length) immIndex = 0;
     const item = entry.frames[immIndex] || entry.lead;
     const credit = parseCreditInfo(item, entry);
@@ -1504,9 +1510,7 @@
       if ($("#immWall").getAttribute("src") !== src) $("#immWall").src = src;
     }
     if (!isTheme) {
-      ensureHdPreview(item, () => {
-        if ($("#immersiveDlg")?.open && immEntry?.id === entry.id) renderImmersivePreview();
-      });
+      ensureHdPreview(item);
     }
     if ($("#immMockPet") && curPack?.preview && $("#immMockPet").getAttribute("src") !== curPack.preview) {
       $("#immMockPet").src = curPack.preview;
@@ -2069,6 +2073,107 @@
         $("#charHelpStatus").textContent = "已选中规范，按 Ctrl+C 或 ⌘C 复制";
       }
     };
+    const picker = $("#movie-picker"), dialog = $("#movie-dialog");
+    if (picker && dialog) {
+      const preview = $("#movie-preview"), apply = $("#movie-apply"), cancel = $("#movie-cancel");
+      const hint = $("#movie-hint");
+      const upload = (...args) => window.__TAURI__.core.invoke("wallpaper_upload", ...args);
+      let url = "", busy = false, cancelled = false, id;
+      $("#import-movie").onclick = () => picker.click();
+      picker.onchange = () => {
+        const file = picker.files[0];
+        if (!file) return;
+        if (!/\.(mp4|webm)$/i.test(file.name) || file.size > 512 * 1024 * 1024 || !file.size) {
+          picker.value = "";
+          say("请选择 512 MiB 以内的 MP4 或 WebM 视频");
+          return;
+        }
+        $("#movie-compact").checked = false;
+        $("#movie-option").hidden = true;
+        void upload({ action: "capabilities" }).then(caps => {
+          $("#movie-option").hidden = !caps?.compact;
+        }).catch(() => {});
+        apply.disabled = true;
+        preview.onloadeddata = preview.onseeked = () => {
+          if (!busy && preview.readyState >= 2) apply.disabled = false;
+        };
+        preview.onseeking = () => { apply.disabled = true; };
+        preview.onerror = () => {
+          apply.disabled = true;
+          hint.textContent = "无法播放此文件，请换用 H.264 MP4 或 VP9 WebM。";
+        };
+        hint.textContent = "拖动进度条选取封面。Antigravity 静音循环播放，图库和网页跟随使用封面。";
+        preview.src = url = URL.createObjectURL(file);
+        dialog.showModal();
+      };
+      dialog.oncancel = e => { if (busy) { e.preventDefault(); cancel.click(); } };
+      cancel.onclick = () => {
+        if (!busy) return dialog.close();
+        cancelled = cancel.disabled = true;
+        hint.textContent = "正在取消…";
+        if (id) void upload({ action: "abort", id }).catch(() => {});
+      };
+      dialog.onclose = () => {
+        preview.onerror = preview.onloadeddata = preview.onseeked = preview.onseeking = null;
+        preview.pause();
+        preview.removeAttribute("src");
+        preview.load();
+        URL.revokeObjectURL(url);
+        picker.value = "";
+      };
+      apply.onclick = async () => {
+        if (busy || preview.seeking || preview.readyState < 2) return;
+        busy = apply.disabled = true;
+        cancelled = false;
+        preview.controls = false;
+        preview.pause();
+        const file = picker.files[0];
+        try {
+          const canvas = document.createElement("canvas");
+          const scale = Math.min(1, 1920 / Math.max(preview.videoWidth, preview.videoHeight));
+          canvas.width = Math.max(1, Math.round(preview.videoWidth * scale));
+          canvas.height = Math.max(1, Math.round(preview.videoHeight * scale));
+          canvas.getContext("2d").drawImage(preview, 0, 0, canvas.width, canvas.height);
+          const encode = type => new Promise(resolve => canvas.toBlob(resolve, type, .86));
+          let cover = await encode("image/jpeg");
+          // As in Scarab, avoid work on small images and require a real saving.
+          if (cover?.size >= 32 * 1024) {
+            const webp = await encode("image/webp").catch(() => null);
+            if (webp?.type === "image/webp" && webp.size > 0 && webp.size <= cover.size * .85) cover = webp;
+          }
+          if (cancelled) return;
+          if (!cover) throw Error("封面生成失败");
+          const compact = $("#movie-compact").checked;
+          $("#movie-compact").disabled = true;
+          id = await upload({ action: "start", name: file.name, size: file.size, compact });
+          const chunk = 1024 * 1024;
+          for (let offset = 0; offset < file.size; offset += chunk) {
+            if (cancelled) throw Error("已取消");
+            const bytes = await file.slice(offset, offset + chunk).arrayBuffer();
+            await upload(bytes, { headers: { "x-import-id": id, "x-offset": String(offset) } });
+            hint.textContent = "正在复制到壁纸库 " + Math.floor((offset + bytes.byteLength) / file.size * 100) + "%";
+          }
+          if (cancelled) throw Error("已取消");
+          if (compact) hint.textContent = "正在本机生成轻量副本，最多等待 5 分钟。请保持设置窗口打开。";
+          const result = await upload(await cover.arrayBuffer(), { headers: { "x-import-id": id } });
+          id = null;
+          dialog.close();
+          const detail = !compact ? "" : result.size < file.size
+            ? "，体积减少 " + Math.round(100 * (1 - result.size / file.size)) + "%"
+            : "，未获得更小的可用副本，已保留原视频";
+          await save({ dreamSkin: { wallpaperId: result.id } }, "动态壁纸已导入" + detail);
+        } catch (error) {
+          if (id) await upload({ action: "abort", id }).catch(() => {});
+          hint.textContent = "导入失败 · " + (error?.message || error);
+        } finally {
+          id = null;
+          if (cancelled && dialog.open) dialog.close();
+          preview.controls = true;
+          busy = cancel.disabled = $("#movie-compact").disabled = false;
+          apply.disabled = preview.readyState < 2;
+        }
+      };
+    }
     $("#open-wall-dir")?.addEventListener("click", () => void api.command("open-wallpaper-dir"));
     $("#nextWall")?.addEventListener("click", () => void api.command("next-wallpaper"));
     $("#refreshQuota")?.addEventListener("click", () => {
@@ -2233,6 +2338,35 @@
     });
     $("#storeSearch")?.addEventListener("input", renderStore);
     $("#storeRefreshBtn")?.addEventListener("click", () => void loadCatalog(true));
+    function releaseStoreMedia() {
+      $("#dlgMedia")?.replaceChildren();
+      $("#dlgStrip")?.replaceChildren();
+    }
+    function releaseImmersiveMedia() {
+      $("#immWall")?.removeAttribute("src");
+      $("#immMockPet")?.removeAttribute("src");
+    }
+    $("#storeDlg")?.addEventListener("close", () => {
+      if ($("#storeDlg").open) return;
+      activeDlgEntry = null;
+      releaseStoreMedia();
+    });
+    $("#immersiveDlg")?.addEventListener("close", () => {
+      if ($("#immersiveDlg").open) return;
+      immEntry = null;
+      releaseImmersiveMedia();
+    });
+    // A minimized HUD can stay alive. Drop decoded previews, keeping the
+    // selection and slider values. A visible, unfocused window stays intact.
+    document.addEventListener("visibilitychange", () => {
+      if (document.hidden) {
+        releaseStoreMedia();
+        releaseImmersiveMedia();
+        return;
+      }
+      if ($("#storeDlg")?.open) renderStoreDialog();
+      if ($("#immersiveDlg")?.open) renderImmersivePreview();
+    });
     $("#dlgClose")?.addEventListener("click", () => $("#storeDlg")?.close());
     $("#dlgPrev")?.addEventListener("click", () => {
       if (!activeDlgEntry?.isPack) return;

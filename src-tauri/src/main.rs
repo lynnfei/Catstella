@@ -2,6 +2,7 @@
 #![recursion_limit = "256"]
 
 mod assets;
+mod video;
 mod companion_bridge;
 mod drag;
 mod dream_skin;
@@ -2654,6 +2655,11 @@ fn main() {
             explicit_port: host_cdp_port,
             allow_host_probe,
         })
+        .on_window_event(|window, event| {
+            if window.label() == "settings" && matches!(event, tauri::WindowEvent::Destroyed) {
+                video::cancel_pending();
+            }
+        })
         .invoke_handler(tauri::generate_handler![
             widget_get,
             widget_usage_sessions,
@@ -2665,6 +2671,7 @@ fn main() {
             widget_pet_bubble_report,
             widget_can_chatter,
             widget_command,
+            video::wallpaper_upload,
             widget_pointer,
             widget_drag,
             widget_hit,

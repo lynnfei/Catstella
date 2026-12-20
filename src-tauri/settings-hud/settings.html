@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self' ipc: http://ipc.localhost; img-src 'self' data: http://127.0.0.1:*; media-src 'self'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self' ipc: http://ipc.localhost; img-src 'self' data: http://127.0.0.1:*; media-src 'self' blob:">
   <title>Catstella · 设置中心</title>
   <link rel="stylesheet" href="side-quota.css">
   <link rel="stylesheet" href="hud-base.css">
@@ -238,9 +238,21 @@
                 <div class="pillrow">
                   <label class="inline-sw"><span>网页跟随</span><input class="sw" id="syncWallpaper" type="checkbox" switch></label>
                   <button type="button" class="pill on" id="nextWall">⏭ 下一张</button>
+                  <button type="button" class="pill" id="import-movie" title="MP4 或 WebM，最大 512 MiB">导入视频…</button>
+                  <input id="movie-picker" type="file" accept=".mp4,.webm" hidden>
                   <button type="button" class="pill" id="open-wall-dir">壁纸目录…</button>
                 </div>
               </div>
+              <dialog id="movie-dialog" aria-labelledby="movie-title">
+                <h3 id="movie-title">动态壁纸 · 选择封面</h3>
+                <video id="movie-preview" controls muted playsinline preload="auto" disablepictureinpicture></video>
+                <p class="desc" id="movie-hint" role="status"></p>
+                <label id="movie-option" hidden><input type="checkbox" id="movie-compact"> 轻量副本 · 最高 1080p / 30 帧，去除音轨</label>
+                <div class="pillrow">
+                  <button type="button" class="pill" id="movie-cancel">取消</button>
+                  <button type="button" class="pill on" id="movie-apply" disabled>使用当前帧并导入</button>
+                </div>
+              </dialog>
               <div class="walls" id="walls"></div>
               <button type="button" id="wallMore" class="pill" aria-controls="walls" aria-expanded="false" hidden></button>
             </div>

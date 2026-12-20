@@ -202,26 +202,39 @@ fn status_reason(code: u16) -> &'static str {
     }
 }
 
+fn send_headers(
+    stream: &mut impl Write,
+    code: u16,
+    content_type: &str,
+    extra_headers: &str,
+    origin: Option<&str>,
+    length: u64,
+) -> std::io::Result<()> {
+    let cors = cors_origin_header(origin);
+    let head = format!(
+        "HTTP/1.1 {code} {}\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nConnection: close\r\n{cors}Access-Control-Allow-Methods: GET, POST, OPTIONS\r\nAccess-Control-Allow-Headers: Content-Type, X-Catstella-Client\r\nAccess-Control-Allow-Private-Network: true\r\n{extra_headers}\r\n",
+        status_reason(code),
+        length
+    );
+    stream.write_all(head.as_bytes())
+}
+
 fn send_bytes(
-    stream: &mut TcpStream,
+    stream: &mut impl Write,
     code: u16,
     content_type: &str,
     extra_headers: &str,
     origin: Option<&str>,
     body: &[u8],
 ) {
-    let cors = cors_origin_header(origin);
-    let head = format!(
-        "HTTP/1.1 {code} {}\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nConnection: close\r\n{cors}Access-Control-Allow-Methods: GET, POST, OPTIONS\r\nAccess-Control-Allow-Headers: Content-Type, X-Catstella-Client\r\nAccess-Control-Allow-Private-Network: true\r\n{extra_headers}\r\n",
-        status_reason(code),
-        body.len()
-    );
-    let _ = stream.write_all(head.as_bytes());
+    if send_headers(stream, code, content_type, extra_headers, origin, body.len() as u64).is_err() {
+        return;
+    }
     let _ = stream.write_all(body);
     let _ = stream.flush();
 }
 
-fn send_json(stream: &mut TcpStream, code: u16, origin: Option<&str>, val: &Value) {
+fn send_json(stream: &mut impl Write, code: u16, origin: Option<&str>, val: &Value) {
     let bytes = serde_json::to_vec(val).unwrap_or_else(|_| b"{}".to_vec());
     send_bytes(
         stream,
@@ -340,6 +353,23 @@ where
         return;
     };
     let path = parsed.path();
+
+    if path.starts_with("/companion/wallpaper-video/") {
+        let source = {
+            let rt = state.runtime.lock().unwrap();
+            crate::video::source(&rt, path)
+        };
+        if let Some((root, id)) = source.filter(|_| matches!(req.method.as_str(), "GET" | "HEAD")) {
+            let _ = crate::video::serve(
+                &mut stream, &root, &id,
+                req.headers.get("range").map(String::as_str),
+                req.method == "HEAD",
+            );
+        } else {
+            send_text(&mut stream, 404, None, "Not found");
+        }
+        return;
+    }
 
     if path.starts_with("/api/memory/") {
         if let Some((addr, host_hdr)) = loopback_memosyne_addr() {
@@ -510,8 +540,19 @@ where
     send_json(&mut stream, 404, origin, &json!({ "ok": false, "error": "not_found" }));
 }
 
-fn serve_image_file(stream: &mut TcpStream, origin: Option<&str>, file_path: &Path) {
-    let Ok(meta) = fs::metadata(file_path) else {
+fn serve_image_file(stream: &mut impl Write, origin: Option<&str>, file_path: &Path) {
+    let file = match fs::File::open(file_path) {
+        Ok(file) => file,
+        Err(err) => {
+            if err.kind() == std::io::ErrorKind::NotFound {
+                send_json(stream, 404, origin, &json!({"ok":false, "error":"wallpaper_not_found"}));
+            } else {
+                send_json(stream, 500, origin, &json!({"ok":false, "error":"wallpaper_read_failed"}));
+            }
+            return;
+        }
+    };
+    let Ok(meta) = file.metadata() else {
         send_json(
             stream,
             404,
@@ -529,28 +570,23 @@ fn serve_image_file(stream: &mut TcpStream, origin: Option<&str>, file_path: &Pa
         );
         return;
     }
-    let Ok(bytes) = fs::read(file_path) else {
-        send_json(
-            stream,
-            500,
-            origin,
-            &json!({ "ok": false, "error": "wallpaper_read_failed" }),
-        );
-        return;
-    };
     let ext = file_path
         .extension()
         .and_then(|s| s.to_str())
         .unwrap_or("");
     let mime = image_mime_for_ext(ext).unwrap_or("application/octet-stream");
-    send_bytes(
+    if send_headers(
         stream,
         200,
         mime,
         "Cache-Control: private, max-age=300\r\nCross-Origin-Resource-Policy: cross-origin\r\n",
         origin,
-        &bytes,
-    );
+        meta.len(),
+    ).is_ok() {
+        // Limit even a growing file to the advertised size. A disconnect or
+        // short read ends the response; never append JSON after a 200 header.
+        let _ = std::io::copy(&mut file.take(meta.len()), stream);
+    }
 }
 
 fn apply_companion_sync(state: &SharedApp, body: &Map<String, Value>) -> BridgeSyncEffect {
@@ -850,6 +886,33 @@ mod tests {
             .parse()
             .unwrap();
         (code, buf[head_end + 4..].to_vec())
+    }
+
+    #[test]
+    fn image_stream_preserves_binary_length_headers_and_limit() {
+        fn response(path: &Path) -> (String, Vec<u8>) {
+            let mut response = Vec::new();
+            serve_image_file(&mut response, Some("chrome-extension://fixture"), path);
+            let end = response.windows(4).position(|w| w == b"\r\n\r\n").unwrap();
+            let body = response.split_off(end + 4);
+            (String::from_utf8(response).unwrap(), body)
+        }
+        let path = std::env::temp_dir().join(format!("catstella-stream-{}.webp", std::process::id()));
+        let data: Vec<u8> = (0..1_048_579).map(|n| n as u8).collect();
+        fs::write(&path, &data).unwrap();
+        let (head, bytes) = response(&path);
+        assert!(head.starts_with("HTTP/1.1 200 OK\r\n"));
+        assert!(head.contains("Content-Type: image/webp\r\n"));
+        assert!(head.contains(&format!("Content-Length: {}\r\n", data.len())));
+        assert!(head.contains("Access-Control-Allow-Origin: chrome-extension://fixture\r\n"));
+        assert!(head.contains("Cache-Control: private, max-age=300\r\n"));
+        assert!(bytes == data);
+        fs::File::create(&path).unwrap().set_len(MAX_WALLPAPER_BYTES + 1).unwrap();
+        let (head, body) = response(&path);
+        assert!(head.starts_with("HTTP/1.1 404"));
+        assert_eq!(serde_json::from_slice::<Value>(&body).unwrap()["error"], "invalid_wallpaper_file");
+        fs::remove_file(&path).unwrap();
+        assert!(response(&path).0.starts_with("HTTP/1.1 404"));
     }
 
     #[test]

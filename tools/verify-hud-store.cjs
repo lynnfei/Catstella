@@ -8,7 +8,7 @@ const hud = path.join(root, staged ? 'src-tauri/frontend-dist/src/renderer' : 's
 const shared = path.join(root, 'Antigravity-Cat-Widget/src/renderer');
 
 (async () => {
-  const browser = await chromium.launch({ channel: 'msedge', headless: true });
+  const browser = await chromium.launch({ channel: process.env.SKIN_BROWSER_CHANNEL || 'msedge', headless: true });
   try {
     const page = await browser.newPage({ viewport: { width: 1200, height: 840 } });
     const errors=[];
@@ -16,6 +16,9 @@ const shared = path.join(root, 'Antigravity-Cat-Widget/src/renderer');
     await page.route('https://hud.test/**', async route => {
       const name = path.basename(new URL(route.request().url()).pathname);
       if(name==='review-banner.png') return route.fulfill({contentType:'image/png',body:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aA1sAAAAASUVORK5CYII=', 'base64')});
+      if(staged && /^(idle|blink|proud-v3|shy|sad)(\.(384|768))?\.(png|webp)$/.test(name)) {
+        return route.fulfill({path:path.join(hud,'../../assets/character-packs/gemini-star-v1/frames',name)});
+      }
       if(name==='tauri-widget-api.js') return route.fulfill({contentType:'text/javascript',body:''});
       if(staged && name==='gemini-widget.css') return route.fulfill({path:path.join(hud,'../../assets/motions/gemini-widget.css')});
       if(name==='bubble-pop-release.wav') return route.fulfill({path:path.join(root,'Antigravity-Cat-Widget/assets/audio/codex-maid-widget/files',name),contentType:'audio/wav'});
@@ -65,10 +68,15 @@ const shared = path.join(root, 'Antigravity-Cat-Widget/src/renderer');
           if (dreamSkin) Object.assign(window.fixture.dreamSkin,dreamSkin);
           return structuredClone(window.fixture);
         },
-        subscribe:fn=>{subscriber=fn;},onNavigate:()=>{},onStep:()=>{},onReaction:()=>{},onRefresh:()=>{},
+        subscribe:fn=>{subscriber=fn;},onNavigate:()=>{},onStep:()=>{},onReaction:fn=>{window.reactPet=fn;},onRefresh:()=>{},
         command:async op=>{commands.push(op);},audio:async()=>null,host:async()=>({}),hit:()=>{},
         releaseNotes:async includeSeen=>includeSeen ? window.notes : null,
         online:async (op,id)=>{
+          if(window.updateFixture) {
+            if(op==='check')return {status:'available',latest:'0.8.1',current:'0.8.0'};
+            if(op==='prepare-update')return {ok:true,status:'ready',version:'0.8.1'};
+            if(op==='apply-update'){window.applied=id;return {ok:true,launching:true};}
+          }
           if(op==='catalog')return {ok:true,items:structuredClone(window.catalog),offline:false};
           if(op==='preview-theme')return {ok:true,palette:'ocean',opacity:73};
           if(op==='preview-image')return {ok:true,hd:true,cached:false,url:'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="900"><rect width="1600" height="900" fill="#2b2144"/></svg>')};
@@ -121,13 +129,28 @@ const shared = path.join(root, 'Antigravity-Cat-Widget/src/renderer');
     assert.equal(await page.locator('#immMockChat').isVisible(), false);
     await page.locator('#immNext').click();
     assert.equal(await page.locator('#immCounter').textContent(), '2 / 3');
+    await page.evaluate(() => {
+      Object.defineProperty(document, 'hidden', {configurable:true, value:true});
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    assert.equal(await page.locator('#immWall[src], #immMockPet[src], #dlgMedia img, #dlgStrip img').count(), 0);
+    await page.evaluate(() => {
+      delete document.hidden;
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    await page.locator('#immWall[src]').waitFor({state:'attached'});
+    assert.equal(await page.locator('#dlgMedia img').count(), 1);
+    assert.equal(await page.locator('#immCounter').textContent(), '2 / 3');
+    assert.equal(await page.locator('#immMockChat').isVisible(), false);
     await page.locator('#immClose').click();
+    await page.waitForFunction(() => !document.querySelector('#immWall').hasAttribute('src'));
     await page.locator('#dlgStrip .dlg-strip-thumb').nth(1).click();
     assert.equal(await page.locator('#dlgCounter').textContent(), '2 / 3');
     await page.locator('#dlgInstallAll').click();
     await page.waitForFunction(() => downloads.length === 2 && installs.includes('pack-wall-1'));
     assert.deepEqual(await page.evaluate(() => downloads), ['pack-wall-2', 'pack-wall-3']);
     await page.locator('#dlgClose').click();
+    await page.waitForFunction(() => !document.querySelector('#dlgMedia img'));
     await page.evaluate(() => { window.installs = []; window.downloads = []; });
     await page.evaluate(() => publish({settings:{...fixture.settings,headPatTotal:123456},ledger:{todaySteps:3}}));
     assert.equal(await page.locator('#steps').textContent(),'123456');
@@ -436,6 +459,17 @@ const shared = path.join(root, 'Antigravity-Cat-Widget/src/renderer');
     assert.equal(await page.locator('#rnList li').evaluate(el => getComputedStyle(el).animationName), 'none');
     assert.equal(await page.locator('#rnBanner').getAttribute('src'), null);
 
+    await page.evaluate(() => {
+      document.querySelector('#releaseNotesDlg').close();
+      window.updateFixture=true;
+      document.querySelector('#btnCheckUpdate').click();
+    });
+    const upgrade=page.locator('[data-notice-auto-update]');
+    await upgrade.click();
+    await page.waitForFunction(()=>document.querySelector('[data-notice-auto-update]')?.textContent.includes('0.8.1'));
+    assert.equal(await page.evaluate(()=>window.applied),undefined);
+    await upgrade.click();
+    await page.waitForFunction(()=>window.applied==='0.8.1' && commands.includes('quit'));
     if (staged) {
       await page.route('http://127.0.0.1:3921/**', route => route.fulfill({
         contentType:'image/png', path:path.join(root,'Antigravity-Cat-Widget/assets/character-packs/gemini-star-v1/frames/idle.png')
@@ -452,6 +486,15 @@ const shared = path.join(root, 'Antigravity-Cat-Widget/src/renderer');
       assert.equal(await page.locator('#percent').textContent(), '91%');
       assert.equal(await page.locator('#title').textContent(), 'Gemini Models');
       await require('./verify-usage.cjs').pet(page);
+      await page.evaluate(() => publish({settings:{...fixture.settings,characterPack:'gemini-star-v1',scale:220},displayScale:220}));
+      await page.waitForFunction(() => document.querySelector('.agy-frame--idle').naturalWidth === 384);
+      assert.equal(await page.locator('.agy-expression[src]').count(),0);
+      await page.evaluate(() => reactPet({source:'preview',expression:'proud'}));
+      await page.locator('#mascot[data-expression="proud"]').waitFor({state:'attached'});
+      assert.equal(await page.locator('.agy-expression[src]').count(),1);
+      await page.waitForFunction(() => !document.querySelector('.agy-expression[src]'));
+      await page.evaluate(() => publish({displayScale:500}));
+      await page.waitForFunction(() => document.querySelector('.agy-frame--idle').naturalWidth === 768);
     }
     assert.deepEqual(errors,[]);
 

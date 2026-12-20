@@ -1,9 +1,10 @@
 use crate::host_cdp::{discover_host, is_host_process_running, CdpClient, DiscoveredHost};
 use crate::state::{now_ms, SharedApp};
-use base64::{engine::general_purpose::STANDARD as B64, Engine as _};
+use base64::{engine::general_purpose::STANDARD as B64, write::EncoderStringWriter};
 use serde_json::{json, Map, Value};
 use std::collections::{HashMap, HashSet};
 use std::fs;
+use std::io::{BufRead, BufReader, Read};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
@@ -316,9 +317,11 @@ fn build_theme_install_expression(
     wallpaper_id: &str,
     wallpaper_path: &PathBuf,
 ) -> Result<String, String> {
-    let bytes = fs::read(wallpaper_path).map_err(|e| format!("读取壁纸失败: {e}"))?;
-    let mime = image_mime_for_file(wallpaper_path, &bytes);
-    let data_uri = format!("data:{mime};base64,{}", B64.encode(&bytes));
+    let read_error = |e| format!("读取壁纸失败: {e}");
+    let file = fs::File::open(wallpaper_path).map_err(read_error)?;
+    let size = file.metadata().map_err(read_error)?.len();
+    let mut reader = BufReader::new(file.take(size));
+    let mime = image_mime_for_file(wallpaper_path, reader.fill_buf().map_err(read_error)?);
 
     let theme_preset = match dream_skin.get("themePreset").and_then(|v| v.as_str()) {
         Some(p @ ("violet" | "pink" | "ocean" | "onyx")) => p,
@@ -360,6 +363,7 @@ fn build_theme_install_expression(
         "version": 2,
         "owner": SKIN_OWNER,
         "wallpaperId": wallpaper_id,
+        "videoUrl": dream_skin.get("_localVideo"),
         "themePreset": theme_preset,
         "outputMode": app_json["outputMode"],
         "chatTint": app_json["chatTint"],
@@ -371,11 +375,29 @@ fn build_theme_install_expression(
         "zoom": zoom,
         "transition": transition,
         "fit": fit,
-        "scrim": scrim,
-        "image": data_uri
+        "scrim": scrim
     });
+    // The host needs a single data URI. Append directly to the expression
+    // instead of keeping the raw image, encoded URI and JSON copies together.
     let body = strip_cjs_export(THEME_JS_RAW);
-    Ok(format!("((()=>{{{body};return installTheme;}})())({payload})"))
+    let mut expr = format!("((()=>{{{body};return installTheme;}})())({payload}");
+    if expr.pop() != Some('}') {
+        return Err("主题配置格式无效".into());
+    }
+    expr.push_str(&format!(",\"image\":\"data:{mime};base64,"));
+    let capacity = usize::try_from(size).ok()
+        .and_then(|n| base64::encoded_len(n, true))
+        .and_then(|n| n.checked_add(3))
+        .ok_or("壁纸过大")?;
+    expr.try_reserve_exact(capacity).map_err(|_| "壁纸过大")?;
+    let mut encoder = EncoderStringWriter::from_consumer(&mut expr, &B64);
+    let copied = std::io::copy(&mut reader, &mut encoder).map_err(read_error)?;
+    encoder.into_inner();
+    if copied != size {
+        return Err("读取时壁纸文件已改变".into());
+    }
+    expr.push_str("\"})");
+    Ok(expr)
 }
 
 fn build_localization_install_expression(dict: &Map<String, Value>) -> String {
@@ -668,6 +690,29 @@ fn spawn_model_worker<F: Fn() + Send + Sync + 'static>(
     })
 }
 
+// One socket per quota worker. CdpClient::drop closes discarded connections.
+fn query_quota<T>(
+    cached: &mut Option<T>,
+    connect: impl Fn() -> Result<T, String>,
+    evaluate: impl Fn(&mut T) -> Result<Value, String>,
+) -> Result<Value, String> {
+    if let Some(mut client) = cached.take() {
+        let started = Instant::now();
+        match evaluate(&mut client) {
+            Ok(sample) => {
+                *cached = Some(client);
+                return Ok(sample);
+            }
+            Err(error) if started.elapsed() >= Duration::from_secs(1) => return Err(error),
+            Err(_) => {} // Reconnect once after an immediate failure on a reused socket.
+        }
+    }
+    let mut client = connect()?;
+    let sample = evaluate(&mut client)?;
+    *cached = Some(client);
+    Ok(sample)
+}
+
 fn spawn_quota_worker<F: Fn() + Send + Sync + 'static>(
     state: Arc<SharedApp>,
     explicit_port: Option<u16>,
@@ -679,10 +724,14 @@ fn spawn_quota_worker<F: Fn() + Send + Sync + 'static>(
         let mut wake_seq = wake.current();
         let mut host_identity: Option<String> = None;
         let mut sample_at: Option<u64> = None;
+        let mut quota_client = None;
         let mut failures: u32 = 0;
 
         while !stop.load(Ordering::Relaxed) {
             let found = discover_host(explicit_port, false);
+            if found.as_ref().and_then(|host| host.target.as_ref()).is_none() {
+                quota_client = None;
+            }
             let mut ready = false;
             let prev_quota = state.runtime.lock().unwrap().host_quota.clone();
 
@@ -714,13 +763,19 @@ fn spawn_quota_worker<F: Fn() + Send + Sync + 'static>(
                         p
                     };
 
-                    if let Ok(mut client) = CdpClient::connect(&ws_url, 4000) {
-                        if let Ok(sample) = client.evaluate(QUOTA_AND_MODEL_EVAL_JS, 15000) {
+                    if reset_identity {
+                        quota_client = None;
+                    }
+                    match query_quota(
+                        &mut quota_client,
+                        || CdpClient::connect(&ws_url, 4000),
+                        |client| client.evaluate(QUOTA_AND_MODEL_EVAL_JS, 15000),
+                    ) {
+                        Ok(sample) => {
                             let mut next_model = sample
                                 .get("modelInfo")
                                 .filter(|m| m.get("modelName").and_then(|v| v.as_str()).is_some())
                                 .cloned();
-                            client.close();
 
                             if host.targets.len() > 1 {
                                 if let Some(focused) = read_focused_model_info(host) {
@@ -798,7 +853,8 @@ fn spawn_quota_worker<F: Fn() + Send + Sync + 'static>(
                                     "online": true
                                 });
                             }
-                        } else {
+                        }
+                        Err(_) => {
                             if let Some(obj) = working.as_object_mut() {
                                 obj.insert("status".into(), json!("query-failed"));
                                 obj.insert("online".into(), json!(false));
@@ -806,11 +862,6 @@ fn spawn_quota_worker<F: Fn() + Send + Sync + 'static>(
                                 obj.insert("stale".into(), json!(true));
                             }
                         }
-                    } else if let Some(obj) = working.as_object_mut() {
-                        obj.insert("status".into(), json!("query-failed"));
-                        obj.insert("online".into(), json!(false));
-                        obj.insert("cached".into(), json!(true));
-                        obj.insert("stale".into(), json!(true));
                     }
 
                     set_host_quota(&state, on_update.as_ref(), working);
@@ -941,7 +992,12 @@ where
                     .unwrap_or("gemini-character-sheet-v1")
                     .to_string();
                 let wp = crate::assets::resolve_wallpaper_file(&rt.wallpapers, Some(&wid), &wid, "");
-                (rt.dream_skin.clone(), wid, wp, rt.third_party_theme.clone(), crate::pie_menu::config(&rt.settings))
+                let mut skin = rt.dream_skin.clone();
+                skin.remove("_localVideo");
+                if let Some(url) = crate::video::url(&rt, &wid) {
+                    skin.insert("_localVideo".into(), Value::String(url));
+                }
+                (skin, wid, wp, rt.third_party_theme.clone(), crate::pie_menu::config(&rt.settings))
             };
             let enabled = dream_skin
                 .get("enabled")
@@ -1575,6 +1631,42 @@ fn spawn_localization_worker<F: Fn() + Send + Sync + 'static>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn theme_stream_preserves_image_bytes_mime_and_escaped_settings() {
+        use base64::Engine as _;
+        let path = std::env::temp_dir().join(format!("catstella-encode-{}.png", std::process::id()));
+        let name = "test-\"图\\片";
+        let mut data = b"RIFF....WEBP".to_vec();
+        data.resize(131_073, 0xff);
+        for _ in 0..3 {
+            fs::write(&path, &data).unwrap();
+            let js = build_theme_install_expression(&Map::new(), name, &path).unwrap();
+            let (_, payload) = js.rsplit_once("return installTheme;})())(").unwrap();
+            let config: Value = serde_json::from_str(payload.strip_suffix(')').unwrap()).unwrap();
+            assert_eq!(config["wallpaperId"], name);
+            assert_eq!(config["owner"], SKIN_OWNER);
+            let encoded = config["image"].as_str().unwrap().strip_prefix("data:image/webp;base64,").unwrap();
+            assert!(B64.decode(encoded).unwrap() == data);
+            data.push(0x80);
+        }
+        fs::remove_file(&path).unwrap();
+        assert!(build_theme_install_expression(&Map::new(), name, &path).is_err());
+    }
+
+    #[test]
+    fn quota_connection_reuses_success_and_drops_broken_sessions() {
+        let mut cached = None;
+        let read = |client: &mut u32| Ok(json!(*client));
+        assert_eq!(query_quota(&mut cached, || Ok(1), read).unwrap(), 1);
+        assert_eq!(query_quota(&mut cached, || panic!("unexpected reconnect"), read).unwrap(), 1);
+        let recover = |client: &mut u32| {
+            if *client == 1 { Err("disconnected".into()) } else { read(client) }
+        };
+        assert_eq!(query_quota(&mut cached, || Ok(2), recover).unwrap(), 2);
+        assert!(query_quota(&mut cached, || Ok(3), |_| Err("offline".into())).is_err());
+        assert!(cached.is_none());
+    }
 
     #[test]
     fn appearance_only_change_detected() {

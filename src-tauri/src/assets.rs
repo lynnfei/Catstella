@@ -442,6 +442,11 @@ pub fn list_wallpaper_packs(bundled_dir: Option<&Path>, user_dir: &Path) -> Vec<
         if user_pack.pack.is_none() && user_pack.id.starts_with("online-") {
             user_pack.pack = legacy_series(&user_pack.id, user_pack.digest.as_deref());
         }
+        // A matching poster does not imply an identical movie.
+        if crate::video::is_video_id(&user_pack.id) {
+            bundled.push(user_pack);
+            continue;
+        }
         if let Some(ref d) = user_pack.digest {
             if let Some(&idx) = digest_to_idx.get(d) {
                 if bundled[idx].pack.is_none() {
