@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "星语探针 · Catstella Debug Probe",
-  "version": "0.2.0",
-  "description": "只读 DOM 采样探针：抓思维链药丸 / 上传预览 / 编辑态的最终计算样式并回传本机收集器（127.0.0.1）。不做任何页面交互与对话操作。",
+  "version": "0.3.0",
+  "description": "只读 DOM 采样探针：抓思维链药丸 / 上传预览 / 编辑态 / 页面诊断快照（侧栏、输入框、壁纸层）的最终计算样式并回传本机收集器（127.0.0.1）。不做任何页面交互与对话操作。",
   "permissions": [],
   "host_permissions": [
     "*://gemini.google.com/*",
