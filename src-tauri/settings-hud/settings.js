@@ -1814,6 +1814,35 @@
         agyMsg(res?.path ? `已导出可分享插件包：${res.path}` : "已导出插件包");
       } catch (err) { agyMsg(String(err?.message || err)); }
     });
+    $("#packExportBtn")?.addEventListener("click", async () => {
+      try {
+        const res = await api.host("pack-export");
+        agyMsg(res?.path ? `已导出统一内容包：${res.path}` : "已导出统一内容包");
+        say("已导出 catstella-pack.json v1 统一内容包");
+      } catch (err) { agyMsg(String(err?.message || err)); }
+    });
+    $("#packImportBtn")?.addEventListener("click", () => $("#packImportInput")?.click());
+    $("#packImportInput")?.addEventListener("change", async (event) => {
+      const file = event.target.files?.[0];
+      event.target.value = "";
+      if (!file) return;
+      if (file.size > 24 * 1024 * 1024) { agyMsg("内容包超过 24 MiB 限制"); return; }
+      try {
+        const zipBase64 = await new Promise((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => {
+            const out = String(reader.result || "");
+            resolve(out.slice(out.indexOf(",") + 1));
+          };
+          reader.onerror = () => reject(Error("无法读取内容包文件"));
+          reader.readAsDataURL(file);
+        });
+        const res = await api.host("pack-import", { zipBase64, apply: true });
+        const notes = Array.isArray(res?.notes) && res.notes.length ? `（${res.notes.join("；")}）` : "";
+        agyMsg(`已导入统一内容包「${res?.name || file.name}」${notes}`);
+        say(`已应用内容包「${res?.name || file.name}」`);
+      } catch (err) { agyMsg(String(err?.message || err)); }
+    });
     $("#agyThemeSync")?.addEventListener("click", async () => {
       const ds = data.dreamSkin || {};
       const wallId = selectedWallpaper()?.id || ds.wallpaperId || "";

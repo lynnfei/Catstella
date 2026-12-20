@@ -873,7 +873,7 @@ pub fn delete_managed_theme(plugins_root: &Path, id: &str) -> Result<Value, Stri
     }))
 }
 
-fn crc32(bytes: &[u8]) -> u32 {
+pub(crate) fn crc32(bytes: &[u8]) -> u32 {
     let mut crc: u32 = 0xFFFF_FFFF;
     for &b in bytes {
         crc ^= b as u32;
@@ -885,7 +885,7 @@ fn crc32(bytes: &[u8]) -> u32 {
     !crc
 }
 
-fn write_store_zip(dest: &Path, files: &[(String, Vec<u8>)]) -> io::Result<()> {
+pub(crate) fn write_store_zip(dest: &Path, files: &[(String, Vec<u8>)]) -> io::Result<()> {
     let mut out = File::create(dest)?;
     let mut central: Vec<u8> = Vec::new();
     let mut offset: u32 = 0;

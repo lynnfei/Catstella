@@ -230,6 +230,11 @@ function mimeFor(filePath) {
     assert.equal(syncCall.payload.chatWallpaper, 'star-wall');
     assert.equal(syncCall.payload.disableCdpSkin, true);
 
+    // Trigger unified content pack export
+    await hudPage.locator('#packExportBtn').click();
+    await hudPage.waitForFunction(() => document.querySelector('#agyThemeStatus')?.textContent.includes('已导出统一内容包'));
+    assert.ok(await hudPage.evaluate(() => window.__hostCalls.some((c) => c.action === 'pack-export')));
+
     // 3. Verify 0.9.0-D Quick Wheel 12-preset seed, search filter, and reorder on link page
     await hudPage.locator('#side-nav .tab[data-p="link"]').click();
     await hudPage.waitForSelector('.page[data-p="link"].on');

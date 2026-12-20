@@ -35,7 +35,11 @@
 - 设置中心「外观」页呈现清晰三档互斥切换（官方原生 `/theme` / CDP 进阶梦境皮肤 / 本地第三方主题），汉化与快捷轮盘解耦。
 
 ### 4. 0.9.0-D：储备能力与性能收债（来自 `Development/DSH-080`）
-- 情境碎碎念时间/意图筛选 + 255 条中文台词库；
+- 情境碎碎念时间/意图筛选（已覆盖中英双语）+ 160 条活跃中文台词库；
 - `online-assets/catalog.json` 审计修复（格式/尺寸/署名/容量）；
-- `transcript.rs` 锁外聚合与 revision 缓存、高低频快照拆分；
-- 快捷轮盘侧键/扇区排序隐藏、Skill/Slash 发现与 64 条提示词预设。
+- `transcript.rs` 预解析 `ts_ms` 与按 `revision`/边界失效的 O(1) 缓存；
+- 快捷轮盘 12 条精选预设一键导入、搜索、上下排序与 JSON 导入导出。
+
+### 5. 0.9.0-E：统一内容包 v1 与汉化按需惰性加载（已完成）
+- `src-tauri/src/content_pack.rs`：纯 Rust Store-ZIP `catstella-pack.json` v1 导出/导入器（静态媒体白名单、CRC32 + SHA-256 fail-closed 校验、支持自定义角色帧与壁纸打包）；
+- `src-tauri/src/host_orchestrator.rs`：汉化词典仅在 `zh-CN` 开启时惰性解析，关闭时释放内存。

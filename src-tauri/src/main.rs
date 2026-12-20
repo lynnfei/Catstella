@@ -3,6 +3,7 @@
 
 mod agy_theme_plugin;
 mod assets;
+mod content_pack;
 mod video;
 mod companion_bridge;
 mod drag;
@@ -1510,6 +1511,20 @@ async fn widget_host(
             .await
             .map_err(|e| e.to_string())??;
             if action == "agy-theme-sync" {
+                notify_host_changed(&app);
+                broadcast_snapshot(&app, &state);
+            }
+            Ok(result)
+        }
+        "pack-export" | "pack-import" => {
+            let arc = Arc::clone(state.inner());
+            let task_action = action.clone();
+            let result = tauri::async_runtime::spawn_blocking(move || {
+                content_pack::handle_action(&arc, &task_action, payload)
+            })
+            .await
+            .map_err(|e| e.to_string())??;
+            if action == "pack-import" {
                 notify_host_changed(&app);
                 broadcast_snapshot(&app, &state);
             }

@@ -20,6 +20,10 @@
   - 新增情境碎碎念时间/意图筛选（`detectLineIntent` / `isIntentAllowedAt`：饭点允许催饭、深夜允许催睡、工作时段回退中性或安静），并 append-only 去重合入 160 条活跃中文台词（`futureGroups` 保持隔离未混入）。
   - `transcript.rs` 为 `LedgerRecord` 增加预解析 `ts_ms` 缓存，并为 `get_snapshot` 与 `recent_sessions` 引入按 `revision` / 本地日期 / 24h·90d 过期边界 / 未来记录进入边界精确失效的 O(1) 缓存。
   - 快捷轮盘新增 `pie-presets-catalog.js`（12 条精选模板一键导入）、标题/正文搜索、上下排序及 JSON 导入导出，保留既有增删改与 24 条上限契约。
+- [x] **0.9.0-E · 统一内容包 v1、双语情境碎碎念与汉化按需加载。**
+  - 新增纯 Rust 统一内容包模块 `src-tauri/src/content_pack.rs`（`catstella-pack.json` v1，Store-ZIP 零新依赖，强制静态媒体白名单、禁脚本/路径穿越、CRC32 + SHA-256 fail-closed 校验），并在外观页接入一键导出/导入。
+  - `personality.js` 扩展英文 `en-US` 饭点/催睡意图正则（带词边界且不误伤午休 `nap`），补全双语情境单测。
+  - `host_orchestrator.rs` 的 `spawn_localization_worker` 改为仅在启用 `zh-CN` 时惰性解析并构造汉化词典，关闭时立即释放内存。
 
 ## 上游对齐记录 · 2026-12-20
 
