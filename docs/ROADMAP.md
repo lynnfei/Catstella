@@ -7,14 +7,14 @@
 
 > 核心铁律：**首先，Catstella 是桌宠；其次，它是跨端个性化内容管理器。** 详细架构见 [0.9.0 蓝图与架构说明](PLAN_0.9.0.md)。
 
-- [ ] **0.9.0-A · 既有基线验收与拆分提交。** 验收并拆分提交 0.8.0 之后双端累积成果（Desktop 性能/更新加固/流式图片/本地视频壁纸 `video.rs`；Web 单层毛玻璃、图片菜单对比度、摸头双瞬态音效、IndexedDB 本地视频壁纸与共享静态阅读模糊层）。
-- [ ] **0.9.0-B · 轻量浮窗模式（Mini Dock）与极简 OOBE。**
-  - 新增 `desktopPresentation: "pet" | "mini-dock"`：为已使用第三方桌宠（如哈gemi、agy-souls、orange-orca 侧栏桌宠等）的用户提供无立绘的紧凑额度浮窗 + 快捷设置/内容管理器入口，和平共存不抢位。
-  - 新增 3 步极简 OOBE（仅新装自动弹出，老用户升级静默跳过，支持随时重开）：陪伴形态选择 → Antigravity 外观策略选择 → 联动与快捷轮盘确认。
-- [ ] **0.9.0-C · Antigravity 官方 `/theme` 原生适配器（零 CDP）。**
-  - 新增 `src-tauri/src/agy_theme_plugin.rs`，受管写入 `~/.gemini/config/plugins/catstella-themes/`，支持深浅双模 `seeds`/`syntax` + WCAG AA 对比度校验、`home`/`chat`/`chatColumn` 三槽位独立选图、只读扫描已有官方插件与导出分享 `.zip`。
+- [x] **0.9.0-A · 既有基线验收与拆分提交。** 验收并拆分提交 0.8.0 之后双端累积成果（Desktop 性能/更新加固/流式图片/本地视频壁纸 `video.rs`；Web 单层毛玻璃、图片菜单对比度、摸头双瞬态音效、IndexedDB 本地视频壁纸与共享静态阅读模糊层）。
+- [x] **0.9.0-B · 轻量浮窗模式（Mini Dock）与极简 OOBE。**
+  - 新增 `desktopPresentation: "pet" | "mini-dock"` 与托盘开关：为已使用第三方桌宠（如哈gemi、agy-souls、orange-orca 侧栏桌宠等）的用户提供无立绘的紧凑额度浮窗 + 快捷设置/内容管理器入口 + 一键切回桌宠，和平共存不抢位。
+  - 新增 3 步极简 OOBE（仅新装自动弹出，老用户升级静默跳过，支持随时在「连接 → 关于」重开）：陪伴形态选择 → Antigravity 外观策略选择 → 联动与快捷轮盘确认。
+- [x] **0.9.0-C · Antigravity 官方 `/theme` 原生适配器（零 CDP）。**
+  - 新增 `src-tauri/src/agy_theme_plugin.rs`，受管写入 `~/.gemini/config/plugins/catstella-themes/`，支持深浅双模 `seeds`/`syntax` + WCAG AA 对比度校验、`home`/`chat`/`chatColumn` 三槽位独立选图、只读扫描已有官方插件与一键导出分享 `.zip`。
   - 复用 `video.rs` 本机 FFmpeg/Shutter Encoder 管线，支持短视频转 ≤ 4 MiB 循环动图 WebP 喂给官方 `/theme`。
-  - 外观页重构为三档互斥模式（官方原生 `/theme` / CDP 进阶梦境皮肤 / 本地第三方主题），汉化与快捷轮盘彻底解耦。
+  - 外观页新增「Antigravity 官方 `/theme` 原生同步」卡片与三档模式状态徽标（同步后可选自动关闭 CDP 皮肤防双层叠加），并通过 `cargo test`（61/61）与 `tools/verify-090-oobe-minidock.cjs` 验证。
 - [ ] **0.9.0-D · 储备内容与性能收债。** 情境碎碎念筛选 + 255 条台词库、商店 `catalog.json` 审计修复、`transcript.rs` 锁外聚合与高低频快照拆分、快捷轮盘增强。
 
 ## 上游对齐记录 · 2026-12-20

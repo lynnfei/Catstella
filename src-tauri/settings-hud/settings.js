@@ -361,6 +361,7 @@
     }
     if ($("#scaleB")) $("#scaleB").textContent = String(s.scale || 220);
 
+    setGroupActive("pres", s.desktopPresentation === "mini-dock" ? "mini-dock" : "pet");
     syncSwitchState($("#hostWindowOnly"), s.hostWindowOnly === true);
     syncSwitchState($("#standaloneDesktopMode"), s.standaloneDesktopMode !== false);
     syncSwitchState($("#alwaysOnTop"), s.alwaysOnTop !== false);
@@ -432,6 +433,8 @@
 
   function renderSkinPage() {
     if (renderedThemeActive !== (data.thirdPartyActive || "")) renderLocalThemes();
+    updateAgyModeBadge();
+    if (!agyNativeLoaded) void refreshAgyNativeThemes();
     const s = data.settings || {};
     const ds = data.dreamSkin || {};
     const walls = data.wallpapers || [];
@@ -1708,6 +1711,142 @@
     } catch (err) { themeStatus(String(err?.message || err)); }
   }
 
+  let agyNativeStatus = null;
+  let agyNativeLoaded = false;
+  let agyNativeMode = "dark";
+  let agyNativeSlots = "home-chat";
+  const agyMsg = (text) => { if ($("#agyThemeStatus")) $("#agyThemeStatus").textContent = text; };
+
+  function updateAgyModeBadge() {
+    const badge = $("#agyModeBadge");
+    if (!badge) return;
+    if (data.thirdPartyActive) {
+      badge.textContent = "当前：第三方主题 (CDP)";
+    } else if (data.dreamSkin?.enabled === true) {
+      badge.textContent = "当前：CDP 进阶皮肤";
+    } else if (agyNativeStatus?.managedThemes?.length) {
+      badge.textContent = `当前：官方 /theme (${agyNativeStatus.managedThemes.length} 套)`;
+    } else {
+      badge.textContent = "零 CDP 推荐";
+    }
+  }
+
+  function renderAgyNativeThemes() {
+    updateAgyModeBadge();
+    const list = $("#agyThemeList");
+    const other = $("#agyOtherPlugins");
+    if (!list) return;
+    const managed = agyNativeStatus?.managedThemes || [];
+    list.replaceChildren();
+    for (const item of managed) {
+      const chip = document.createElement("span");
+      chip.className = "agy-native-chip";
+      const label = document.createElement("strong");
+      label.textContent = item.label || item.id;
+      const meta = document.createElement("small");
+      const modeTxt = item.mode === "light" ? "浅色" : "深色";
+      const surf = Array.isArray(item.surfaces) && item.surfaces.length ? ` · ${item.surfaces.join("/")}` : " · 纯配色";
+      meta.textContent = modeTxt + surf;
+      const del = document.createElement("button");
+      del.type = "button";
+      del.title = `删除 ${item.label || item.id}`;
+      del.setAttribute("aria-label", `删除预设 ${item.label || item.id}`);
+      del.textContent = "×";
+      del.onclick = async () => {
+        try {
+          const res = await api.host("agy-theme-delete", { id: item.id });
+          if (res?.status) agyNativeStatus = res.status;
+          renderAgyNativeThemes();
+          agyMsg(`已移除官方主题预设「${item.label || item.id}」`);
+        } catch (err) { agyMsg(String(err?.message || err)); }
+      };
+      chip.append(label, meta, del);
+      list.append(chip);
+    }
+    if (other) {
+      const others = agyNativeStatus?.otherThemePlugins || [];
+      if (others.length) {
+        other.hidden = false;
+        const names = others.map((p) => `${p.name} (${p.themes?.length || 0})`).join("、");
+        other.textContent = `本机已检测到的其他官方 /theme 插件（只读，猫星不会修改）：${names}`;
+      } else {
+        other.hidden = true;
+        other.textContent = "";
+      }
+    }
+  }
+
+  async function refreshAgyNativeThemes() {
+    agyNativeLoaded = true;
+    try {
+      const res = await api.host("agy-theme-status");
+      if (res && typeof res === "object") {
+        agyNativeStatus = res;
+        renderAgyNativeThemes();
+      }
+    } catch {}
+  }
+
+  function bindAgyNativeThemes() {
+    $$('[data-group="agyMode"] .pill').forEach((btn) => {
+      btn.onclick = () => {
+        agyNativeMode = btn.dataset.val || "dark";
+        setGroupActive("agyMode", agyNativeMode);
+      };
+    });
+    $$('[data-group="agySlots"] .pill').forEach((btn) => {
+      btn.onclick = () => {
+        agyNativeSlots = btn.dataset.val || "home-chat";
+        setGroupActive("agySlots", agyNativeSlots);
+      };
+    });
+    $("#agyThemeRefresh")?.addEventListener("click", () => {
+      void refreshAgyNativeThemes().then(() => agyMsg("已刷新官方 /theme 插件状态"));
+    });
+    $("#agyThemeOpen")?.addEventListener("click", async () => {
+      try {
+        await api.host("agy-theme-open-dir");
+      } catch (err) { agyMsg(String(err?.message || err)); }
+    });
+    $("#agyThemeExport")?.addEventListener("click", async () => {
+      try {
+        const res = await api.host("agy-theme-export-zip");
+        agyMsg(res?.path ? `已导出可分享插件包：${res.path}` : "已导出插件包");
+      } catch (err) { agyMsg(String(err?.message || err)); }
+    });
+    $("#agyThemeSync")?.addEventListener("click", async () => {
+      const ds = data.dreamSkin || {};
+      const wallId = selectedWallpaper()?.id || ds.wallpaperId || "";
+      const label = ($("#agyThemeLabel")?.value || "").trim() || "Catstella Starlight";
+      const slug = label.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || `catstella-${ds.themePreset || "violet"}`;
+      const payload = {
+        id: slug,
+        label,
+        mode: agyNativeMode,
+        preset: ds.themePreset || "violet",
+        chatTint: ds.chatTint || "",
+        homeWallpaper: agyNativeSlots === "none" ? "" : wallId,
+        chatWallpaper: ["home-chat", "all"].includes(agyNativeSlots) ? wallId : "",
+        chatColumnWallpaper: agyNativeSlots === "all" ? wallId : "",
+        homeOpacity: 1.0,
+        chatOpacity: Math.max(0.15, Math.min(1.0, Number(ds.opacity ?? 55) / 100)),
+        preferAnimatedWebp: $("#agyAnimWebp")?.checked !== false,
+        disableCdpSkin: $("#agyDisableCdp")?.checked !== false,
+      };
+      agyMsg("正在生成官方 /theme 插件…");
+      try {
+        const res = await api.host("agy-theme-sync", payload);
+        if (res?.status) agyNativeStatus = res.status;
+        renderAgyNativeThemes();
+        const extra = Array.isArray(res?.notes) && res.notes.length ? `（${res.notes.join("；")}）` : "";
+        agyMsg(`已同步「${label}」到 Antigravity 官方插件！前往 Settings > Appearance > Preset 选用即可${extra}`);
+        say(`已同步官方 /theme「${label}」`);
+      } catch (err) {
+        agyMsg(String(err?.message || err));
+      }
+    });
+  }
+
   function bindLocalThemes() {
     $("#themesOpen").onclick = async () => {
       try {
@@ -1833,6 +1972,7 @@
   function bindAll() {
     bindPieSettings();
     bindLocalThemes();
+    bindAgyNativeThemes();
     initSwitchFallback();
     attachDialogLightDismiss($("#storeDlg"));
     attachDialogLightDismiss($("#immersiveDlg"));
@@ -2006,6 +2146,8 @@
           const val = btn.dataset.val;
           if (grp === "dialogueLocale") {
             void save({ dialogueLocale: val });
+          } else if (grp === "pres") {
+            void save({ desktopPresentation: val }, val === "mini-dock" ? "已切换为轻量额度浮窗" : "已切回完整桌宠模式");
           } else if (grp === "hon") {
             void save({ userHonorificMode: val });
             if (val === "custom") setTimeout(() => $("#customHonorific")?.focus(), 40);
@@ -2283,6 +2425,7 @@
 
     $("#btnOpenRepo")?.addEventListener("click", () => void api.command("open-project-repo"));
     $("#btnOpenUpstream")?.addEventListener("click", () => void api.command("open-upstream-repo"));
+    $("#btnOpenOobe")?.addEventListener("click", () => openOobeDialog(false));
     $("#btnReleaseNotes")?.addEventListener("click", () => {
       void api.releaseNotes?.(true).then((notes) => {
         if (notes?.items?.length) openReleaseNotesDialog(notes, false);
@@ -2521,6 +2664,99 @@
     if (document.visibilityState === "visible") refreshAutoUpdateCheck();
   });
 
+  let oobeState = { step: 1, pres: "pet", skin: "native", autoOpened: false };
+  const OOBE_TITLES = {
+    1: "选择你的猫星陪伴方式",
+    2: "选择 Antigravity 外观方式",
+    3: "快捷联动与效率开关",
+  };
+
+  function syncOobeView() {
+    const dlg = $("#oobeDlg");
+    if (!dlg) return;
+    if ($("#oobeStepBadge")) $("#oobeStepBadge").textContent = `欢迎使用 · ${oobeState.step} / 3`;
+    if ($("#oobeTitle")) $("#oobeTitle").textContent = OOBE_TITLES[oobeState.step] || OOBE_TITLES[1];
+    $$(".oobe-step", dlg).forEach((el) => {
+      el.hidden = Number(el.dataset.oobeStep) !== oobeState.step;
+    });
+    $$(".oobe-dots span", dlg).forEach((dot) => {
+      dot.classList.toggle("on", Number(dot.dataset.dot) === oobeState.step);
+    });
+    $$("[data-oobe-pres]", dlg).forEach((btn) => {
+      const on = btn.dataset.oobePres === oobeState.pres;
+      btn.classList.toggle("on", on);
+      btn.setAttribute("aria-pressed", String(on));
+    });
+    $$("[data-oobe-skin]", dlg).forEach((btn) => {
+      const on = btn.dataset.oobeSkin === oobeState.skin;
+      btn.classList.toggle("on", on);
+      btn.setAttribute("aria-pressed", String(on));
+    });
+    if ($("#oobePrev")) $("#oobePrev").hidden = oobeState.step <= 1;
+    if ($("#oobeNext")) $("#oobeNext").hidden = oobeState.step >= 3;
+    if ($("#oobeDone")) $("#oobeDone").hidden = oobeState.step < 3;
+  }
+
+  function openOobeDialog(isAuto = false) {
+    const dlg = $("#oobeDlg");
+    if (!dlg || dlg.open) return;
+    const s = data.settings || {};
+    const d = data.dreamSkin || {};
+    oobeState = {
+      step: 1,
+      pres: s.desktopPresentation === "mini-dock" ? "mini-dock" : "pet",
+      skin: d.enabled === true ? "cdp" : "native",
+      autoOpened: isAuto,
+    };
+    if ($("#oobePieMenu")) $("#oobePieMenu").checked = s.pieMenuEnabled === true;
+    if ($("#oobeWebSync")) $("#oobeWebSync").checked = s.syncWallpaper !== false;
+    if ($("#oobeAutoStart")) $("#oobeAutoStart").checked = startup?.autoStart === true;
+    syncOobeView();
+
+    $$("[data-oobe-pres]", dlg).forEach((btn) => {
+      btn.onclick = () => { oobeState.pres = btn.dataset.oobePres || "pet"; syncOobeView(); };
+    });
+    $$("[data-oobe-skin]", dlg).forEach((btn) => {
+      btn.onclick = () => { oobeState.skin = btn.dataset.oobeSkin || "native"; syncOobeView(); };
+    });
+    if ($("#oobePrev")) $("#oobePrev").onclick = () => { oobeState.step = Math.max(1, oobeState.step - 1); syncOobeView(); };
+    if ($("#oobeNext")) $("#oobeNext").onclick = () => { oobeState.step = Math.min(3, oobeState.step + 1); syncOobeView(); };
+    const finishOobe = async (applyChoices) => {
+      dlg.close();
+      if (!applyChoices) {
+        if (data.settings?.oobeCompleted === false) {
+          void save({ oobeCompleted: true }, "已跳过引导，随时可在「连接 → 关于」重开");
+        }
+        return;
+      }
+      const webSync = $("#oobeWebSync")?.checked !== false;
+      const pieMenu = $("#oobePieMenu")?.checked === true;
+      const autoStart = $("#oobeAutoStart")?.checked === true;
+      const patch = {
+        desktopPresentation: oobeState.pres,
+        oobeCompleted: true,
+        pieMenuEnabled: pieMenu,
+        syncWallpaper: webSync,
+        syncCharacter: webSync,
+        dreamSkin: { enabled: oobeState.skin === "cdp" },
+      };
+      await save(patch, oobeState.pres === "mini-dock" ? "已按引导切换为轻量浮窗模式" : "欢迎来到 Catstella ✨");
+      if (autoStart) {
+        void api.host?.("set-startup", { autoStart: true }).catch(() => {});
+      }
+      if (oobeState.skin === "native") {
+        showPage("skin");
+      }
+    };
+    if ($("#oobeSkip")) $("#oobeSkip").onclick = () => void finishOobe(false);
+    if ($("#oobeDone")) $("#oobeDone").onclick = () => void finishOobe(true);
+    dlg.oncancel = (event) => {
+      event.preventDefault();
+      void finishOobe(false);
+    };
+    dlg.showModal();
+  }
+
   function openReleaseNotesDialog(notes, markSeen = false) {
     const dlg = $("#releaseNotesDlg");
     if (!dlg || !notes || !Array.isArray(notes.items) || !notes.items.length) return;
@@ -2562,11 +2798,16 @@
   requestAnimationFrame(() => {
     void api.command("settings-ready");
     setTimeout(() => {
-      void api.releaseNotes?.(false).then((notes) => {
-        if (notes?.items?.length) {
-          openReleaseNotesDialog(notes, true);
-        }
-      }).catch(() => {});
+      const needsOobe = data?.settings?.oobeCompleted === false;
+      if (needsOobe) {
+        openOobeDialog(true);
+      } else {
+        void api.releaseNotes?.(false).then((notes) => {
+          if (notes?.items?.length && !$("#oobeDlg")?.open) {
+            openReleaseNotesDialog(notes, true);
+          }
+        }).catch(() => {});
+      }
       void loadCatalog();
       void api.host("diagnose").then((res) => {
         if (res?.diagnostic) {

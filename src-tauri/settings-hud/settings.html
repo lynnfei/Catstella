@@ -129,7 +129,14 @@
               <div class="card">
                 <span class="ico" aria-hidden="true">☰</span>
                 <h3>显示与停靠</h3>
-                <p class="desc">宿主窗口跟随、置顶与快速落点</p>
+                <p class="desc">桌面形态、宿主窗口跟随与快速落点</p>
+                <div class="row">
+                  <span>桌面形态<small>已有其他桌宠可选轻量浮窗</small></span>
+                  <div class="pillrow" data-group="pres">
+                    <button type="button" class="pill" data-val="pet">完整桌宠</button>
+                    <button type="button" class="pill" data-val="mini-dock">轻量浮窗</button>
+                  </div>
+                </div>
                 <label class="row"><span>仅在 Antigravity 内显示</span><input class="sw" id="hostWindowOnly" type="checkbox" switch></label>
                 <label class="row"><span>无宿主时退守桌面</span><input class="sw" id="standaloneDesktopMode" type="checkbox" switch></label>
                 <label class="row"><span>桌面模式置顶</span><input class="sw" id="alwaysOnTop" type="checkbox" switch></label>
@@ -257,6 +264,54 @@
               <button type="button" id="wallMore" class="pill" aria-controls="walls" aria-expanded="false" hidden></button>
             </div>
 
+            <section class="card card-full agy-native-theme-card" aria-labelledby="agyNativeTitle">
+              <div class="card-top-row">
+                <div>
+                  <h3 id="agyNativeTitle">Antigravity 官方 `/theme` 原生同步 <span class="capability-tag" id="agyModeBadge">零 CDP 推荐</span></h3>
+                  <p class="desc">将当前壁纸与配色生成到 <code>~/.gemini/config/plugins/catstella-themes/</code>，无需调试端口。在 Antigravity「Settings &gt; Appearance &gt; Preset」一键选用。</p>
+                </div>
+                <div class="pillrow">
+                  <button type="button" class="pill on" id="agyThemeSync">✦ 同步当前搭配</button>
+                  <button type="button" class="pill" id="agyThemeExport">导出分享 ZIP</button>
+                  <button type="button" class="pill" id="agyThemeOpen">打开插件目录</button>
+                  <button type="button" class="pill" id="agyThemeRefresh">刷新</button>
+                </div>
+              </div>
+              <div class="agy-native-grid">
+                <label class="agy-native-field">
+                  <span>预设显示名</span>
+                  <input id="agyThemeLabel" class="hud-input" type="text" maxlength="40" value="Catstella Starlight" placeholder="例如：星语星空">
+                </label>
+                <div class="agy-native-field">
+                  <span>配色模式</span>
+                  <div class="pillrow" data-group="agyMode">
+                    <button type="button" class="pill on" data-val="dark">深色</button>
+                    <button type="button" class="pill" data-val="light">浅色</button>
+                    <button type="button" class="pill" data-val="both">深浅双模</button>
+                  </div>
+                </div>
+                <div class="agy-native-field">
+                  <span>壁纸槽位</span>
+                  <div class="pillrow" data-group="agySlots">
+                    <button type="button" class="pill on" data-val="home-chat">主页 + 聊天</button>
+                    <button type="button" class="pill" data-val="home">仅主页</button>
+                    <button type="button" class="pill" data-val="all">三槽全铺</button>
+                    <button type="button" class="pill" data-val="none">纯配色</button>
+                  </div>
+                </div>
+                <div class="agy-native-field">
+                  <span>冲突防护与动图</span>
+                  <div class="agy-native-checks">
+                    <label class="inline-sw"><span>同步后关闭 CDP 皮肤防双层叠加</span><input class="sw" id="agyDisableCdp" type="checkbox" switch checked></label>
+                    <label class="inline-sw"><span>本地视频转 ≤4 MiB 动图 WebP</span><input class="sw" id="agyAnimWebp" type="checkbox" switch checked></label>
+                  </div>
+                </div>
+              </div>
+              <div id="agyThemeList" class="agy-native-list"></div>
+              <div id="agyOtherPlugins" class="agy-other-plugins" hidden></div>
+              <output id="agyThemeStatus" aria-live="polite"></output>
+            </section>
+
             <section class="card local-theme-card" aria-labelledby="localThemeTitle">
               <h3 id="localThemeTitle">本地第三方主题</h3>
               <p class="desc">导入自有主题，可检查上游版本。应用时会暂停内置 Dream Skin。</p>
@@ -303,7 +358,7 @@
                 </div>
                 <label class="row"><span>启用自动轮播</span><input class="sw" id="slideshow" type="checkbox" switch></label>
                 <label class="row"><span>磨砂玻璃卡片</span><input class="sw" id="glassMode" type="checkbox" switch></label>
-                <label class="row"><span>应用到 Antigravity（皮肤）</span><input class="sw" id="dreamEnabled" type="checkbox" switch></label>
+                <label class="row"><span>应用到 Antigravity（CDP 进阶皮肤）<small>开启时请将 AGY 原生 Preset 设回 Default</small></span><input class="sw" id="dreamEnabled" type="checkbox" switch></label>
               </div>
 
               <div class="card">
@@ -601,6 +656,7 @@
                   <div class="pillrow">
                     <button type="button" class="pill" id="btnOpenRepo">GitHub 仓库</button>
                     <button type="button" class="pill" id="btnOpenUpstream">原作项目</button>
+                    <button type="button" class="pill" id="btnOpenOobe">新手引导</button>
                     <button type="button" class="pill" id="btnReleaseNotes">本版更新内容</button>
                     <button type="button" class="pill" id="btnCheckUpdate">检查更新</button>
                     <button type="button" class="pill" id="btnRestartSuite">重启套件</button>
@@ -776,6 +832,70 @@
         <button type="button" class="store-cta" id="charHelpRefresh">刷新角色列表</button>
       </div>
       <output id="charHelpStatus" aria-live="polite"></output>
+    </div>
+  </dialog>
+
+  <dialog id="oobeDlg" class="hud-dialog oobe-dialog" aria-labelledby="oobeTitle">
+    <div class="dlg-head">
+      <div>
+        <span class="store-badge" id="oobeStepBadge">欢迎使用 · 1 / 3</span>
+        <h3 id="oobeTitle">选择你的猫星陪伴方式</h3>
+      </div>
+      <button type="button" class="pill" id="oobeSkip">跳过</button>
+    </div>
+    <div class="dlg-body oobe-body">
+      <div class="oobe-step" data-oobe-step="1">
+        <p class="desc">Catstella 首先是一只陪你工作的桌宠，同时也能作为跨端个性化内容管理器。随时可在「桌宠」或系统托盘切换。</p>
+        <div class="oobe-choices" role="radiogroup" aria-label="桌面形态">
+          <button type="button" class="oobe-choice on" data-oobe-pres="pet" aria-pressed="true">
+            <strong>🐱 完整桌宠模式（推荐）</strong>
+            <small>基米在桌面或 Antigravity 内陪你干活，含摸头互动、台词气泡、耐力条与个性化主题管理。</small>
+          </button>
+          <button type="button" class="oobe-choice" data-oobe-pres="mini-dock" aria-pressed="false">
+            <strong>✦ 轻量额度浮窗（已有其他桌宠）</strong>
+            <small>隐藏猫星立绘，仅留紧凑额度显示 + 快捷设置与主题入口，与哈gemi、agy-souls、侧栏桌宠等和平共存。</small>
+          </button>
+        </div>
+      </div>
+
+      <div class="oobe-step" data-oobe-step="2" hidden>
+        <p class="desc">选择 Catstella 如何与 Antigravity 的外观配合。你的壁纸图库与配色随时可在「外观」页切换模式。</p>
+        <div class="oobe-choices" role="radiogroup" aria-label="Antigravity 外观策略">
+          <button type="button" class="oobe-choice on" data-oobe-skin="native" aria-pressed="true">
+            <strong>◈ 官方原生 `/theme` 插件同步（推荐 · 零 CDP）</strong>
+            <small>由猫星管理图库与配色，一键生成到 Antigravity 官方插件目录，无需调试端口、不怕客户端改版。</small>
+          </button>
+          <button type="button" class="oobe-choice" data-oobe-skin="cdp" aria-pressed="false">
+            <strong>✦ 猫星进阶梦境皮肤（需 CDP）</strong>
+            <small>解锁本地 MP4/WebM 长视频壁纸、定时轮播、毛玻璃对话卡、中文汉化与第三方本地主题。</small>
+          </button>
+          <button type="button" class="oobe-choice" data-oobe-skin="none" aria-pressed="false">
+            <strong>○ 暂不修改 Antigravity 外观</strong>
+            <small>仅保留桌宠 / 轻量浮窗、额度监控与 Gemini Web 伴侣，完全不触碰 Antigravity 视觉层。</small>
+          </button>
+        </div>
+      </div>
+
+      <div class="oobe-step" data-oobe-step="3" hidden>
+        <p class="desc">最后确认几项常用开关，全部保持低打扰，之后可随时在对应频道细调。</p>
+        <div class="oobe-toggles">
+          <label class="row"><span>启用快捷轮盘菜单（按住 Alt+Q 快切模型与提示词）</span><input class="sw" id="oobePieMenu" type="checkbox" switch></label>
+          <label class="row"><span>Gemini Web 扩展同步壁纸与角色</span><input class="sw" id="oobeWebSync" type="checkbox" switch checked></label>
+          <label class="row"><span>Windows 开机自动启动 Catstella</span><input class="sw" id="oobeAutoStart" type="checkbox" switch></label>
+        </div>
+      </div>
+    </div>
+    <div class="dlg-foot">
+      <div class="oobe-dots" aria-hidden="true">
+        <span class="on" data-dot="1"></span>
+        <span data-dot="2"></span>
+        <span data-dot="3"></span>
+      </div>
+      <div class="pillrow">
+        <button type="button" class="pill" id="oobePrev" hidden>上一步</button>
+        <button type="button" class="store-cta" id="oobeNext">下一步 →</button>
+        <button type="button" class="store-cta" id="oobeDone" hidden>开始使用 ✨</button>
+      </div>
     </div>
   </dialog>
 

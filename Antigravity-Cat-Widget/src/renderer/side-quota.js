@@ -1198,7 +1198,8 @@
       const quotaMode = s.sideQuotaMode === "used" ? "used" : "remaining";
       const reducedMotion = Boolean(s.reducedMotion || (typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches));
       const clickThrough = Boolean(s.clickThrough);
-      const suppressed = !enabled || Boolean(mainBubbleVisible) || !artReady || snapshot?.visibility?.visible === false;
+      const miniDock = s.desktopPresentation === "mini-dock";
+      const suppressed = miniDock || !enabled || Boolean(mainBubbleVisible) || !artReady || snapshot?.visibility?.visible === false;
 
       const theme = snapshot?.dreamSkin?.themePreset;
       if (["violet", "pink", "ocean", "onyx"].includes(theme)) {

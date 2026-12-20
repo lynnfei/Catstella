@@ -247,6 +247,34 @@
   void paintArtwork(pack,frames,pack+":"+(snapshot.artVersion||"0"));
  }
  window.addEventListener("resize",syncArtwork);
+ function renderMiniDock(s){
+  const dock=$("mini-dock");
+  if(!dock)return;
+  const isMini=s.desktopPresentation==="mini-dock";
+  mascot.dataset.presentation=isMini?"mini-dock":"pet";
+  dock.hidden=!isMini;
+  if(!isMini)return;
+  const resolve=window.CatstellaSideQuota?.resolveSideQuotaMetrics;
+  const metrics=typeof resolve==="function"?resolve(snapshot):null;
+  const rem=metrics&&Number.isFinite(metrics.fiveHour)?metrics.fiveHour:null;
+  const known=rem!==null;
+  const usedMode=metrics?.metricMode==="used";
+  const shown=known?Math.max(0,Math.min(100,Math.round(usedMode?100-rem:rem))):null;
+  const valEl=$("mini-dock-val"),fillEl=$("mini-dock-fill"),crestEl=$("mini-dock-crest"),qBtn=$("mini-dock-quota");
+  const level=!known?"normal":rem<=15?"critical":rem<=30?"low":"normal";
+  dock.dataset.level=level;
+  if(valEl)valEl.textContent=known?(shown+"%"):"—";
+  if(fillEl)fillEl.style.width=(known?Math.max(0,Math.min(100,rem)):0)+"%";
+  if(crestEl)crestEl.textContent=metrics?.orchestrator?"◈":"✦";
+  if(qBtn){
+   const srcLabel=metrics?.source==="web"?"Gemini Web":"Antigravity";
+   const wRem=metrics&&Number.isFinite(metrics.weekly)?metrics.weekly:null;
+   const wShown=wRem!==null?Math.max(0,Math.min(100,Math.round(usedMode?100-wRem:wRem))):null;
+   const weekTxt=wShown!==null?` · 1周 ${wShown}%`:"";
+   const modeTxt=usedMode?"已用":"剩余";
+   qBtn.title=`${srcLabel} 5h ${modeTxt} ${known?shown+"%":"未知"}${weekTxt}（拖动浮窗 · 点击查看明细）`;
+  }
+ }
  function render(){
   if(!snapshot)return;const s=snapshot.settings,l=snapshot.ledger,pages=getPages();
   if(!pages.includes(selected))selected="quota";
@@ -255,6 +283,7 @@
   if(bubbleView!==lastBubbleView){lastBubbleView=bubbleView;$("bubble-body").scrollTop=0;}
   syncArtwork();
   renderGeometry(s);
+  renderMiniDock(s);
   mascot.dataset.state=snapshot.state;mascot.dataset.dock=snapshot.dockSide||"";mascot.dataset.facing=snapshot.facing||"left";mascot.dataset.reducedMotion=String(s.reducedMotion);
   syncAlertEffect();
   mascot.style.setProperty("--bubble-tint",/^#[0-9a-f]{6}$/i.test(s.bubbleTint||"")&&s.bubbleTint.toLowerCase()!=="#eee6ff"?s.bubbleTint:"");mascot.style.setProperty("--bubble-alpha",typeof s.bubbleOpacity==="number"&&s.bubbleOpacity!==98?String(Math.min(100,Math.max(30,s.bubbleOpacity))/100):"");
@@ -404,6 +433,52 @@
  if($("byok-model-badge"))$("byok-model-badge").onclick=e=>{e.stopPropagation();api.command("byok-open-settings");};
 /* @byok-dev-end */
  if($("web-quota-panel"))$("web-quota-panel").onclick=()=>select(1);
+ {
+  const miniQuota=$("mini-dock-quota");
+  const miniSettings=$("mini-dock-settings");
+  const miniPet=$("mini-dock-pet");
+  let miniDrag=null;
+  miniQuota?.addEventListener("pointerdown",event=>{
+   if(event.button!==0||!event.isPrimary||miniDrag)return;
+   hit=true;api.hit(true);
+   miniDrag={id:event.pointerId,x:event.clientX,y:event.clientY,screenX:event.screenX,screenY:event.screenY,dragging:false};
+   try{miniQuota.setPointerCapture(event.pointerId);}catch{}
+  });
+  const onMiniMove=event=>{
+   if(miniDrag?.id!==event.pointerId)return;
+   const dist=Math.hypot(event.clientX-miniDrag.x,event.clientY-miniDrag.y);
+   if(dist>4||miniDrag.dragging){
+    if(!miniDrag.dragging){miniDrag.dragging=true;api.drag?.("start",event.screenX-miniDrag.screenX,event.screenY-miniDrag.screenY);}
+    api.drag?.("move",event.screenX-miniDrag.screenX,event.screenY-miniDrag.screenY);
+   }
+  };
+  const endMini=(cancel,event)=>{
+   if(!miniDrag||(event&&event.pointerId!==miniDrag.id))return;
+   const wasDrag=miniDrag.dragging;
+   const dx=event?event.screenX-miniDrag.screenX:0,dy=event?event.screenY-miniDrag.screenY:0;
+   miniDrag=null;
+   if(wasDrag){
+    api.drag?.(cancel?"cancel":"end",dx,dy);
+   }else if(!cancel){
+    const wantOpen=closed;
+    closed=!wantOpen;
+    if(wantOpen){
+     const target=snapshot?.settings?.sideQuotaSource==="web"&&hasWebData()?"webQuota":"quota";
+     selected=target;temporary=null;clearTimeout(timeout);clearAmbient();
+     armBubble();
+     rememberBubble({bubblePage:target,bubbleOn:true});
+    }
+    render();
+   }
+  };
+  miniQuota?.addEventListener("pointermove",onMiniMove);
+  window.addEventListener("pointermove",onMiniMove);
+  miniQuota?.addEventListener("pointerup",e=>endMini(false,e));
+  window.addEventListener("pointerup",e=>endMini(false,e));
+  miniQuota?.addEventListener("pointercancel",e=>endMini(true,e));
+  miniSettings?.addEventListener("click",e=>{e.stopPropagation();api.command("settings");});
+  miniPet?.addEventListener("click",e=>{e.stopPropagation();void api.save?.({desktopPresentation:"pet"}).catch(()=>{});});
+ }
  window.addEventListener("contextmenu",e=>{e.preventDefault();api.command("menu");});
  $("bubble").addEventListener("pointerenter",()=>{clearTimeout(autoHide);if(temporary&&temporary===ambientMessage)clearTimeout(ambientTimer);});$("bubble").addEventListener("pointerleave",()=>{if(temporary&&temporary===ambientMessage){clearTimeout(ambientTimer);ambientTimer=setTimeout(clearAmbient,2200);}else armBubble();});
  $("bubble").addEventListener("focusin",event=>{if(event.target.matches(":focus-visible"))clearTimeout(autoHide);});
@@ -655,7 +730,7 @@
  const ambientAllowed=()=>{
   const activity=snapshot?.modelActivity;
   const busy=activity&&(activity.waitingUser===true||activity.kind==="model-running");
-  return snapshot?.settings.ambientChatter===true&&snapshot.settings.bubbleOn&&
+  return snapshot?.settings.desktopPresentation!=="mini-dock"&&snapshot?.settings.ambientChatter===true&&snapshot.settings.bubbleOn&&
    ["idle","offline"].includes(snapshot.state)&&!busy&&!snapshot.webCompanion?.active&&!ambientPaused();
  };
  const readyForAmbient=()=>ambientAllowed()&&closed&&!pointer&&!temporary;

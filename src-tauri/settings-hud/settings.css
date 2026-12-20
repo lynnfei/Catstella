@@ -2312,3 +2312,67 @@ code { font-family: "Cascadia Mono", "Consolas", monospace; }
   .metric-strip { padding-block: 4px; }
 }
 html[data-reduced-motion] :is(.pie-settings,.popup-settings,.local-theme-card) * { transition: none; }
+
+/* OOBE 3-Step Onboarding Dialog */
+.oobe-dialog { width: min(560px, calc(100vw - 32px)); }
+.oobe-body { display: grid; gap: 12px; padding-top: 4px; }
+.oobe-choices { display: grid; gap: 10px; margin-top: 10px; }
+.oobe-choice {
+  appearance: none;
+  text-align: left;
+  display: grid;
+  gap: 4px;
+  padding: 13px 15px;
+  border-radius: 14px;
+  border: 1.5px solid var(--line);
+  background: var(--card);
+  color: var(--ink);
+  cursor: pointer;
+  transition: border-color 140ms ease, background-color 140ms ease, box-shadow 140ms ease;
+}
+.oobe-choice:hover { border-color: var(--accent); background: var(--accent-bg); }
+.oobe-choice.on {
+  border-color: var(--accent);
+  background: var(--accent-bg);
+  box-shadow: 0 0 0 2px var(--accent-ring);
+}
+.oobe-choice strong { font-size: 13.5px; font-weight: 700; color: var(--ink); }
+.oobe-choice small { font-size: 12px; line-height: 1.5; color: var(--soft); }
+.oobe-toggles { display: grid; gap: 6px; margin-top: 8px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 14px; background: var(--card); }
+.oobe-dots { display: inline-flex; gap: 6px; align-items: center; }
+.oobe-dots span { width: 8px; height: 8px; border-radius: 999px; background: var(--line); transition: width 160ms ease, background-color 160ms ease; }
+.oobe-dots span.on { width: 20px; background: var(--accent); }
+
+/* Antigravity Native /theme Adapter Card */
+.agy-native-theme-card { margin-bottom: 12px; }
+.agy-native-theme-card code { font-family: "Cascadia Mono", Consolas, monospace; font-size: 11px; padding: 1px 5px; border-radius: 6px; background: var(--accent-bg); color: var(--accent); }
+.agy-native-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 14px; margin: 10px 0 8px; }
+.agy-native-field { display: grid; gap: 5px; align-content: start; }
+.agy-native-field > span { font-size: 11.5px; font-weight: 600; color: var(--soft); }
+.agy-native-checks { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; }
+.agy-native-list { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 6px; }
+.agy-native-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--card);
+  font-size: 12px;
+}
+.agy-native-chip small { color: var(--soft); font-size: 11px; }
+.agy-native-chip button {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  color: var(--soft);
+  cursor: pointer;
+  padding: 0 2px;
+  font-size: 13px;
+  line-height: 1;
+}
+.agy-native-chip button:hover { color: var(--sq-tier-crit-1); }
+.agy-other-plugins { margin-top: 6px; font-size: 11.5px; color: var(--soft); }
+.agy-native-theme-card output { display: block; margin-top: 6px; font-size: 12px; color: var(--soft); }
+@media (max-width: 820px) { .agy-native-grid { grid-template-columns: 1fr; } }

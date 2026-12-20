@@ -175,7 +175,7 @@
         attributes: true,
         childList: true,
         subtree: true,
-        attributeFilter: ["hidden", "inert", "class", "style", "data-open", "data-suppressed", "data-dragging", "data-art-ready", "data-facing", "data-rest"]
+        attributeFilter: ["hidden", "inert", "class", "style", "data-open", "data-suppressed", "data-dragging", "data-art-ready", "data-facing", "data-rest", "data-presentation"]
       });
     }
     if (typeof ResizeObserver === "function") {

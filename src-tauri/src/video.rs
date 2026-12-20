@@ -62,7 +62,7 @@ impl Drop for Import {
 
 // Match Scarab's Shutter Encoder location on Windows. Resolve only known
 // installations, never an executable next to a user-supplied wallpaper.
-fn encoder() -> Option<PathBuf> {
+pub(crate) fn encoder() -> Option<PathBuf> {
     #[cfg(windows)]
     let paths =
         [PathBuf::from(std::env::var_os("ProgramFiles")?)

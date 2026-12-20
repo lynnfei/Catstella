@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 #![recursion_limit = "256"]
 
+mod agy_theme_plugin;
 mod assets;
 mod video;
 mod companion_bridge;
@@ -156,6 +157,7 @@ struct TrayHandles {
 
 struct TrayCheckItems {
     dream_enabled: CheckMenuItem<Wry>,
+    mini_dock: CheckMenuItem<Wry>,
     host_only: CheckMenuItem<Wry>,
     standalone: CheckMenuItem<Wry>,
     bubble_on: CheckMenuItem<Wry>,
@@ -327,7 +329,7 @@ fn sync_tray_checks(app: &AppHandle, app_state: &SharedApp) {
     let Some(ref items) = *guard else {
         return;
     };
-    let (host_only, standalone, bubble_on, always_on_top, click_through, dream_on) = {
+    let (host_only, standalone, bubble_on, always_on_top, click_through, dream_on, mini_dock) = {
         let rt = app_state.runtime.lock().unwrap();
         (
             rt.settings
@@ -354,9 +356,14 @@ fn sync_tray_checks(app: &AppHandle, app_state: &SharedApp) {
                 .get("enabled")
                 .and_then(|v| v.as_bool())
                 .unwrap_or(false),
+            rt.settings
+                .get("desktopPresentation")
+                .and_then(|v| v.as_str())
+                == Some("mini-dock"),
         )
     };
     let _ = items.dream_enabled.set_checked(dream_on);
+    let _ = items.mini_dock.set_checked(mini_dock);
     let _ = items.host_only.set_checked(host_only);
     let _ = items.standalone.set_checked(host_only && standalone);
     let _ = items.standalone.set_enabled(host_only);
@@ -1490,6 +1497,24 @@ async fn widget_host(
     let allow_probe = host_mgr.allow_host_probe;
     let explicit_port = host_mgr.explicit_port;
     match action.as_str() {
+        "agy-theme-status"
+        | "agy-theme-sync"
+        | "agy-theme-delete"
+        | "agy-theme-export-zip"
+        | "agy-theme-open-dir" => {
+            let arc = Arc::clone(state.inner());
+            let task_action = action.clone();
+            let result = tauri::async_runtime::spawn_blocking(move || {
+                agy_theme_plugin::handle_action(&arc, &task_action, payload)
+            })
+            .await
+            .map_err(|e| e.to_string())??;
+            if action == "agy-theme-sync" {
+                notify_host_changed(&app);
+                broadcast_snapshot(&app, &state);
+            }
+            Ok(result)
+        }
         "themes-list" | "themes-open" | "themes-import" | "themes-activate" | "themes-disable" | "themes-check" => {
             let arc = Arc::clone(state.inner());
             let task_action = action.clone();
@@ -1793,7 +1818,7 @@ fn widget_audio(
 }
 
 fn setup_tray(app: &AppHandle, app_state: &Arc<SharedApp>, pet_win: &WebviewWindow) {
-    let (host_only, standalone, bubble_on, always_on_top, click_through, dream_on) = {
+    let (host_only, standalone, bubble_on, always_on_top, click_through, dream_on, mini_dock) = {
         let rt = app_state.runtime.lock().unwrap();
         (
             rt.settings
@@ -1820,6 +1845,10 @@ fn setup_tray(app: &AppHandle, app_state: &Arc<SharedApp>, pet_win: &WebviewWind
                 .get("enabled")
                 .and_then(|v| v.as_bool())
                 .unwrap_or(false),
+            rt.settings
+                .get("desktopPresentation")
+                .and_then(|v| v.as_str())
+                == Some("mini-dock"),
         )
     };
 
@@ -1844,6 +1873,16 @@ fn setup_tray(app: &AppHandle, app_state: &Arc<SharedApp>, pet_win: &WebviewWind
     };
     let Ok(next_wall_item) = MenuItemBuilder::with_id("next-wallpaper", "切换下一张壁纸").build(app)
     else {
+        return;
+    };
+    let Ok(mini_dock_item) = CheckMenuItem::with_id(
+        app,
+        "mini-dock",
+        "轻量浮窗模式（隐藏桌宠）",
+        true,
+        mini_dock,
+        None::<&str>,
+    ) else {
         return;
     };
     let Ok(host_item) = CheckMenuItem::with_id(
@@ -1916,6 +1955,7 @@ fn setup_tray(app: &AppHandle, app_state: &Arc<SharedApp>, pet_win: &WebviewWind
     if let Some(handles) = app.try_state::<TrayHandles>() {
         *handles.inner.lock().unwrap() = Some(TrayCheckItems {
             dream_enabled: dream_item.clone(),
+            mini_dock: mini_dock_item.clone(),
             host_only: host_item.clone(),
             standalone: standalone_item.clone(),
             bubble_on: bubble_item.clone(),
@@ -1933,6 +1973,7 @@ fn setup_tray(app: &AppHandle, app_state: &Arc<SharedApp>, pet_win: &WebviewWind
             &dream_item,
             &next_wall_item,
             &sep2,
+            &mini_dock_item,
             &host_item,
             &standalone_item,
             &bubble_item,
@@ -1987,6 +2028,22 @@ fn setup_tray(app: &AppHandle, app_state: &Arc<SharedApp>, pet_win: &WebviewWind
                     let _ = apply_settings_patch(app_handle, &app_clone, &win_clone, &p);
                 }
                 "next-wallpaper" => rotate_wallpaper(app_handle, &app_clone),
+                "mini-dock" => {
+                    let is_mini = app_clone
+                        .runtime
+                        .lock()
+                        .unwrap()
+                        .settings
+                        .get("desktopPresentation")
+                        .and_then(|v| v.as_str())
+                        == Some("mini-dock");
+                    let mut p = Map::new();
+                    p.insert(
+                        "desktopPresentation".into(),
+                        json!(if is_mini { "pet" } else { "mini-dock" }),
+                    );
+                    let _ = apply_settings_patch(app_handle, &app_clone, &win_clone, &p);
+                }
                 "host-only" => {
                     let next = !app_clone
                         .runtime
@@ -2629,6 +2686,12 @@ fn main() {
 
     let exit_after_ms = args.exit_after_ms;
     let settings_on_start = args.settings_on_start;
+    let allow_auto_oobe = !args.isolated
+        && !args.demo_quota
+        && !args.test_drag
+        && !args.test_settings_cycle
+        && !args.test_cdp_cycle
+        && args.benchmark_out.is_none();
     let bridge_port_arg = args.bridge_port;
     let transcripts_dir = args.transcripts_dir.clone();
     let transcript_poll_ms = args.transcript_poll_ms;
@@ -3004,7 +3067,16 @@ fn main() {
                 );
             }
 
-            if settings_on_start {
+            let oobe_pending = allow_auto_oobe
+                && app_state
+                    .runtime
+                    .lock()
+                    .unwrap()
+                    .settings
+                    .get("oobeCompleted")
+                    .and_then(|v| v.as_bool())
+                    == Some(false);
+            if settings_on_start || oobe_pending {
                 settings_window::open_settings(app.handle(), &app_state, "");
             }
 

@@ -50,6 +50,7 @@ const ALLOWED_SIDE_MODES: &[&str] = &["remaining", "used"];
 const ALLOWED_SIDE_SOURCES: &[&str] = &["auto", "agy", "web"];
 const ALLOWED_SIDE_PALETTES: &[&str] = &["theme", "violet", "pink", "ocean", "emerald", "sunset", "gold", "custom"];
 const ALLOWED_SIDE_STYLES: &[&str] = &["glass", "neon", "minimal"];
+const ALLOWED_DESKTOP_PRESENTATIONS: &[&str] = &["pet", "mini-dock"];
 const VALID_PERSISTENT_STATES: &[&str] = &["idle", "thinking", "warning", "error", "offline"];
 const VALID_TRANSIENT_STATES: &[&str] = &["pressed", "release", "petting", "success", "error"];
 pub const ALLOWED_SETTINGS_KEYS: &[&str] = &[
@@ -98,6 +99,8 @@ pub const ALLOWED_SETTINGS_KEYS: &[&str] = &[
     "syncWallpaper",
     "syncInteraction",
     "petDisplayMode",
+    "desktopPresentation",
+    "oobeCompleted",
     "dialogueLocale",
     "userHonorificMode",
     "customHonorific",
@@ -282,6 +285,8 @@ pub fn default_settings() -> Map<String, Value> {
         "syncWallpaper": true,
         "syncInteraction": true,
         "petDisplayMode": "both",
+        "desktopPresentation": "pet",
+        "oobeCompleted": false,
         "currency": "CNY",
         "bubblePage": "quota",
         "manualQuota": false,
@@ -471,6 +476,7 @@ pub fn sanitize_settings(input: &Map<String, Value>) -> Map<String, Value> {
         "syncInteraction",
         "sideQuotaEnabled",
         "manualQuota",
+        "oobeCompleted",
     ] {
         let def = defaults.get(k).and_then(|v| v.as_bool()).unwrap_or(false);
         s.insert(k.to_string(), json!(as_bool(s.get(k), def)));
@@ -503,6 +509,10 @@ pub fn sanitize_settings(input: &Map<String, Value>) -> Map<String, Value> {
     s.insert(
         "petDisplayMode".into(),
         json!(as_enum(s.get("petDisplayMode"), &["both", "prefer-desktop", "prefer-web"], "both")),
+    );
+    s.insert(
+        "desktopPresentation".into(),
+        json!(as_enum(s.get("desktopPresentation"), ALLOWED_DESKTOP_PRESENTATIONS, "pet")),
     );
     s.insert(
         "bubblePage".into(),
@@ -1570,7 +1580,8 @@ fn load_or_seed_settings(
     skip_home_seed: bool,
 ) -> Map<String, Value> {
     if let Ok(bytes) = fs::read(settings_path) {
-        if let Ok(Value::Object(map)) = serde_json::from_slice::<Value>(&bytes) {
+        if let Ok(Value::Object(mut map)) = serde_json::from_slice::<Value>(&bytes) {
+            map.entry("oobeCompleted".to_string()).or_insert(json!(true));
             return sanitize_settings(&map);
         }
     }
@@ -1579,6 +1590,7 @@ fn load_or_seed_settings(
             let prod_settings = home.join(".antigravity-cat-widget").join("settings.json");
             if let Ok(bytes) = fs::read(prod_settings) {
                 if let Ok(Value::Object(mut map)) = serde_json::from_slice::<Value>(&bytes) {
+                    map.entry("oobeCompleted".to_string()).or_insert(json!(true));
                     if is_benchmark {
                         map.insert("x".into(), json!(64));
                         map.insert("y".into(), json!(80));
@@ -1794,6 +1806,33 @@ mod tests {
         fs::create_dir_all(&local).unwrap();
         fs::write(local.join("idle.webp"), []).unwrap();
         assert_eq!(boot().build_snapshot()["settings"]["characterPack"], "lin-cat");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn desktop_presentation_and_oobe_upgrade_migration() {
+        let dir = std::env::temp_dir().join(format!("catstella-oobe-state-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let settings_path = dir.join("settings.json");
+
+        // Fresh install: defaults to full pet presentation and pending OOBE.
+        let fresh = load_or_seed_settings(&settings_path, false, true);
+        assert_eq!(fresh["desktopPresentation"], "pet");
+        assert_eq!(fresh["oobeCompleted"], false);
+
+        // Existing pre-0.9.0 settings without oobeCompleted should silently skip OOBE.
+        fs::write(&settings_path, r#"{"scale":220,"desktopPresentation":"mini-dock"}"#).unwrap();
+        let upgraded = load_or_seed_settings(&settings_path, false, true);
+        assert_eq!(upgraded["desktopPresentation"], "mini-dock");
+        assert_eq!(upgraded["oobeCompleted"], true);
+
+        // Invalid presentation falls back to pet.
+        let bad = json!({"desktopPresentation": "unknown", "oobeCompleted": false});
+        let clean = sanitize_settings(bad.as_object().unwrap());
+        assert_eq!(clean["desktopPresentation"], "pet");
+        assert_eq!(clean["oobeCompleted"], false);
+
         let _ = fs::remove_dir_all(&dir);
     }
 
