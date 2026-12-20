@@ -5,6 +5,7 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use std::fs::{self, File};
 use std::io::{BufWriter, Read, Seek, SeekFrom, Write};
 use std::path::PathBuf;
+use std::sync::Mutex;
 use std::time::UNIX_EPOCH;
 
 const MAX_SCAN_FILES: usize = 64;
@@ -186,6 +187,35 @@ pub struct LedgerRecord {
     pub status: String,
     pub kind: String,
     pub quality: String,
+    #[serde(skip)]
+    ts_ms: Option<i64>,
+}
+
+impl LedgerRecord {
+    fn timestamp_ms(&self) -> Option<i64> {
+        self.ts_ms.or_else(|| parse_iso_timestamp_ms(&self.timestamp))
+    }
+}
+
+struct SnapshotCache {
+    revision: u64,
+    date: String,
+    computed_at_ms: i64,
+    next_cutoff_expire_ms: Option<i64>,
+    next_future_enter_ms: Option<i64>,
+    today_tokens: Value,
+    today_steps: usize,
+    partial: bool,
+    latest: Value,
+    activity: Value,
+}
+
+struct RecentSessionsCache {
+    revision: u64,
+    computed_at_ms: i64,
+    next_cutoff_expire_ms: Option<i64>,
+    next_future_enter_ms: Option<i64>,
+    value: Value,
 }
 
 #[derive(Debug, Clone)]
@@ -285,7 +315,7 @@ fn make_record(
         .map(|p| p.timestamp.clone())
         .unwrap_or_else(|| epoch_ms_to_iso_utc(ts_ms));
     let date_ms = previous
-        .and_then(|p| parse_iso_timestamp_ms(&p.timestamp))
+        .and_then(|p| p.timestamp_ms())
         .unwrap_or(ts_ms);
     let date = local_date_from_epoch_ms(date_ms);
 
@@ -305,6 +335,7 @@ fn make_record(
         status: "DONE".to_string(),
         kind: "model-step".to_string(),
         quality: "observed".to_string(),
+        ts_ms: Some(date_ms),
     })
 }
 
@@ -314,6 +345,8 @@ pub struct UsageLedger {
     pub dirty: bool,
     // Process-local invalidation only. The on-disk schema stays at v2.
     revision: u64,
+    snapshot_cache: Mutex<Option<SnapshotCache>>,
+    recent_cache: Mutex<Option<RecentSessionsCache>>,
 }
 
 // Deserialize one row at a time. A malformed row must not discard valid neighbours.
@@ -373,6 +406,8 @@ impl UsageLedger {
             records,
             dirty: false,
             revision: 0,
+            snapshot_cache: Mutex::new(None),
+            recent_cache: Mutex::new(None),
         }
     }
 
@@ -395,7 +430,7 @@ impl UsageLedger {
             previous,
         )?;
         if step.historical {
-            if let Some(ts) = parse_iso_timestamp_ms(&record.timestamp) {
+            if let Some(ts) = record.timestamp_ms() {
                 if ts < now_epoch_ms - RETENTION_MS {
                     return None;
                 }
@@ -422,7 +457,7 @@ impl UsageLedger {
         }
         let cutoff = now_epoch_ms.saturating_sub(RETENTION_MS);
         let keep = |r: &LedgerRecord| {
-            parse_iso_timestamp_ms(&r.timestamp).is_some_and(|ts| ts >= cutoff)
+            r.timestamp_ms().is_some_and(|ts| ts >= cutoff)
         };
         let payload = LedgerOutput {
             schema_version: 2,
@@ -463,13 +498,35 @@ impl UsageLedger {
     /// Only requested by the open usage window. Never export conversation text, paths
     /// or raw session identifiers. Records have normalized UTC timestamps on load.
     pub fn recent_sessions(&self, now: i64) -> Value {
+        if let Ok(guard) = self.recent_cache.lock() {
+            if let Some(c) = guard.as_ref() {
+                if c.revision == self.revision
+                    && now >= c.computed_at_ms
+                    && c.next_cutoff_expire_ms.is_none_or(|t| now < t)
+                    && c.next_future_enter_ms.is_none_or(|t| now < t)
+                {
+                    return c.value.clone();
+                }
+            }
+        }
         use sha2::{Digest, Sha256};
         const MAX_SESSIONS: usize = 12;
         const MAX_STEPS: usize = 24;
-        let start = epoch_ms_to_iso_utc(now.saturating_sub(RETENTION_MS));
+        let cutoff = now.saturating_sub(RETENTION_MS);
+        let start = epoch_ms_to_iso_utc(cutoff);
         let end = epoch_ms_to_iso_utc(now);
         let mut grouped: HashMap<&str, Vec<&LedgerRecord>> = HashMap::new();
+        let mut next_cutoff_expire_ms: Option<i64> = None;
+        let mut next_future_enter_ms: Option<i64> = None;
         for record in self.records.values() {
+            if let Some(at) = record.timestamp_ms() {
+                if at > now {
+                    next_future_enter_ms = Some(next_future_enter_ms.map_or(at, |m| m.min(at)));
+                } else if at >= cutoff {
+                    let expire = at.saturating_add(RETENTION_MS).saturating_add(1);
+                    next_cutoff_expire_ms = Some(next_cutoff_expire_ms.map_or(expire, |m| m.min(expire)));
+                }
+            }
             if record.timestamp >= start && record.timestamp <= end {
                 grouped.entry(&record.session_id).or_default().push(record);
             }
@@ -497,11 +554,68 @@ impl UsageLedger {
                 "steps": rows
             })
         }).collect();
-        json!({"revision": self.revision, "items": sessions})
+        let value = json!({"revision": self.revision, "items": sessions});
+        if let Ok(mut guard) = self.recent_cache.lock() {
+            *guard = Some(RecentSessionsCache {
+                revision: self.revision,
+                computed_at_ms: now,
+                next_cutoff_expire_ms,
+                next_future_enter_ms,
+                value: value.clone(),
+            });
+        }
+        value
     }
 
     pub fn get_snapshot(&self, now_epoch_ms: i64, quota_remaining_pct: Option<f64>) -> Value {
         let date = local_date_from_epoch_ms(now_epoch_ms);
+        let quota = match quota_remaining_pct {
+            Some(v) if v.is_finite() && (0.0..=100.0).contains(&v) => json!({
+                "display": format!("{}%", v.round() as i64),
+                "value": v,
+                "status": if v <= 20.0 { "critical" } else { "normal" },
+                "isKnown": true,
+                "source": "手动记录 · 非服务端",
+                "quality": "manual",
+                "ariaValueNow": v
+            }),
+            _ => json!({
+                "display": "—",
+                "value": Value::Null,
+                "status": "unknown",
+                "isKnown": false,
+                "source": "尚未读取真实额度",
+                "quality": "unknown",
+                "ariaValueNow": Value::Null
+            }),
+        };
+
+        if let Ok(guard) = self.snapshot_cache.lock() {
+            if let Some(c) = guard.as_ref() {
+                if c.revision == self.revision
+                    && c.date == date
+                    && now_epoch_ms >= c.computed_at_ms
+                    && c.next_cutoff_expire_ms.is_none_or(|t| now_epoch_ms < t)
+                    && c.next_future_enter_ms.is_none_or(|t| now_epoch_ms < t)
+                {
+                    return json!({
+                        "date": c.date,
+                        "todayTokens": c.today_tokens,
+                        "todaySteps": c.today_steps,
+                        "revision": self.revision,
+                        "activityBuckets": c.activity,
+                        "todayTurns": Value::Null,
+                        "todayCost": Value::Null,
+                        "accountBalance": Value::Null,
+                        "latest": c.latest,
+                        "partial": c.partial,
+                        "isDemoMode": false,
+                        "quota": quota
+                    });
+                }
+            }
+        }
+
         let rows: Vec<&LedgerRecord> = self
             .records
             .values()
@@ -525,53 +639,63 @@ impl UsageLedger {
         let partial = rows.iter().any(|r| r.tokens.total.is_none());
         let mut latest: Option<&LedgerRecord> = None;
         let mut activity = std::collections::BTreeMap::<i64, u32>::new();
-        let cutoff = now_epoch_ms - 24 * 60 * 60 * 1000;
+        const DAY_MS: i64 = 24 * 60 * 60 * 1000;
+        let cutoff = now_epoch_ms - DAY_MS;
+        let mut next_cutoff_expire_ms: Option<i64> = None;
+        let mut next_future_enter_ms: Option<i64> = None;
         for r in self.records.values() {
-            if let Some(at) = parse_iso_timestamp_ms(&r.timestamp).filter(|at| (cutoff..=now_epoch_ms).contains(at)) {
-                const BUCKET_MS: i64 = 15 * 60 * 1000;
-                *activity.entry(at.div_euclid(BUCKET_MS) * BUCKET_MS).or_default() += 1;
+            if let Some(at) = r.timestamp_ms() {
+                if at > now_epoch_ms {
+                    next_future_enter_ms = Some(next_future_enter_ms.map_or(at, |m| m.min(at)));
+                } else if at >= cutoff {
+                    const BUCKET_MS: i64 = 15 * 60 * 1000;
+                    *activity.entry(at.div_euclid(BUCKET_MS) * BUCKET_MS).or_default() += 1;
+                    let expire = at.saturating_add(DAY_MS).saturating_add(1);
+                    next_cutoff_expire_ms = Some(next_cutoff_expire_ms.map_or(expire, |m| m.min(expire)));
+                }
             }
             if latest.is_none_or(|cur| r.timestamp > cur.timestamp) {
                 latest = Some(r);
             }
         }
 
-        let quota = match quota_remaining_pct {
-            Some(v) if v.is_finite() && (0.0..=100.0).contains(&v) => json!({
-                "display": format!("{}%", v.round() as i64),
-                "value": v,
-                "status": if v <= 20.0 { "critical" } else { "normal" },
-                "isKnown": true,
-                "source": "手动记录 · 非服务端",
-                "quality": "manual",
-                "ariaValueNow": v
-            }),
-            _ => json!({
-                "display": "—",
-                "value": Value::Null,
-                "status": "unknown",
-                "isKnown": false,
-                "source": "尚未读取真实额度",
-                "quality": "unknown",
-                "ariaValueNow": Value::Null
-            }),
-        };
+        let today_tokens = json!({
+            "prompt": sum_field(|t| t.input),
+            "cache": sum_field(|t| t.cache),
+            "output": sum_field(|t| t.output),
+            "total": sum_field(|t| t.total),
+        });
+        let today_steps = rows.len();
+        let activity_val = json!(activity.into_iter().collect::<Vec<_>>());
+        let latest_val = latest
+            .map(|l| serde_json::to_value(l).unwrap_or(Value::Null))
+            .unwrap_or(Value::Null);
+
+        if let Ok(mut guard) = self.snapshot_cache.lock() {
+            *guard = Some(SnapshotCache {
+                revision: self.revision,
+                date: date.clone(),
+                computed_at_ms: now_epoch_ms,
+                next_cutoff_expire_ms,
+                next_future_enter_ms,
+                today_tokens: today_tokens.clone(),
+                today_steps,
+                partial,
+                latest: latest_val.clone(),
+                activity: activity_val.clone(),
+            });
+        }
 
         json!({
             "date": date,
-            "todayTokens": {
-                "prompt": sum_field(|t| t.input),
-                "cache": sum_field(|t| t.cache),
-                "output": sum_field(|t| t.output),
-                "total": sum_field(|t| t.total),
-            },
-            "todaySteps": rows.len(),
+            "todayTokens": today_tokens,
+            "todaySteps": today_steps,
             "revision": self.revision,
-            "activityBuckets": activity.into_iter().collect::<Vec<_>>(),
+            "activityBuckets": activity_val,
             "todayTurns": Value::Null,
             "todayCost": Value::Null,
             "accountBalance": Value::Null,
-            "latest": latest.map(|l| serde_json::to_value(l).unwrap_or(Value::Null)).unwrap_or(Value::Null),
+            "latest": latest_val,
             "partial": partial,
             "isDemoMode": false,
             "quota": quota
@@ -1249,6 +1373,114 @@ mod tests {
         let (evs2, _) = scanner.scan();
         assert!(evs2.iter().any(|e| matches!(e, TranscriptEvent::AskUser { step_index: 1, historical: false, .. })));
         assert!(evs2.iter().any(|e| matches!(e, TranscriptEvent::TurnDone(s) if !s.historical && s.step_index == 1)));
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn ledger_cache_hits_and_invalidates_on_revision_cutoff_future_and_midnight() {
+        let root = std::env::temp_dir().join(format!("catstella-ledger-cache-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(&root).unwrap();
+        let mut ledger = UsageLedger::load(root.join("usage-v2.json"));
+        let base_ms = parse_iso_timestamp_ms("2026-12-20T04:00:00.000Z").unwrap(); // +08:00 12:00
+
+        // Seed 2,000 records spanning 24h window.
+        for i in 0..2_000i64 {
+            let at = base_ms - (i % 1_000) * 60_000;
+            ledger.record_step(
+                &TranscriptStepEvent {
+                    session_id: format!("s{}", i % 25),
+                    step_index: i,
+                    created_at: epoch_ms_to_iso_utc(at),
+                    status: "DONE".into(),
+                    tools: vec![],
+                    input_tokens: Some(10),
+                    cache_read_tokens: Some(5),
+                    output_tokens: Some(2),
+                    historical: false,
+                },
+                base_ms,
+            );
+        }
+        // Add one record right near the 24h boundary (base_ms - 24h + 100ms) and one future record (+10s).
+        let boundary_at = base_ms - 24 * 60 * 60 * 1000 + 100;
+        ledger.record_step(
+            &TranscriptStepEvent {
+                session_id: "edge".into(),
+                step_index: 1,
+                created_at: epoch_ms_to_iso_utc(boundary_at),
+                status: "DONE".into(),
+                tools: vec![],
+                input_tokens: Some(1),
+                cache_read_tokens: Some(1),
+                output_tokens: Some(1),
+                historical: false,
+            },
+            base_ms,
+        );
+        let future_at = base_ms + 10_000;
+        ledger.record_step(
+            &TranscriptStepEvent {
+                session_id: "future".into(),
+                step_index: 1,
+                created_at: epoch_ms_to_iso_utc(future_at),
+                status: "DONE".into(),
+                tools: vec![],
+                input_tokens: Some(3),
+                cache_read_tokens: Some(2),
+                output_tokens: Some(1),
+                historical: false,
+            },
+            base_ms,
+        );
+
+        let snap1 = ledger.get_snapshot(base_ms, Some(80.0));
+        let snap2 = ledger.get_snapshot(base_ms + 50, Some(55.0)); // cache hit before boundary expiry
+        assert_eq!(snap1["todaySteps"], snap2["todaySteps"]);
+        assert_eq!(snap1["todayTokens"], snap2["todayTokens"]);
+        assert_eq!(snap1["activityBuckets"], snap2["activityBuckets"]);
+        assert_eq!(snap2["quota"]["display"], "55%");
+
+        // Advancing past boundary_at + 24h invalidates snapshot cache and drops the oldest bucket.
+        let snap_expired = ledger.get_snapshot(base_ms + 200, Some(55.0));
+        assert_ne!(snap_expired["activityBuckets"], snap1["activityBuckets"]);
+
+        let rec1 = ledger.recent_sessions(base_ms);
+        let rec2 = ledger.recent_sessions(base_ms + 500); // cache hit
+        assert_eq!(rec1, rec2);
+        assert!(rec1["items"].as_array().unwrap().iter().all(|it| it["last"].as_str().unwrap() <= epoch_ms_to_iso_utc(base_ms).as_str()));
+
+        // Advancing past future_at invalidates both caches and includes the future record.
+        let rec_future = ledger.recent_sessions(future_at + 1);
+        assert!(rec_future["items"].as_array().unwrap().iter().any(|it| it["last"].as_str().unwrap() == epoch_ms_to_iso_utc(future_at).as_str()));
+        let snap_future = ledger.get_snapshot(future_at + 1, None);
+        assert_ne!(snap_future["activityBuckets"], snap_expired["activityBuckets"]);
+
+        // Mutating via record_step bumps revision and invalidates snapshot cache.
+        let prev_steps = snap_future["todaySteps"].as_u64().unwrap();
+        ledger.record_step(
+            &TranscriptStepEvent {
+                session_id: "new".into(),
+                step_index: 99,
+                created_at: epoch_ms_to_iso_utc(future_at + 500),
+                status: "DONE".into(),
+                tools: vec![],
+                input_tokens: Some(100),
+                cache_read_tokens: Some(0),
+                output_tokens: Some(50),
+                historical: false,
+            },
+            future_at + 500,
+        );
+        let snap_rev = ledger.get_snapshot(future_at + 500, None);
+        assert_eq!(snap_rev["todaySteps"].as_u64().unwrap(), prev_steps + 1);
+
+        // Moving across local midnight invalidates date-scoped snapshot.
+        let next_day_ms = base_ms + 24 * 60 * 60 * 1000;
+        let snap_next_day = ledger.get_snapshot(next_day_ms, None);
+        assert_ne!(snap_next_day["date"], snap_rev["date"]);
+        assert_eq!(snap_next_day["todaySteps"].as_u64().unwrap(), 0);
 
         let _ = fs::remove_dir_all(&root);
     }
