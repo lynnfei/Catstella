@@ -1376,9 +1376,9 @@ fn spawn_localization_worker<F: Fn() + Send + Sync + 'static>(
     on_update: Arc<F>,
 ) -> JoinHandle<()> {
     thread::spawn(move || {
-        let dict = filter_localization_dict(ZH_CN_DICT_RAW);
-        let dict_count = dict.len();
-        let install_expr = (!dict.is_empty()).then(|| build_localization_install_expression(&dict));
+        let mut dict_count: usize = 0;
+        let mut install_expr: Option<String> = None;
+        let mut dict_loaded = false;
 
         let mut wake_seq = wake.current();
         let mut primary_url: Option<String> = None;
@@ -1398,6 +1398,12 @@ fn spawn_localization_worker<F: Fn() + Send + Sync + 'static>(
                     .unwrap_or("en")
                     .to_string()
             };
+            if ui_lang == "zh-CN" && !dict_loaded {
+                let dict = filter_localization_dict(ZH_CN_DICT_RAW);
+                dict_count = dict.len();
+                install_expr = (!dict.is_empty()).then(|| build_localization_install_expression(&dict));
+                dict_loaded = true;
+            }
             if ui_lang != "zh-CN" || install_expr.is_none() {
                 if let Some(mut c) = client.take() {
                     if let Some(ref u) = primary_url {
@@ -1410,6 +1416,11 @@ fn spawn_localization_worker<F: Fn() + Send + Sync + 'static>(
                 for (u, (mut ec, _)) in extra_clients.drain() {
                     destroy_loc_in_client(&mut ec, &u, &mut doc_script_ids);
                     ec.close();
+                }
+                if ui_lang != "zh-CN" {
+                    install_expr = None;
+                    dict_loaded = false;
+                    dict_count = 0;
                 }
                 let unavailable = ui_lang == "zh-CN";
                 let next_sig = if unavailable { "dictionary-unavailable" } else { "disabled" };
