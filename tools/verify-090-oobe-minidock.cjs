@@ -230,8 +230,25 @@ function mimeFor(filePath) {
     assert.equal(syncCall.payload.chatWallpaper, 'star-wall');
     assert.equal(syncCall.payload.disableCdpSkin, true);
 
+    // 3. Verify 0.9.0-D Quick Wheel 12-preset seed, search filter, and reorder on link page
+    await hudPage.locator('#side-nav .tab[data-p="link"]').click();
+    await hudPage.waitForSelector('.page[data-p="link"].on');
+    await hudPage.locator('#piePresetSeed12').click();
+    await hudPage.waitForFunction(() => document.querySelectorAll('#piePresetList article').length === 12);
+    assert.equal(await hudPage.locator('#piePresetCount').textContent(), '12/24');
+
+    const secondTitleBefore = await hudPage.locator('#piePresetList article b').nth(1).textContent();
+    await hudPage.locator('#piePresetList article').nth(1).locator('.pie-order-btn').first().click();
+    await hudPage.waitForFunction((expected) => document.querySelector('#piePresetList article b')?.textContent === expected, secondTitleBefore);
+
+    await hudPage.locator('#piePresetSearch').fill('Rust');
+    await hudPage.waitForFunction(() => document.querySelectorAll('#piePresetList article').length === 1);
+    assert.equal(await hudPage.locator('#piePresetList article b').textContent(), 'Rust 实现');
+    await hudPage.locator('#piePresetSearch').fill('');
+    await hudPage.waitForFunction(() => document.querySelectorAll('#piePresetList article').length === 12);
+
     assert.deepEqual(hudErrors, []);
-    console.log('PASS: 0.9.0 Mini Dock, 3-step OOBE, and Antigravity native /theme HUD verification passed.');
+    console.log('PASS: 0.9.0 Mini Dock, 3-step OOBE, Antigravity native /theme HUD, and pie presets verification passed.');
   } finally {
     await browser.close();
   }

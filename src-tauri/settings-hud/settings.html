@@ -597,6 +597,15 @@
               <button class="pill" type="button" id="pieSlashSave">保存自定义指令</button>
 
               <h3>提示词预设 <small class="count-chip" id="piePresetCount"></small></h3>
+              <div class="pie-preset-toolbar">
+                <input id="piePresetSearch" class="hud-input" type="search" placeholder="搜索标题或正文…">
+                <div class="pillrow">
+                  <button class="pill" type="button" id="piePresetSeed12">导入 12 条精选</button>
+                  <button class="pill" type="button" id="piePresetExport">导出 JSON</button>
+                  <button class="pill" type="button" id="piePresetImport">导入 JSON</button>
+                </div>
+                <input id="piePresetImportFile" type="file" accept=".json,application/json" hidden>
+              </div>
               <div id="piePresetList" class="pie-presets"></div>
               <form id="piePresetForm" class="pie-preset-form">
                 <label class="pie-field">名称<input id="piePresetTitle" type="text" maxlength="48" placeholder="例如 代码审查" required></label>
@@ -955,6 +964,7 @@
   <script src="side-quota.js"></script>
   <script src="usage-metrics.js"></script>
   <script src="usage.js"></script>
+  <script src="pie-presets-catalog.js"></script>
   <script src="settings.js"></script>
 </body>
 </html>

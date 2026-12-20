@@ -15,7 +15,11 @@
   - 新增 `src-tauri/src/agy_theme_plugin.rs`，受管写入 `~/.gemini/config/plugins/catstella-themes/`，支持深浅双模 `seeds`/`syntax` + WCAG AA 对比度校验、`home`/`chat`/`chatColumn` 三槽位独立选图、只读扫描已有官方插件与一键导出分享 `.zip`。
   - 复用 `video.rs` 本机 FFmpeg/Shutter Encoder 管线，支持短视频转 ≤ 4 MiB 循环动图 WebP 喂给官方 `/theme`。
   - 外观页新增「Antigravity 官方 `/theme` 原生同步」卡片与三档模式状态徽标（同步后可选自动关闭 CDP 皮肤防双层叠加），并通过 `cargo test`（61/61）与 `tools/verify-090-oobe-minidock.cjs` 验证。
-- [ ] **0.9.0-D · 储备内容与性能收债。** 情境碎碎念筛选 + 255 条台词库、商店 `catalog.json` 审计修复、`transcript.rs` 锁外聚合与高低频快照拆分、快捷轮盘增强。
+- [x] **0.9.0-D · 储备内容与性能收债。**
+  - 在线商店目录扩容至 2 MiB（双端 `online.js`/`online.rs`/`client.js` 对齐），并修复 `catalog.json` 中 ZipZipPipe 署名、主题授权文案、壁纸描述与字段顺序。
+  - 新增情境碎碎念时间/意图筛选（`detectLineIntent` / `isIntentAllowedAt`：饭点允许催饭、深夜允许催睡、工作时段回退中性或安静），并 append-only 去重合入 160 条活跃中文台词（`futureGroups` 保持隔离未混入）。
+  - `transcript.rs` 为 `LedgerRecord` 增加预解析 `ts_ms` 缓存，并为 `get_snapshot` 与 `recent_sessions` 引入按 `revision` / 本地日期 / 24h·90d 过期边界 / 未来记录进入边界精确失效的 O(1) 缓存。
+  - 快捷轮盘新增 `pie-presets-catalog.js`（12 条精选模板一键导入）、标题/正文搜索、上下排序及 JSON 导入导出，保留既有增删改与 24 条上限契约。
 
 ## 上游对齐记录 · 2026-12-20
 

@@ -1876,6 +1876,7 @@
 
   let pieEdited = null;
   let pieListSignature = "";
+  let pieSearchQuery = "";
   const pieMessage = (text) => { $("#pieStatus").textContent = text; };
 
   function resetPieEditor() {
@@ -1895,36 +1896,82 @@
     if (document.activeElement !== slash && !slash.dataset.dirty) slash.value = (s.pieSlashCommands || []).join("\n");
     const all = s.piePromptPresets || [];
     $("#piePresetCount").textContent = all.length + "/24";
-    const signature = JSON.stringify(all);
+    const query = pieSearchQuery.trim().toLowerCase();
+    const signature = JSON.stringify({ all, query });
     if (signature === pieListSignature) return;
     pieListSignature = signature;
-    const addAction = (label, fn) => {
+    const addAction = (label, fn, extraClass = "", disabled = false, ariaLabel = "") => {
       const button = document.createElement("button");
       button.type = "button";
-      button.className = "pill";
+      button.className = extraClass ? `pill ${extraClass}` : "pill";
       button.textContent = label;
+      button.disabled = disabled;
+      if (ariaLabel) button.setAttribute("aria-label", ariaLabel);
       button.onclick = fn;
       return button;
     };
-    $("#piePresetList").replaceChildren(...all.map((preset,index) => {
+    const visible = all
+      .map((preset, index) => ({ preset, index }))
+      .filter(({ preset }) => {
+        if (!query) return true;
+        return String(preset.title || "").toLowerCase().includes(query)
+          || String(preset.body || "").toLowerCase().includes(query);
+      });
+    $("#piePresetList").replaceChildren(...visible.map(({ preset, index }) => {
       const row = document.createElement("article");
       const title = document.createElement("b");
       title.textContent = preset.title;
-      row.append(title,addAction("编辑",() => {
-        pieEdited = preset;
-        $("#piePresetTitle").value = preset.title;
-        $("#piePresetBody").value = preset.body;
-        $("#piePresetSave").textContent = "保存修改";
-        $("#piePresetCancel").hidden = false;
-        $("#piePresetTitle").focus();
-      }),addAction("删除",async () => {
-        if (await save({piePromptPresets:all.filter((_,i) => i !== index)})) {
-          if (pieEdited?.title === preset.title && pieEdited?.body === preset.body) resetPieEditor();
-          pieMessage("已删除预设");
+      const move = async (delta) => {
+        const target = index + delta;
+        if (target < 0 || target >= all.length) return;
+        const next = all.slice();
+        const [item] = next.splice(index, 1);
+        next.splice(target, 0, item);
+        if (await save({ piePromptPresets: next })) {
+          pieMessage(delta < 0 ? "已上移预设" : "已下移预设");
         }
-      }));
+      };
+      row.append(
+        title,
+        addAction("↑", () => void move(-1), "pie-order-btn", index === 0, `上移 ${preset.title}`),
+        addAction("↓", () => void move(1), "pie-order-btn", index === all.length - 1, `下移 ${preset.title}`),
+        addAction("编辑", () => {
+          pieEdited = preset;
+          $("#piePresetTitle").value = preset.title;
+          $("#piePresetBody").value = preset.body;
+          $("#piePresetSave").textContent = "保存修改";
+          $("#piePresetCancel").hidden = false;
+          $("#piePresetTitle").focus();
+        }),
+        addAction("删除", async () => {
+          if (await save({ piePromptPresets: all.filter((_, i) => i !== index) })) {
+            if (pieEdited?.title === preset.title && pieEdited?.body === preset.body) resetPieEditor();
+            pieMessage("已删除预设");
+          }
+        })
+      );
       return row;
     }));
+  }
+
+  function mergePiePresets(incoming) {
+    const existing = (data.settings?.piePromptPresets || []).slice();
+    const seen = new Set(existing.map((p) => String(p.title || "").trim()));
+    let added = 0;
+    let skipped = 0;
+    let capped = 0;
+    for (const raw of incoming) {
+      if (!raw || typeof raw !== "object") { skipped++; continue; }
+      const title = typeof raw.title === "string" ? raw.title.trim().slice(0, 48) : "";
+      const body = typeof raw.body === "string" ? raw.body.trim().slice(0, 6000) : "";
+      if (!title || !body) { skipped++; continue; }
+      if (seen.has(title)) { skipped++; continue; }
+      if (existing.length >= 24) { capped++; continue; }
+      existing.push({ title, body });
+      seen.add(title);
+      added++;
+    }
+    return { next: existing, added, skipped, capped };
   }
 
   function bindPieSettings() {
@@ -1948,6 +1995,54 @@
       }
     };
     $("#piePresetCancel").onclick = resetPieEditor;
+    $("#piePresetSearch")?.addEventListener("input", (event) => {
+      pieSearchQuery = event.target.value || "";
+      renderPieSettings();
+    });
+    $("#piePresetSeed12")?.addEventListener("click", async () => {
+      const catalog = Array.isArray(window.CATSTELLA_PIE_PRESETS_12) ? window.CATSTELLA_PIE_PRESETS_12 : [];
+      if (!catalog.length) { pieMessage("未找到内置精选模板"); return; }
+      const { next, added, capped } = mergePiePresets(catalog);
+      if (!added) {
+        pieMessage(capped ? "已达到 24 条预设上限，无法继续导入" : "12 条精选预设已全部存在");
+        return;
+      }
+      if (await save({ piePromptPresets: next })) {
+        pieMessage(`已导入 ${added} 条精选预设${capped ? `（另有 ${capped} 条因达上限未加入）` : ""}`);
+      }
+    });
+    $("#piePresetExport")?.addEventListener("click", () => {
+      const all = (data.settings?.piePromptPresets || []).map((p) => ({ title: p.title, body: p.body }));
+      const blob = new Blob([JSON.stringify({ schema: 1, presets: all }, null, 2)], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "catstella-pie-presets.json";
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      pieMessage(`已导出 ${all.length} 条预设 JSON`);
+    });
+    $("#piePresetImport")?.addEventListener("click", () => $("#piePresetImportFile")?.click());
+    $("#piePresetImportFile")?.addEventListener("change", async (event) => {
+      const file = event.target.files?.[0];
+      event.target.value = "";
+      if (!file) return;
+      try {
+        const parsed = JSON.parse(await file.text());
+        const list = Array.isArray(parsed) ? parsed : (Array.isArray(parsed?.presets) ? parsed.presets : null);
+        if (!list) { pieMessage("JSON 格式无效：需要数组或 { presets: [...] }"); return; }
+        const { next, added, capped } = mergePiePresets(list);
+        if (!added) {
+          pieMessage(capped ? "已达到 24 条预设上限，未导入新预设" : "没有可导入的新预设（可能已重复或为空）");
+          return;
+        }
+        if (await save({ piePromptPresets: next })) {
+          pieMessage(`已从 JSON 导入 ${added} 条预设${capped ? `（${capped} 条超上限跳过）` : ""}`);
+        }
+      } catch {
+        pieMessage("无法解析 JSON 文件");
+      }
+    });
     $("#piePresetForm").onsubmit = async event => {
       event.preventDefault();
       const title = $("#piePresetTitle").value.trim();

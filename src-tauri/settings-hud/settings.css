@@ -2280,6 +2280,10 @@ code { font-family: "Cascadia Mono", "Consolas", monospace; }
 .pie-field { margin-bottom: 6px; }
 .pie-settings h3:not(:first-child) { padding-top: 15px; margin-top: 15px; border-top: 1px solid var(--line); }
 .pie-preset-form, .pie-presets { margin-top: 8px; }
+.pie-preset-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px; margin-top: 8px; }
+.pie-preset-toolbar #piePresetSearch { flex: 1 1 180px; min-width: 140px; }
+.pie-presets article .pie-order-btn { padding-inline: 7px; min-width: 28px; }
+.pie-presets article .pie-order-btn:disabled { opacity: 0.35; cursor: not-allowed; }
 .pie-presets { display: grid; gap: 6px; max-height: 185px; overflow-y: auto; scrollbar-width: thin; }
 .pie-presets article { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 12px; }
 .pie-presets article::before { content: "✦"; color: var(--accent); }
