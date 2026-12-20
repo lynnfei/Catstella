@@ -91,8 +91,8 @@
   if(hour>=17&&hour<21)return "evening";
   return null;
  };
- const MEAL_INTENT_RE=/吃饭|午饭|晚饭|早饭|外卖|饭点|饭盒|饿着|喂饱|开饭|宵夜/;
- const SLEEP_INTENT_RE=/睡觉|去睡|早点睡|该睡|困了就睡|熬夜|被子|熄灯|关灯|晚安|睡吧|还不睡|改一行就睡/;
+ const MEAL_INTENT_RE=/(?:吃饭|午饭|晚饭|早饭|外卖|饭点|饭盒|饿着|喂饱|开饭|宵夜)|\b(?:lunch(?:time|box)?|dinner|breakfast|go eat|eat first|eat while|hungry)\b/i;
+ const SLEEP_INTENT_RE=/(?:睡觉|去睡|早点睡|该睡|困了就睡|熬夜|被子|熄灯|关灯|晚安|睡吧|还不睡|改一行就睡)|\b(?:go to bed|bedtime|asleep|lights out|staying up|sleeping|sleep\.)\b/i;
  const detectLineIntent=text=>{
   if(typeof text!=="string"||!text)return "neutral";
   if(MEAL_INTENT_RE.test(text))return "meal";

@@ -195,3 +195,29 @@ test('context-aware intent filter keeps meal and sleep reminders in appropriate 
   assert.equal(quiet.sayAmbient(null, local(15, 0)), undefined);
 });
 
+test('en-US meal and sleep intent filtering respects word boundaries and allows daytime naps', () => {
+  const { detectLineIntent, isIntentAllowedAt } = require('../src/renderer/personality.js');
+  assert.equal(detectLineIntent('Lunchtime! Go eat first.'), 'meal');
+  assert.equal(detectLineIntent('Never start a new branch right before dinner.'), 'meal');
+  assert.equal(detectLineIntent('Pretty sure it beat you out of bed.'), 'neutral');
+  assert.equal(detectLineIntent('A 10-minute nap restores HP.'), 'neutral');
+  assert.equal(detectLineIntent('Save. Commit. Lights out. In that order.'), 'sleep');
+  assert.equal(detectLineIntent('Go to bed. Staying up this late proves nothing.'), 'sleep');
+
+  assert.equal(isIntentAllowedAt('meal', 15), false);
+  assert.equal(isIntentAllowedAt('sleep', 12), false);
+
+  const enMixed = {
+    ambient: {
+      lunch: ['Go to bed now.', 'A 10-minute nap restores HP.'],
+      afternoon: ['Time for dinner!', 'Lights out.'],
+      lateNight: ['Breakfast first.', 'Save. Commit. Lights out.'],
+    },
+    idle: ['Neutral line.'],
+  };
+  const p = new Personality(enMixed, () => 0);
+  assert.equal(p.sayAmbient(null, local(12, 0)), 'A 10-minute nap restores HP.');
+  assert.equal(p.sayAmbient(null, local(15, 0)), 'Neutral line.');
+  assert.equal(p.sayAmbient(null, local(23, 30)), 'Save. Commit. Lights out.');
+});
+
