@@ -15,13 +15,32 @@
  function bubbleVisibility(open){const bubble=$("bubble");if(lastBubbleOpen===open)return;lastBubbleOpen=open;clearTimeout(hideAnimation);bubble.inert=!open;bubble.setAttribute("aria-hidden",String(!open));if(open){bubble.hidden=false;void bubble.offsetWidth;requestAnimationFrame(()=>{if(lastBubbleOpen)bubble.dataset.open="true";});}else{bubble.dataset.open="false";hideAnimation=setTimeout(()=>{if(!lastBubbleOpen)bubble.hidden=true;},snapshot?.settings.reducedMotion?0:180);}}
  const PetBehavior=window.CatstellaPetBehavior;
  sleepShell.style.setProperty("--agy-wake-duration",PetBehavior.wakeTime+"ms");
+ const frameSizes=[];
+ let requestedExpression,expressionSource,expressionToken=0;
+ const expressionImages={
+  proud:document.querySelector(".agy-expression--proud"),
+  shy:document.querySelector(".agy-expression--shy"),
+  angry:document.querySelector(".agy-expression--angry")
+ };
+ async function showExpression(kind,force=false){
+  if(!force&&kind===requestedExpression)return;
+  requestedExpression=kind;
+  const token=++expressionToken;
+  delete mascot.dataset.expression;
+  for(const img of Object.values(expressionImages))img?.removeAttribute("src");
+  const image=expressionImages[kind];
+  if(!image||!expressionSource)return;
+  image.src=expressionSource(kind==="angry"?"sad":kind);
+  // Keep idle visible during decoding. A late decode must never revive an old pose.
+  try{await image.decode();}catch{return;}
+  if(token===expressionToken)mascot.dataset.expression=kind;
+ }
  const pet=new PetBehavior(({expression,rest,blink})=>{
   if(rest==="waking"&&mascot.dataset.rest!==rest){
    const offset=new DOMMatrixReadOnly(getComputedStyle(sleepShell).transform).m42;
    sleepShell.style.setProperty("--agy-nuzzle-start",offset+"px");
   }
-  if(expression)mascot.dataset.expression=expression;
-  else delete mascot.dataset.expression;
+  void showExpression(expression);
   mascot.dataset.rest=rest;
   mascot.dataset.blink=String(blink);
  });
@@ -183,6 +202,9 @@
   audio.currentTime=0;audio.play().catch(()=>{});
  }
  async function paintArtwork(pack,frames,artKey){
+  const pixels=(snapshot.displayScale||snapshot.settings.scale||220)*window.devicePixelRatio;
+  const size=!frames?.idle&&frameSizes.find(n=>n>=pixels);
+  if(size)artKey+=":"+size;
   if(mascot.dataset.characterPack===pack&&mascot.dataset.artKey===artKey)return;
   const sequence=++artRenderSequence;
   const packChanged=mascot.dataset.characterPack!==pack;
@@ -193,19 +215,16 @@
   const files={idle:"idle.png",blink:"blink.png",proud:"proud-v3.png",sad:"sad.png",shy:"shy.png"};
   const idleEl=document.querySelector(".agy-frame--idle");
   const blinkEl=document.querySelector(".agy-frame--blink");
-  const proudEl=document.querySelector(".agy-expression--proud");
-  const shyEl=document.querySelector(".agy-expression--shy");
-  const angryEl=document.querySelector(".agy-expression--angry");
   const source=frame=>{
-   const url=frames?.[frame]||frames?.idle||base+files[frame];
+   const file=size?files[frame].replace(".png","."+size+".webp"):files[frame];
+   const url=frames?.[frame]||frames?.idle||base+file;
    return url+(url.includes("?")?"&":"?")+"v="+version;
   };
   if(idleEl)idleEl.src=source("idle");
   if(blinkEl)blinkEl.src=source("blink");
-  if(proudEl)proudEl.src=source("proud");
-  if(shyEl)shyEl.src=source("shy");
-  if(angryEl)angryEl.src=source("sad");
-  const images=[idleEl,blinkEl,proudEl,shyEl,angryEl].filter(Boolean);
+  expressionSource=source;
+  void showExpression(requestedExpression,true);
+  const images=[idleEl,blinkEl].filter(Boolean);
   await Promise.all(images.map(image=>image.decode?Promise.race([image.decode().catch(()=>{}),new Promise(resolve=>setTimeout(resolve,2500))]):Promise.resolve()));
   if(sequence!==artRenderSequence)return;
   mascot.dataset.artReady="true";syncSideQuota();
@@ -220,17 +239,21 @@
   mascot.dataset.facing=snapshot.facing||"right";
   sideQuota.update({snapshot,mainBubbleVisible:!closed&&snapshot.settings.bubbleOn,dragging,artReady:mascot.dataset.artReady==="true"});
  }
+ function syncArtwork(){
+  if(!snapshot)return;
+  const selectedPack=snapshot.settings.characterPack;
+  const frames=snapshot.characterPacks?.find(item=>item.id===selectedPack)?.frames;
+  const pack=frames?.idle?selectedPack:"gemini-star-v1";
+  void paintArtwork(pack,frames,pack+":"+(snapshot.artVersion||"0"));
+ }
+ window.addEventListener("resize",syncArtwork);
  function render(){
   if(!snapshot)return;const s=snapshot.settings,l=snapshot.ledger,pages=getPages();
   if(!pages.includes(selected))selected="quota";
   syncPet();
   const bubbleView=temporary||selected;
   if(bubbleView!==lastBubbleView){lastBubbleView=bubbleView;$("bubble-body").scrollTop=0;}
-  const frames=snapshot.characterPacks?.find(item=>item.id===s.characterPack)?.frames;
-  const pack=frames?.idle?s.characterPack:"gemini-star-v1";
-  // 帧图 URL 全部携带内容指纹版本号：资产更新即缓存失效，根治"偶尔变回老立绘"。
-  const artKey=pack+":"+(snapshot.artVersion||"0");
-  void paintArtwork(pack,frames,artKey);
+  syncArtwork();
   renderGeometry(s);
   mascot.dataset.state=snapshot.state;mascot.dataset.dock=snapshot.dockSide||"";mascot.dataset.facing=snapshot.facing||"left";mascot.dataset.reducedMotion=String(s.reducedMotion);
   syncAlertEffect();

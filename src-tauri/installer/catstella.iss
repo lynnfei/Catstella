@@ -105,7 +105,7 @@ begin
   DownloadFirefoxQueued := False;
   if (CurPageID = wpReady) and ('{#IncludeWebExt}' <> '1') then begin
     if WizardIsComponentSelected('webext\chromium') or WizardIsComponentSelected('webext\firefox') then begin
-      BaseUrl := 'https://github.com/lynnfei/Catstella/releases/download/v{#AppVersion}';
+      BaseUrl := 'https://github.com/lynnfei/Catstella/releases/download/{#ReleaseTag}';
       DownloadPage.Clear;
       if WizardIsComponentSelected('webext\chromium') then begin
         DownloadPage.Add(BaseUrl + '/kimino-gemini-companion-edge-chrome.zip', 'kimino-gemini-companion-edge-chrome.zip', '');

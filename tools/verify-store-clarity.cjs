@@ -14,7 +14,8 @@ async function testStoreClarity() {
   });
   const page = await browser.newPage({ viewport: { width: 1280, height: 850 } });
 
-  await page.addInitScript(items => {
+  const moriyamaWallpaperPath = path.join(root, 'online-assets', 'wallpapers', 'moriyama-catgirl-01.jpg').replace(/\\/g, '/');
+  await page.addInitScript(({ items, wallpaperPath }) => {
     window.widgetApi = window.api = {
       get: async () => ({
         settings: { characterPack: 'gemini-star-v1', syncCharacter: true, syncWallpaper: true },
@@ -24,7 +25,7 @@ async function testStoreClarity() {
           { id: 'lin-cat', name: '霓音', description: '粉色猫耳', preview: '' }
         ],
         wallpapers: [
-          { id: 'online-moriyama-catgirl-01', title: '森山白月 · 壁纸 01', fileName: 'moriyama-catgirl-01.jpg', filePath: 'D:/Catstella/online-assets/wallpapers/moriyama-catgirl-01.jpg' }
+          { id: 'online-moriyama-catgirl-01', title: '森山白月 · 壁纸 01', fileName: 'moriyama-catgirl-01.jpg', filePath: wallpaperPath }
         ]
       }),
       online: async (action, value) => {
@@ -37,7 +38,7 @@ async function testStoreClarity() {
       on: () => {},
       off: () => {}
     };
-  }, allItems);
+  }, { items: allItems, wallpaperPath: moriyamaWallpaperPath });
 
   await page.goto(settingsUrl);
   await page.waitForLoadState('domcontentloaded');

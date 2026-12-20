@@ -172,6 +172,25 @@ pub fn open_directory(dir: &Path) -> bool {
     }
 }
 
+const MAX_INSTALLER_BYTES: usize = 150 * 1024 * 1024;
+
+fn installer_digest(path: &Path, limit: usize) -> Option<String> {
+    use sha2::{Digest, Sha256};
+    use std::io::Read;
+    let file = fs::File::open(path).ok()?;
+    let size = file.metadata().ok()?.len();
+    if !(2..=limit as u64).contains(&size) { return None; }
+    let mut input = file.take(size);
+    let mut magic = [0; 2];
+    input.read_exact(&mut magic).ok()?;
+    if &magic != b"MZ" { return None; }
+    let mut hash = Sha256::new();
+    hash.update(magic);
+    if std::io::copy(&mut input, &mut hash).ok()? != size - 2 { return None; }
+    if input.get_ref().metadata().ok()?.len() != size { return None; }
+    Some(format!("{:x}", hash.finalize()))
+}
+
 fn http_download_to_file(url: &str, dest: &Path, max_bytes: usize) -> Result<String, &'static str> {
     if !url.starts_with("https://") {
         return Err("failed");
@@ -220,15 +239,10 @@ fn http_download_to_file(url: &str, dest: &Path, max_bytes: usize) -> Result<Str
         let _ = fs::remove_file(&tmp);
         return Err("connection");
     }
-    let bytes = fs::read(&tmp).map_err(|_| {
-        let _ = fs::remove_file(&tmp);
-        "failed"
-    })?;
-    if bytes.is_empty() || bytes.len() > max_bytes || bytes.get(0..2) != Some(b"MZ") {
+    let Some(digest) = installer_digest(&tmp, max_bytes) else {
         let _ = fs::remove_file(&tmp);
         return Err("failed");
-    }
-    let digest = sha256_hex(&bytes);
+    };
     if dest.exists() {
         let _ = fs::remove_file(dest);
     }
@@ -531,6 +545,14 @@ fn split_prerelease(current: &str) -> (&str, bool) {
     (current, false)
 }
 
+fn is_upgrade(current: &str, target: &str) -> bool {
+    let (base, pre) = split_prerelease(current);
+    match (parse_semver3(base), parse_semver3(target)) {
+        (Some(from), Some(to)) => to > from || (pre && to == from),
+        _ => false,
+    }
+}
+
 fn select_release(list: &[Value], current: &str) -> Value {
     let (current_base, is_pre) = split_prerelease(current);
     let Some(cur_ver) = parse_semver3(current_base) else {
@@ -815,28 +837,20 @@ pub fn handle_online_action(
                 .parent()
                 .map(|p| p.join("updates"))
                 .unwrap_or_else(std::env::temp_dir);
-            let _ = fs::create_dir_all(&updates_dir);
-            let _ = fs::write(updates_dir.join(format!("SHA256SUMS-{latest}.txt")), &sums_raw);
+            let sums_path = updates_dir.join(format!("SHA256SUMS-{latest}.txt"));
+            if fs::create_dir_all(&updates_dir).is_err() || fs::write(sums_path, &sums_raw).is_err() {
+                return (json!({ "ok": false, "reason": "write-failed" }), OnlineMutation::None);
+            }
             let dest = updates_dir.join(&asset_name);
-            if dest.is_file() {
-                if let Ok(existing) = fs::read(&dest) {
-                    if existing.get(0..2) == Some(b"MZ") && sha256_hex(&existing) == expected_sha {
-                        return (
-                            json!({
-                                "ok": true,
-                                "status": "ready",
-                                "version": latest,
-                                "tag": tag,
-                                "sha256": expected_sha,
-                                "cached": true
-                            }),
-                            OnlineMutation::None,
-                        );
-                    }
-                }
+            if installer_digest(&dest, MAX_INSTALLER_BYTES).as_ref() == Some(&expected_sha) {
+                return (
+                    json!({ "ok": true, "status": "ready", "version": latest, "tag": tag,
+                            "sha256": expected_sha, "cached": true }),
+                    OnlineMutation::None,
+                );
             }
             let pkg_url = format!("{RELEASES_URL}/download/{tag}/{asset_name}");
-            let actual_sha = match http_download_to_file(&pkg_url, &dest, 150 * 1024 * 1024) {
+            let actual_sha = match http_download_to_file(&pkg_url, &dest, MAX_INSTALLER_BYTES) {
                 Ok(s) => s,
                 Err(reason) => {
                     return (json!({ "ok": false, "reason": reason }), OnlineMutation::None)
@@ -871,7 +885,7 @@ pub fn handle_online_action(
             let Some(target_ver) = value.and_then(|v| v.as_str()) else {
                 return (json!({ "ok": false, "reason": "invalid" }), OnlineMutation::None);
             };
-            if parse_semver3(target_ver).is_none() {
+            if !is_upgrade(&version, target_ver) {
                 return (json!({ "ok": false, "reason": "invalid" }), OnlineMutation::None);
             }
             let updates_dir = state
@@ -885,18 +899,18 @@ pub fn handle_online_action(
             let asset_name = format!("Catstella-Setup-{target_ver}-x64.exe");
             let installer = updates_dir.join(&asset_name);
             let sums_file = updates_dir.join(format!("SHA256SUMS-{target_ver}.txt"));
-            let (Ok(pkg_bytes), Ok(sums_bytes)) = (fs::read(&installer), fs::read(&sums_file)) else {
+            let Ok(sums_bytes) = fs::read(&sums_file) else {
                 return (json!({ "ok": false, "reason": "not-prepared" }), OnlineMutation::None);
             };
             let Some(expected_sha) = parse_sha256sums(&sums_bytes, &asset_name) else {
                 return (json!({ "ok": false, "reason": "checksum-missing" }), OnlineMutation::None);
             };
-            if pkg_bytes.get(0..2) != Some(b"MZ") || sha256_hex(&pkg_bytes) != expected_sha {
+            if installer_digest(&installer, MAX_INSTALLER_BYTES).as_ref() != Some(&expected_sha) {
                 let _ = fs::remove_file(&installer);
                 return (json!({ "ok": false, "reason": "sha256-mismatch" }), OnlineMutation::None);
             }
             let mut cmd = Command::new(&installer);
-            cmd.args(["/SILENT", "/SP-", "/CLOSEAPPLICATIONS", "/RESTARTAPPLICATIONS"]);
+            cmd.args(["/SILENT", "/SP-", "/CLOSEAPPLICATIONS", "/NORESTARTAPPLICATIONS", "/NORESTART"]);
             #[cfg(windows)]
             {
                 use std::os::windows::process::CommandExt;
@@ -1397,6 +1411,24 @@ pub fn handle_online_action(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn inno_update_requires_newer_version_and_bounded_installer() {
+        assert!(is_upgrade("0.8.0", "0.8.1"));
+        assert!(is_upgrade("0.8.1-rc.2", "0.8.1"));
+        assert!(!is_upgrade("0.8.1", "0.8.1"));
+        assert!(!is_upgrade("0.8.1", "0.8.0"));
+        assert!(!is_upgrade("0.8.0", "../bad"));
+        let p = std::env::temp_dir().join(format!("catstella-install-{}.bin", std::process::id()));
+        let mut bytes = vec![7; 131_073];
+        fs::write(&p, &bytes).unwrap();
+        assert!(installer_digest(&p, bytes.len()).is_none());
+        bytes[..2].copy_from_slice(b"MZ");
+        fs::write(&p, &bytes).unwrap();
+        assert!(installer_digest(&p, bytes.len() - 1).is_none());
+        assert_eq!(installer_digest(&p, bytes.len()), Some(sha256_hex(&bytes)));
+        fs::remove_file(p).unwrap();
+    }
 
     #[test]
     fn parse_sha256sums_extracts_exact_installer_hash() {

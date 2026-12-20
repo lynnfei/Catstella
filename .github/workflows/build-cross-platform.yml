@@ -52,7 +52,9 @@ jobs:
         working-directory: web/Gemini-Web-Companion
       - run: npm run build:tauri
       - run: npm run setup:inno
-      - name: Build Windows installer (with bundled Web extension)
+      - name: Build Inno installer and separate browser packages
+        env:
+          CATSTELLA_RELEASE_TAG: ${{ github.event_name == 'push' && github.ref_name || '' }}
         shell: pwsh
         run: |
           $env:WEB_COMPANION_PATH = Join-Path $env:GITHUB_WORKSPACE 'web/Gemini-Web-Companion'
@@ -64,6 +66,8 @@ jobs:
           $env:CATSTELLA_ONLINE_SEED = $seedDir
           node (Join-Path $env:WEB_COMPANION_PATH 'scripts/build.js')
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Verify Windows update package
+        run: node tools/verify-inno-update.cjs
       - uses: actions/upload-artifact@v4
         with:
           name: catstella-windows-x64

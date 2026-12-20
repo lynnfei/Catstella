@@ -46,6 +46,10 @@ async function main() {
     throw new Error(`Invalid installer build version: ${version}`);
   }
 
+  const releaseTag = process.env.CATSTELLA_RELEASE_TAG || "v" + version;
+  if (!["v" + version, "desktop-v" + version].includes(releaseTag)) {
+    throw new Error("Release tag does not match installer version: " + releaseTag);
+  }
   const exePath = path.join(tauriRoot, "target/release/catstella-tauri.exe");
   if (!fs.existsSync(exePath)) {
     throw new Error(`Missing release binary: ${exePath}`);
@@ -122,6 +126,7 @@ async function main() {
 
     const isccArgs = [
       `/DAppVersion=${version}`,
+      `/DReleaseTag=${releaseTag}`,
       `/DStageDir=${stage}`,
       `/DOutputDir=${pending}`,
       `/DSetupIcon=${setupIcon}`,

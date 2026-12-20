@@ -395,8 +395,14 @@ test('formatted Chinese dialogue has no extraneous spaces around resolved {user}
 
 test('genai-pink keeps the legacy pink dialogue form', () => {
  const dialogue=require('../assets/dialogue/zh-CN.json');
- const read=form=>new Personality(dialogue.lines,()=>0.4,dialogue.expressionTags)
-   .sayWithMeta('idle',{category:'cosmos',form});
- assert.deepEqual(read('genai-pink'),read('lin-cat'));
- assert.equal(require('../assets/character-packs/genai-pink/manifest.json').id,'genai-pink');
+ // Archived artwork is optional. Exercise the actual form filter without it.
+ const lines={...dialogue.lines,talkGroups:{cosmos:{
+   ...dialogue.lines.talkGroups.cosmos,
+   lines:[{text:'pink only',forms:['pink']},{text:'violet only',forms:['violet']}]
+ }}};
+ const read=form=>new Personality(lines,()=>0.4,dialogue.expressionTags)
+   .sayWithMeta('idle',{category:'cosmos',form}).text;
+ assert.equal(read('genai-pink'),'pink only');
+ assert.equal(read('lin-cat'),'pink only');
+ assert.equal(read('gemini-star-v1'),'violet only');
 });

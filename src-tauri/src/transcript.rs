@@ -772,6 +772,7 @@ struct FileCursor {
     pending: Vec<u8>,
     seen: HashMap<String, String>,
     seen_order: VecDeque<String>,
+    modified: Option<std::time::SystemTime>,
     baseline_size: u64,
     discarding: bool,
 }
@@ -783,6 +784,7 @@ impl FileCursor {
             pending: Vec::new(),
             seen: HashMap::new(),
             seen_order: VecDeque::new(),
+            modified: None,
             baseline_size,
             discarding: false,
         }
@@ -816,12 +818,12 @@ impl TranscriptScanner {
         }
     }
 
-    pub fn files(&self) -> Vec<PathBuf> {
+    fn files(&self) -> Vec<(PathBuf, fs::Metadata)> {
         let brain = self.app_data_dir.join("brain");
         let Ok(rd) = fs::read_dir(&brain) else {
             return Vec::new();
         };
-        let mut found: Vec<(PathBuf, u128)> = Vec::new();
+        let mut found: Vec<(PathBuf, fs::Metadata)> = Vec::new();
         for entry in rd.filter_map(|e| e.ok()) {
             if !entry.file_type().map(|t| t.is_dir()).unwrap_or(false) {
                 continue;
@@ -833,37 +835,36 @@ impl TranscriptScanner {
                 .join("transcript_full.jsonl");
             if let Ok(meta) = fs::metadata(&p) {
                 if meta.is_file() {
-                    let mtime = meta
-                        .modified()
-                        .ok()
-                        .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
-                        .map(|d| d.as_millis())
-                        .unwrap_or(0);
-                    found.push((p, mtime));
+                    found.push((p, meta));
                 }
             }
         }
-        found.sort_by(|a, b| b.1.cmp(&a.1));
-        found.into_iter().take(MAX_SCAN_FILES).map(|(p, _)| p).collect()
+        found.sort_by_key(|(_, meta)| std::cmp::Reverse(meta.modified().ok()));
+        found.into_iter().take(MAX_SCAN_FILES).collect()
     }
 
     pub fn scan(&mut self) -> (Vec<TranscriptEvent>, SourceStatus) {
         let files = self.files();
-        let active: HashSet<PathBuf> = files.iter().cloned().collect();
+        let active: HashSet<PathBuf> = files.iter().map(|(path, _)| path.clone()).collect();
         self.cursors.retain(|k, _| active.contains(k));
 
         let mut events = Vec::new();
         let mut readable = 0usize;
         let mut newest_ms = 0u64;
 
-        for file_path in files {
-            let Ok(meta) = fs::metadata(&file_path) else {
-                continue;
-            };
-            if !meta.is_file() {
-                continue;
-            }
+        for (file_path, meta) in files {
             let file_size = meta.len();
+            let modified = meta.modified().ok();
+            let modified_ms = modified.and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+                .map_or(0, |d| d.as_millis() as u64);
+            // Always enumerate the directory. Only skip I/O for a fully consumed log.
+            if let Some(cursor) = self.cursors.get(&file_path) {
+                if cursor.offset == file_size && modified.is_some() && cursor.modified == modified {
+                    readable += 1;
+                    newest_ms = newest_ms.max(modified_ms);
+                    continue;
+                }
+            }
             let session_id = file_path
                 .parent()
                 .and_then(|p| p.parent())
@@ -875,7 +876,8 @@ impl TranscriptScanner {
             let need_reset = self
                 .cursors
                 .get(&file_path)
-                .is_none_or(|c| file_size < c.offset);
+                .is_none_or(|c| file_size < c.offset
+                    || (file_size == c.offset && modified.is_some() && c.modified != modified));
             if need_reset {
                 self.cursors
                     .insert(file_path.clone(), FileCursor::new(file_size));
@@ -889,6 +891,7 @@ impl TranscriptScanner {
                 continue;
             }
 
+            cursor.modified = modified;
             let mut budget = SCAN_READ_BUDGET_BYTES;
             while cursor.offset < file_size && budget > 0 {
                 let to_read = ((file_size - cursor.offset) as usize)
@@ -1036,14 +1039,7 @@ impl TranscriptScanner {
             }
 
             readable += 1;
-            if let Ok(mtime) = meta.modified() {
-                if let Ok(dur) = mtime.duration_since(UNIX_EPOCH) {
-                    let ms = dur.as_millis() as u64;
-                    if ms > newest_ms {
-                        newest_ms = ms;
-                    }
-                }
-            }
+            newest_ms = newest_ms.max(modified_ms);
         }
 
         let status = SourceStatus {
@@ -1240,6 +1236,12 @@ mod tests {
         assert_eq!(st1.files, 1);
         assert!(evs1.iter().any(|e| matches!(e, TranscriptEvent::TurnDone(s) if s.historical && s.step_index == 0)));
 
+        for _ in 0..3 {
+            let (events, status) = scanner.scan();
+            assert!(events.is_empty());
+            assert_eq!(status.files, 1);
+            assert_eq!(status.last_updated, st1.last_updated);
+        }
         let live_line = r#"{"step_index":1,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-11-24T10:01:00.000Z","input_tokens":200,"cache_read_tokens":0,"output_tokens":50,"tool_calls":[{"name":"ask_question"}]}"#;
         let existing = fs::read_to_string(&log_file).unwrap();
         fs::write(&log_file, format!("{existing}{live_line}\n")).unwrap();

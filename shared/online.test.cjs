@@ -74,7 +74,10 @@ test('checked-in assets are intact; catalog traversal and invalid palettes fail 
     // Fetch yields decoded bytes while Content-Length reports the wire size.
     return new Response(bytes, { headers: { 'content-length': String(bytes.byteLength + 20) } });
   } });
-  for (const entry of await client.list()) {
+  const entries = await client.list();
+  assert.ok(entries.some(entry => entry.kind === 'character'));
+  assert.ok(!entries.some(entry => entry.id === 'lin-cat'), 'archived art must stay delisted');
+  for (const entry of entries) {
     const downloaded = await client.download(entry.id);
     if (entry.kind === 'theme') assert.ok(['ocean', 'violet'].includes(downloaded.theme.palette));
     else if (entry.kind === 'character') assert.match(downloaded.character.idle, /^data:image\/png;base64,/);

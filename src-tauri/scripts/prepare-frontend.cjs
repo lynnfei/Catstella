@@ -224,11 +224,22 @@ async function main() {
   for (const pack of Object.keys(BUNDLED_CHARACTERS)) {
     copyFileRel(widgetRoot, `assets/character-packs/${pack}/manifest.json`);
     const framesDir = path.join(widgetRoot, `assets/character-packs/${pack}/frames`);
-    for (const file of fs.readdirSync(framesDir)) {
-      if (file.endsWith(".png")) {
-        copyFileRel(widgetRoot, `assets/character-packs/${pack}/frames/${file}`);
+    for (const file of BUNDLED_CHARACTERS[pack]) {
+      copyFileRel(widgetRoot, "assets/character-packs/" + pack + "/frames/" + file);
+      if (optimizeArt) continue;
+      const sharp = require("sharp");
+      for (const size of [384, 768]) {
+        await sharp(path.join(framesDir, file))
+          .resize(size, size, { fit: "inside", withoutEnlargement: true })
+          .webp({ lossless: true, effort: 3 })
+          .toFile(path.join(outDir, "assets/character-packs", pack, "frames", file.replace(".png", "." + size + ".webp")));
       }
     }
+  }
+  if (!optimizeArt) {
+    const staged = path.join(outDir, "src/renderer/renderer.cjs");
+    fs.writeFileSync(staged, replaceRequired(fs.readFileSync(staged, "utf8"),
+      "const frameSizes=[];", "const frameSizes=[384,768];"));
   }
 
   fs.copyFileSync(
