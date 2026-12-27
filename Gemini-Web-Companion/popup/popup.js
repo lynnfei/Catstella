@@ -43,7 +43,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   const btnResetPos = document.getElementById('btn-reset-pos');
   const btnRefresh = document.getElementById('btn-refresh');
   const currentLabel = document.getElementById('character-current');
-  const names = { 'gemini-star-v1': '星语', 'lin-cat': '霓音', 'genai-pink': '霓音' };
+  const names = { 'gemini-star-v1': '星语' };
 
   function stamp(ts) {
     if (!Number.isFinite(ts) || ts <= 0 || ts > Date.now() + 60000) return '未知';
@@ -144,9 +144,10 @@ document.addEventListener('DOMContentLoaded', async () => {
     chkAgyUsage.checked = config.syncAgyUsage !== false;
     chkSound.checked = !!config.soundEnabled;
 
-    const savedPack = config.character || 'gemini-star-v1';
+    // Legacy selections can outlive their files. Mirror the renderer without changing saved preferences.
+    const packName = id => names[id] || (config.onlineCharacterPacks?.[id]?.frames?.idle && config.onlineCharacterPacks[id].name);
+    const savedPack = packName(config.character) ? config.character : 'gemini-star-v1';
     const desktopPack = chkSyncChar.checked && online ? config.agyBridgeState?.desktop?.characterPack : null;
-    const packName = id => names[id] || config.onlineCharacterPacks?.[id]?.name;
     const desktopName = desktopPack && packName(desktopPack);
     const localName = packName(savedPack) || names['gemini-star-v1'];
     const summary = `当前显示：${desktopName || localName} · ${desktopName ? '同步桌面' : '网页独立'}`;

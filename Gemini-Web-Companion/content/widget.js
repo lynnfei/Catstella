@@ -143,7 +143,6 @@
 
   const CHAR_LABELS = {
     'gemini-star-v1': { name: '星语', desc: '星空魔女 · 紫发异色瞳' },
-    'lin-cat': { name: '霓音', desc: '粉色猫耳 · 全息航行服' }
   };
   const shyLines = new Set([
     '才、才不是特意陪你的！', '少熬夜！才不是担心你呢。',

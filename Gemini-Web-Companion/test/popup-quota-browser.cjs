@@ -66,7 +66,7 @@ async function run() {
     const errors=[];
     page.on('pageerror',e=>errors.push(e.message));
     await page.addInitScript(({q,now})=>{
-      const state = {uiLocale:'zh-CN',agyBridgeState:{online:true,desktop:{agyQuota:{fiveHour:72,weekly:30,online:true,observedAt:now}}}};
+      const state = {uiLocale:'zh-CN',character:'lin-cat',agyBridgeState:{online:true,desktop:{agyQuota:{fiveHour:72,weekly:30,online:true,observedAt:now}}}};
       const watchers=[];
       window.write = patch=>{
         Object.assign(state,patch);
@@ -80,6 +80,9 @@ async function run() {
     },{q,now});
     await page.goto(pathToFileURL(path.join(root,'popup/popup.html')).href);
     await page.waitForFunction(()=>document.querySelector('#web-quota')?.textContent.includes('67%'),null,{timeout:5000});
+    assert.equal(await page.locator('input[name=character][value="lin-cat"]').count(),0);
+    assert.equal(await page.locator('input[name=character]:checked').inputValue(),'gemini-star-v1');
+    assert.match(await page.locator('#character-current').innerText(),/星语/);
     const web=page.locator('#web-quota');
     assert.match(await web.innerText(),/\b0%/);
     const agy=page.locator('#agy-quota-body');

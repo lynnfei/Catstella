@@ -1,6 +1,6 @@
 {
   "name": "kimino-gemini-companion",
-  "version": "1.7.0",
+  "version": "1.7.1",
   "description": "Catstella · Gemini 网页端专属桌宠与毛玻璃皮肤扩展 (支持 Edge / Chrome / Firefox)",
   "scripts": {
     "sync:locales": "node scripts/sync-locales.cjs",
@@ -8,6 +8,6 @@
     "test": "node --test test/turn-watcher.test.cjs test/runtime.test.cjs test/audio.test.cjs",
     "test:browser": "node test/skin-browser.cjs && node test/image-viewer-browser.cjs && node test/image-actions-browser.cjs && node test/glass-browser.cjs && node test/fade-browser.cjs && node test/wallpaper-browser.cjs && node test/video-wallpaper-browser.cjs && node test/interaction-browser.cjs && node test/head-feedback-browser.cjs && node test/online-browser.cjs"
   },
-  "author": "Antigravity & Kimino",
+  "author": "Ducula Youde",
   "license": "MIT"
 }
