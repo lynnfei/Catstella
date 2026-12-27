@@ -55,7 +55,7 @@ const INSPECT_SKIN_JS: &str = r#"(() => {
  };
   const mode = (document.body.matches('.dark,.dark-theme,.theme-dark') || document.documentElement.classList.contains('dark') || !!document.querySelector('#root > .dark, #root .h-full.w-full.dark')) ? 'dark' : 'light';
   const image = !!document.querySelector('img[src]:not([src=""])[data-testid="plugin-theme-chat-wallpaper"],img[src]:not([src=""])[data-testid="plugin-theme-home-wallpaper"],img[src]:not([src=""])[data-testid="plugin-theme-chat-column-wallpaper"]');
-  const nativePreset = {active:image,mode,name:null,id:null,plugin:null,lit:window.__catstellaNativeLight?.owner === 'catstella-native-light-1'};
+  const nativePreset = {active:image,mode,themeMode:null,lightPreset:null,darkPreset:null,name:null,id:null,plugin:null,lit:window.__catstellaNativeLight?.owner === 'catstella-native-light-1'};
   try {
     const clean = v => {
       const s = String(v || '').trim();
@@ -92,12 +92,26 @@ const INSPECT_SKIN_JS: &str = r#"(() => {
       return null;
     };
     const host = readProviders();
-    const ptPreset = clean(host?.themeCtx?.pluginThemeProvider?.getState?.()?.[mode]?.preset);
+    const tmEnum = host?.themeCtx?.themeModeProvider?.getState?.();
+    if (tmEnum === 1) nativePreset.themeMode = 'system';
+    else if (tmEnum === 2) nativePreset.themeMode = 'light';
+    else if (tmEnum === 3) nativePreset.themeMode = 'dark';
+    const isDefaultLabel = v => !v || /^(Default(?:\s+(?:Dark|Light))?|默认(?:深色|浅色)?)$/i.test(v);
     const readStore = key => {
       const fromSvc = host?.storageService?.get?.(key);
       if (fromSvc !== undefined && fromSvc !== null && String(fromSvc).trim() !== '') return String(fromSvc);
       return localStorage.getItem(key);
     };
+    const ptAll = host?.themeCtx?.pluginThemeProvider?.getState?.() || {};
+    const slotPreset = slot => {
+      const live = clean(ptAll?.[slot]?.preset);
+      if (live) return isDefaultLabel(live) ? '' : live;
+      const st = clean(readStore('theme-preset-' + slot));
+      return isDefaultLabel(st) ? '' : st;
+    };
+    nativePreset.lightPreset = slotPreset('light');
+    nativePreset.darkPreset = slotPreset('dark');
+    const ptPreset = clean(ptAll?.[mode]?.preset);
     const stored = clean(readStore('theme-preset-' + mode));
     const cacheRaw = readStore('jetski.pluginThemePresetCache.v1');
     const cache = cacheRaw ? JSON.parse(cacheRaw) : null;
@@ -1225,6 +1239,9 @@ where
                         let native_preset_id = cur.pointer("/nativePreset/id").and_then(|v| v.as_str()).unwrap_or("").to_string();
                         let native_preset_plugin = cur.pointer("/nativePreset/plugin").and_then(|v| v.as_str()).unwrap_or("").to_string();
                         let native_mode = cur.pointer("/nativePreset/mode").cloned().unwrap_or(Value::Null);
+                        let native_theme_mode = cur.pointer("/nativePreset/themeMode").cloned().unwrap_or(Value::Null);
+                        let native_light_preset = cur.pointer("/nativePreset/lightPreset").cloned().unwrap_or(Value::Null);
+                        let native_dark_preset = cur.pointer("/nativePreset/darkPreset").cloned().unwrap_or(Value::Null);
                         let local_theme = local_theme.as_ref().filter(|_| !(follow_native && native_preset_active));
                         let light_enabled = dream_skin.get("liveThemeLight").and_then(Value::as_bool).unwrap_or(false)
                             && native_preset_active && (follow_native || (!enabled && local_theme.is_none()))
@@ -1272,6 +1289,9 @@ where
                                     "nativePresetId": if native_preset_active && !native_preset_id.is_empty() { json!(native_preset_id) } else { Value::Null },
                                     "nativePresetPlugin": if native_preset_active && !native_preset_plugin.is_empty() { json!(native_preset_plugin) } else { Value::Null },
                                     "nativeMode": native_mode,
+                                    "nativeThemeMode": native_theme_mode,
+                                    "nativeLightPreset": native_light_preset,
+                                    "nativeDarkPreset": native_dark_preset,
                                     "message": if cur_themed && !cur_owner.is_empty() && cur_owner != SKIN_OWNER {
                                         "已连接 · 当前实例未启用，另一个皮肤实例正在运行"
                                     } else if ext_console_wall {
@@ -1318,6 +1338,9 @@ where
                                     "nativePresetId": if !native_preset_id.is_empty() { json!(native_preset_id) } else { Value::Null },
                                     "nativePresetPlugin": if !native_preset_plugin.is_empty() { json!(native_preset_plugin) } else { Value::Null },
                                     "nativeMode": native_mode,
+                                    "nativeThemeMode": native_theme_mode,
+                                    "nativeLightPreset": native_light_preset,
+                                    "nativeDarkPreset": native_dark_preset,
                                     "message": format!("检测到 Antigravity 原生 Preset「{label}」运行中，CDP 皮肤已自动避让；切回 Default 预设后自动恢复")
                                 }),
                             );
@@ -1365,6 +1388,9 @@ where
                                         status_obj.insert("nativePresetId".into(), if native_preset_active && !native_preset_id.is_empty() { json!(native_preset_id) } else { Value::Null });
                                         status_obj.insert("nativePresetPlugin".into(), if native_preset_active && !native_preset_plugin.is_empty() { json!(native_preset_plugin) } else { Value::Null });
                                         status_obj.insert("nativeMode".into(), native_mode.clone());
+                                        status_obj.insert("nativeThemeMode".into(), native_theme_mode.clone());
+                                        status_obj.insert("nativeLightPreset".into(), native_light_preset.clone());
+                                        status_obj.insert("nativeDarkPreset".into(), native_dark_preset.clone());
                                         if applied && ext_console_wall {
                                             status_obj.insert("externalVisualConflict".into(), json!("agy-monitor-wallpaper"));
                                         }

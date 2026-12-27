@@ -1,7 +1,7 @@
 // Serialized into the host by its existing local CDP endpoint. No app files are modified.
 async function installTheme(config){
  const key="__agyDreamSkinV2";
- const engineRevision="2026-12-27-agy-wall-v20",mountKey="__agyDreamSkinMountV2";
+ const engineRevision="2026-12-27-agy-wall-v21",mountKey="__agyDreamSkinMountV2";
  if(window[key]){if(window[key].owner!==config.owner)throw new Error("皮肤由另一个运行实例管理");if(window[key].engineRevision===engineRevision&&window[key].status().applied){await window[key].update(config);return window[key].status();}window[key].destroy();}
  // Initial image decoding yields to other callers. Keep one initializer and let
  // later calls replace its desired config instead of leaving orphan observers.
@@ -323,13 +323,12 @@ async function installTheme(config){
  html.agy-dream-active-v2 [data-agy-dream-chrome] { background-color:var(--agy-dream-chrome-bg)!important;backdrop-filter:blur(12px); }
  html.agy-dream-active-v2 :is(.bg-sidebar,aside,[role=navigation]) {background-color:var(--agy-ui-surface)!important;background-image:none!important;border-color:var(--agy-ui-line)!important;}
  html.agy-dream-active-v2 :is(header,[role=tablist],[role=status],.titlebar) {background-color:var(--agy-ui-surface)!important;border-color:var(--agy-ui-line)!important;}
- /* In light mode, keep the top pane titlebar frosted so dark title text and window controls stay crisp instead of clashing with raw wallpaper */
- html.agy-dream-active-v2 :is(#root,#app)[data-agy-color-scheme="light"] .agy-sheet .shrink-0:has(> [class*="titlebar"]) {
-   background-color:var(--agy-dream-chrome-bg)!important;
-   backdrop-filter:blur(16px) saturate(130%)!important;
-   -webkit-backdrop-filter:blur(16px) saturate(130%)!important;
-   border-bottom:1px solid var(--agy-ui-line)!important;
- }
+/* Keep window controls on the palette's solid surface in both schemes. */
+html.agy-dream-active-v2 [data-agy-dream-root] .agy-sheet :is(.shrink-0:has(> [class*="titlebar"]),.titlebar,[data-testid="titlebar"]) {
+ background:var(--agy-ui-surface)!important;
+ backdrop-filter:none!important;
+ box-shadow:inset 0 -1px var(--agy-ui-line);
+}
  html.agy-dream-active-v2 :is(.bg-sidebar,[role=navigation],aside) :is([aria-selected=true],[aria-current=true],[data-state=active],[class~="bg-sidebar-muted"],[class~="bg-sidebar-secondary"]) {background-color:var(--agy-ui-selected)!important;background-image:none!important;box-shadow:inset 3px 0 var(--agy-ui-accent),inset 0 0 0 1px rgba(var(--agy-ui-accent-rgb),0.22);border-radius:9px;}
  html.agy-dream-active-v2 :is(button,a,[role=tab]):hover:not(:disabled) {outline-color:var(--agy-ui-accent);background-color:var(--agy-ui-hover);}
  html.agy-dream-active-v2 :is([role=tab][aria-selected=true],[role=tab][data-state=active]) {background:var(--agy-ui-selected)!important;box-shadow:inset 0 -2px var(--agy-ui-accent);}
@@ -778,11 +777,32 @@ async function installTheme(config){
   }finally{healing=false;}
   return true;
  }
+ let titleTarget=null;
+ function wallpaperBounds(){
+  const pane=[...root.querySelectorAll(".agy-sheet")].sort((a,b)=>b.clientWidth*b.clientHeight-a.clientWidth*a.clientHeight)[0];
+  const region=pane||root,box=region.getBoundingClientRect();
+  let title=null,top=box.top;
+  // The host can place its drag bar inside or above the sheet. Only inset for
+  // top chrome overlapping this pane, never for a chat card or floating dialog.
+  for(const el of region.querySelectorAll('[class*="titlebar"],[id*="titlebar"],[data-testid="title-bar"],[data-testid="titlebar"],[style*="app-region: drag"]')){
+   if(el.closest(externalPlugin)||el.closest('[role="dialog"],[role="menu"],article,.prose,aside,nav'))continue;
+   const wrapper=el.parentElement?.matches(".shrink-0")?el.parentElement:el;
+   const b=wrapper.getBoundingClientRect();
+   if(b.width<=0||b.height<14||b.height>112||b.top>box.top+16||b.bottom<=top||b.right<=box.left||b.left>=box.right)continue;
+   title=wrapper;top=b.bottom;
+  }
+  if(resize&&titleTarget!==title){
+   if(titleTarget&&titleTarget!==root&&titleTarget!==geometryTarget)resize.unobserve(titleTarget);
+   if(title)resize.observe(title);
+   titleTarget=title;
+  }
+  return {pane,region,title,r:{left:box.left,top,width:box.width,height:Math.max(0,box.bottom-top)}};
+ }
  function geometry(){
-  const pane=[...document.querySelectorAll(".agy-sheet")].sort((a,b)=>b.getBoundingClientRect().width*b.getBoundingClientRect().height-a.getBoundingClientRect().width*a.getBoundingClientRect().height)[0];
+  const {pane,region,title,r}=wallpaperBounds();
   const welcome=pane&&[...pane.querySelectorAll("div")].find(e=>e.classList.contains("pt-[30vh]")||e.getAttribute("data-testid")==="welcome-view");
   if(welcome)mark(welcome,"data-agy-dream-welcome");
-  const region=pane||root,r=region.getBoundingClientRect();
+  layer.hidden=!(r.width>0&&r.height>0);
   if(r.width>0&&r.height>0){
    Object.assign(layer.style,{inset:"auto",left:r.left+"px",top:r.top+"px",width:r.width+"px",height:r.height+"px",borderRadius:pane?"22px":"0"});
    if(resize&&geometryTarget!==region){if(geometryTarget&&geometryTarget!==root)resize.unobserve(geometryTarget);resize.observe(region);geometryTarget=region;}
@@ -795,7 +815,7 @@ async function installTheme(config){
    }
    resizeLayer(layer,committedImage);layoutMovie();resizeLayer(incoming,image);
   }
-  return{region,scope:pane||root,width:r.width,height:r.height};
+  return{region,scope:pane||root,title,width:r.width,height:r.height};
  }
  function scan(){
   if(!active||!ensureMounted())return;
@@ -816,20 +836,7 @@ async function installTheme(config){
    const rect=fade.getBoundingClientRect();
    if(rect.height<=80&&rect.width>area.width*.3&&getComputedStyle(fade).backgroundImage.includes("linear-gradient"))mark(fade,"data-agy-dream-fade");
   }
-  const paneRect=area.scope.getBoundingClientRect();
-  for(const bar of root.querySelectorAll("div,header")){
-   if(bar===layer||bar===style||bar.closest("#agy-dream-wallpaper-v2,"+externalPlugin))continue;
-   if(!dark&&bar.matches('.shrink-0:has(> [class*="titlebar"]),[class*="titlebar"]'))continue;
-   const rect=bar.getBoundingClientRect();
-   if(rect.top>8||rect.height<14||rect.height>60)continue;
-   if(rect.left<paneRect.left-2||rect.right>paneRect.right+2)continue;
-   const barCss=getComputedStyle(bar);
-   if(barCss.backgroundColor==="rgba(0, 0, 0, 0)"||barCss.backgroundColor==="transparent")continue;
-   if(barCss.position!=="static")continue;
-   if(bar.closest("button,a,[role=button],[role=menu],[role=listbox],[role=dialog],[data-radix-popper-content-wrapper]"))continue;
-   if(bar.querySelector("button,input,textarea,[contenteditable=true],form,.surface-composer"))continue;
-   mark(bar,"data-agy-dream-clear");
-  }
+  // Leave title-bar spacers and the window control reserve in their native colors.
   for(let parent=area.scope;parent&&root.contains(parent);parent=parent.parentElement){if(!nativeBackgrounds.has(parent))nativeBackgrounds.set(parent,getComputedStyle(parent).backgroundColor);mark(parent,"data-agy-dream-clear");if(parent===root)break;}
   for(const article of area.scope.querySelectorAll(".scroll-mt-4,[role=article],.prose,.markdown-body,[data-markdown-root],.leading-relaxed.select-text")){
    if(article.closest(externalPlugin))continue;
@@ -896,6 +903,7 @@ async function installTheme(config){
    if(el===layer||el===style||el.closest("#agy-dream-wallpaper-v2")||el.closest(externalPlugin))continue;
    const alreadyMarked=el.hasAttribute("data-agy-dream-protect")||el.hasAttribute("data-agy-dream-chrome")||el.hasAttribute("data-agy-dream-card")||el.hasAttribute("data-agy-dream-clear")||el.hasAttribute("data-agy-dream-surface");
    if(seen.has(el)&&alreadyMarked)continue;
+   if(area.title?.contains(el))continue;
    if(el.closest(".agy-user-bubble,[data-testid='user-message-bubble'],.agy-user-bubble-frame,[data-testid='user-input-step']"))continue;
    const composerHost=el.closest(".surface-composer,form");
    if(composerHost&&(!el.matches("div,section")||el===composerHost||el.matches(".surface-composer,.surface-composer-card")||el.closest("[data-agy-dream-surface]")))continue;
@@ -1002,8 +1010,7 @@ async function installTheme(config){
   next={...next,...Object.fromEntries(appearanceKeys.filter(k=>Object.hasOwn(latest,k)).map(k=>[k,latest[k]]))};
   const p=applyAppearance(next);
   document.querySelectorAll("#agy-dream-wallpaper-v2").forEach(el=>{if(el!==layer)el.remove();});
-  const region=document.querySelector(".agy-sheet")||root;
-  const r=region.getBoundingClientRect();
+  const {r}=wallpaperBounds();
   const factor=(r.width>0&&r.height>0&&image.naturalWidth>0&&image.naturalHeight>0)?(config.fit==="contain"?Math.min(r.width/image.naturalWidth,r.height/image.naturalHeight):Math.max(r.width/image.naturalWidth,r.height/image.naturalHeight))*(config.zoom??1):1;
   if(!crossfade){
    commitIncoming(config.image,p,factor,config);
@@ -1025,6 +1032,7 @@ async function installTheme(config){
      if(incoming!==inc)return;
      if(!canPresent())return;
      commitIncoming(next.image,p,factor,next);
+    geometry();
     };
    }catch{commitIncoming(config.image,p,factor,config);}
   }

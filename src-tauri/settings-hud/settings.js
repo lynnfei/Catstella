@@ -56,12 +56,58 @@
   let storeHeroSignature = null;
   let faceTimer = 0;
 
+  const systemDarkMq = window.matchMedia ? window.matchMedia("(prefers-color-scheme: dark)") : null;
+  let hudModePref = "auto";
   try {
     const savedMode = localStorage.getItem(MODE_KEY);
-    if (savedMode === "dark" || savedMode === "light") {
-      document.documentElement.dataset.mode = savedMode;
+    if (savedMode === "dark" || savedMode === "light" || savedMode === "auto") {
+      hudModePref = savedMode;
     }
   } catch {}
+
+  function resolveEffectiveHudMode(pref = hudModePref) {
+    if (pref === "dark" || pref === "light") return pref;
+    const skin = data?.skinStatus;
+    if (skin?.connected && skin.nativeThemeMode === "system" && (skin.nativeMode === "dark" || skin.nativeMode === "light")) {
+      return skin.nativeMode;
+    }
+    return systemDarkMq?.matches ? "dark" : "light";
+  }
+
+  function desiredHostThemeMode() {
+    return hudModePref === "auto" ? "system" : hudModePref;
+  }
+
+  function renderModeButton() {
+    const effective = resolveEffectiveHudMode(hudModePref);
+    document.documentElement.dataset.mode = effective;
+    const btn = $("#mode");
+    if (!btn) return;
+    btn.dataset.modePref = hudModePref;
+    if (hudModePref === "auto") {
+      btn.textContent = "◐";
+      btn.title = "明暗模式：自动（跟随系统）· 点击切浅色";
+      btn.setAttribute("aria-label", "明暗模式：自动（跟随系统）");
+    } else if (hudModePref === "light") {
+      btn.textContent = "☀";
+      btn.title = "明暗模式：浅色 · 点击切深色";
+      btn.setAttribute("aria-label", "明暗模式：浅色");
+    } else {
+      btn.textContent = "☾";
+      btn.title = "明暗模式：深色 · 点击切自动";
+      btn.setAttribute("aria-label", "明暗模式：深色");
+    }
+  }
+
+  renderModeButton();
+  systemDarkMq?.addEventListener?.("change", () => {
+    if (hudModePref !== "auto") return;
+    renderModeButton();
+    if (activePage === "skin") {
+      syncVeilControls();
+      renderThemeGallery(resolveActiveHostPreset());
+    }
+  });
 
   function say(txt) {
     if ($("#dockTxt") && txt) $("#dockTxt").title = $("#dockTxt").textContent = txt;
@@ -444,11 +490,12 @@
   }
 
   function renderSkinPage() {
-    const themeSig = (data.thirdPartyActive || "") + "|" + (data.skinStatus?.nativePreset || "") + "|" + (data.skinStatus?.nativePresetId || "") + "|" + (data.skinStatus?.reason || "") + "|" + (data.skinStatus?.nativeMode || "");
+    const themeSig = (data.thirdPartyActive || "") + "|" + (data.skinStatus?.nativePreset || "") + "|" + (data.skinStatus?.nativePresetId || "") + "|" + (data.skinStatus?.reason || "") + "|" + (data.skinStatus?.nativeMode || "") + "|" + (data.skinStatus?.nativeThemeMode || "") + "|" + (data.skinStatus?.nativeLightPreset || "") + "|" + (data.skinStatus?.nativeDarkPreset || "");
     if (renderedThemeActive !== themeSig) {
       renderAgyNativeThemes();
     } else {
       updateAgyModeBadge();
+      renderNativeSlotSelectors();
     }
     if (!agyNativeLoaded) void refreshLocalThemes(true);
     const s = data.settings || {};
@@ -1646,15 +1693,17 @@
 
   function syncHudModeFromHost() {
     const skin = data?.skinStatus || {};
-    if (!skin.connected) return;
-    const hostMode = skin.nativeMode === "dark" || skin.nativeMode === "light" ? skin.nativeMode : "";
-    if (!hostMode || hostMode === lastSyncedHostMode) return;
-    if (Date.now() < modeSyncLockUntil) return;
-    lastSyncedHostMode = hostMode;
-    if (document.documentElement.dataset.mode !== hostMode) {
-      document.documentElement.dataset.mode = hostMode;
-      try { localStorage.setItem(MODE_KEY, hostMode); } catch {}
+    if (!skin.connected) {
+      renderModeButton();
+      return;
     }
+    if (hudModePref === "auto") {
+      const hostMode = skin.nativeMode === "dark" || skin.nativeMode === "light" ? skin.nativeMode : "";
+      if (hostMode && skin.nativeThemeMode === "system" && Date.now() >= modeSyncLockUntil) {
+        lastSyncedHostMode = hostMode;
+      }
+    }
+    renderModeButton();
   }
 
   function render() {
@@ -1787,9 +1836,11 @@
       }
       result.textContent = "";
       const name = theme.label || theme.id;
+      const slotText = theme.mode === "light" ? "浅色" : "深色";
       $("#themePreviewHint").textContent = item.local ? "本地 CDP 主题仅预览图片，应用时会检查权限。"
-        : "「" + name + "」将通过调试连接打开反重力外观设置，切换到" +
-          (theme.mode === "light" ? "浅色" : "深色") + "并开启自动避让。原插件保持不变。";
+        : theme.mode !== resolveEffectiveHudMode()
+          ? `「${name}」将用于${slotText}槽位，保留当前明暗模式。原插件保持不变。`
+          : `「${name}」将通过调试连接应用${slotText}预设并开启自动避让。原插件保持不变。`;
       $("#themeViews").hidden = !!item.local;
       let frame = 0;
       function show(home) {
@@ -1824,11 +1875,22 @@
         clearTimeout(agyAutoSyncTimer);
         result.textContent = "正在等待反重力确认…";
         try {
-          const res = await api.host("agy-theme-apply", {plugin:theme.request.plugin,file:theme.file,revision:theme.revision});
+          const keepMode = theme.mode !== resolveEffectiveHudMode();
+          const res = await api.host("agy-theme-apply", {
+            plugin: theme.request.plugin,
+            file: theme.file,
+            revision: theme.revision,
+            keepMode,
+            desiredThemeMode: desiredHostThemeMode()
+          });
           if (!res?.ok) throw Error(res?.message || "未确认预设，请检查反重力外观设置");
           data = await api.get() || data;
           render();
-          if (previewSession === session) result.textContent = "反重力已选中「" + res.label + "」，已开启自动避让。";
+          if (previewSession === session) {
+            result.textContent = keepMode || res.keepMode
+              ? `已选中「${res.label}」写入${slotText}槽位${hudModePref === "auto" ? "（保持自动明暗）" : ""}。`
+              : `反重力已选中「${res.label}」，已开启自动避让。`;
+          }
         } catch (err) {
           if (previewSession === session) result.textContent = String(err?.message || err);
         } finally {
@@ -1918,7 +1980,7 @@
   function renderLocalThemes() {
     const active = data.thirdPartyActive || "";
     const hostPreset = resolveActiveHostPreset();
-    renderedThemeActive = active + "|" + (data.skinStatus?.nativePreset || "") + "|" + (data.skinStatus?.reason || "") + "|" + (data.skinStatus?.nativeMode || "");
+    renderedThemeActive = active + "|" + (data.skinStatus?.nativePreset || "") + "|" + (data.skinStatus?.nativePresetId || "") + "|" + (data.skinStatus?.reason || "") + "|" + (data.skinStatus?.nativeMode || "") + "|" + (data.skinStatus?.nativeThemeMode || "") + "|" + (data.skinStatus?.nativeLightPreset || "") + "|" + (data.skinStatus?.nativeDarkPreset || "");
     $("#themesDisable").hidden = !active && !data.settings?.thirdPartyTheme?.id;
     const node = $("#themesList");
     const cards = localThemes.map((theme) => {
@@ -2054,15 +2116,14 @@
 
   let agyNativeStatus = null;
   let agyNativeLoaded = false;
-  let agyNativeMode = "both";
+  // Always generate paired dark + light variants so switching color schemes never drops back to Default.
+  const agyNativeMode = "both";
   let agyNativeSlots = "home-chat";
   let agyReadVeil = true;
   let veilPercent = 68;
   let userSkinModePref = "";
   let agyAutoSyncTimer = 0;
   try {
-    const savedNativeMode = localStorage.getItem("catstella_agy_native_mode");
-    if (["dark", "light", "both"].includes(savedNativeMode)) agyNativeMode = savedNativeMode;
     const savedNativeSlots = localStorage.getItem("catstella_agy_native_slots");
     if (savedNativeSlots === "all") agyNativeSlots = "home-chat";
     else if (["home-chat", "home", "none"].includes(savedNativeSlots)) agyNativeSlots = savedNativeSlots;
@@ -2339,10 +2400,16 @@
     const hostPreset = resolveActiveHostPreset();
     const managed = agyNativeStatus?.managedThemes || [];
     list.replaceChildren();
+    const skin = data?.skinStatus || {};
+    const slotName = (slot) => String(slot === "light" ? (skin.nativeLightPreset || "") : (skin.nativeDarkPreset || "")).trim().toLowerCase();
     for (const item of managed) {
       const chip = document.createElement("span");
       chip.className = "agy-native-chip";
-      const isLive = Boolean(hostPreset.active && hostPreset.managed && (hostPreset.managed.label === item.label || hostPreset.managed.id === item.id));
+      const itemLabel = String(item.label || item.id || "").trim().toLowerCase();
+      const slotPreset = slotName(item.mode);
+      const isLive = slotPreset
+        ? slotPreset === itemLabel
+        : Boolean(hostPreset.active && hostPreset.managed && hostPreset.mode === item.mode && (hostPreset.managed.label === item.label || hostPreset.managed.id === item.id));
       chip.classList.toggle("is-live", isLive);
       const label = document.createElement("strong");
       label.textContent = item.label || item.id;
@@ -2370,7 +2437,105 @@
     const warning = $("#themeIssues");
     warning.hidden = !issues.length;
     warning.textContent = issues.slice(0,5).map(i => i.plugin + "/" + i.file + " " + i.reason).join("、");
+    renderNativeSlotSelectors();
     renderLocalThemes();
+  }
+
+  function buildSlotOptions(slot) {
+    const opts = [{
+      value: "default",
+      label: slot === "light" ? "默认浅色 (Default Light)" : "默认深色 (Default Dark)",
+      presetName: "",
+      payload: { target: "default", mode: slot }
+    }];
+    const managed = (agyNativeStatus?.managedThemes || []).filter((t) => t.mode === slot);
+    for (const item of managed) {
+      const name = (item.label || item.id || "").trim();
+      if (!name) continue;
+      opts.push({
+        value: `managed::${item.id}`,
+        label: `猫星 · ${name}`,
+        presetName: name,
+        payload: { target: "managed", id: item.id, label: name, mode: slot }
+      });
+    }
+    const others = agyNativeStatus?.otherThemePlugins || [];
+    for (const plug of others) {
+      for (const theme of plug.themes || []) {
+        if (theme.mode !== slot || !theme.file || !theme.revision) continue;
+        const name = (theme.label || theme.id || "").trim();
+        if (!name) continue;
+        opts.push({
+          value: `ext::${plug.dir}::${theme.file}`,
+          label: `${plug.name || plug.dir} · ${name}`,
+          presetName: name,
+          payload: { plugin: plug.dir, file: theme.file, revision: theme.revision }
+        });
+      }
+    }
+    return opts;
+  }
+
+  const slotOptionMap = { light: new Map(), dark: new Map() };
+
+  function renderNativeSlotSelectors() {
+    const skin = data?.skinStatus || {};
+    const connected = skin.connected === true;
+    const badge = $("#agyHostModeBadge");
+    const hint = $("#agySlotHint");
+    const hostTm = skin.nativeThemeMode;
+    const wantTm = desiredHostThemeMode();
+    if (badge) {
+      const hostTxt = !connected
+        ? "未连接调试端口"
+        : hostTm === "system"
+          ? "反重力：跟随系统"
+          : hostTm === "light"
+            ? "反重力：手动浅色"
+            : hostTm === "dark"
+              ? "反重力：手动深色"
+              : "反重力：已连接";
+      const mismatch = connected && hostTm && hostTm !== wantTm;
+      badge.textContent = hostTxt;
+      badge.dataset.override = String(Boolean(mismatch));
+      if (hint) {
+        hint.textContent = mismatch
+          ? "反重力当前处于手动明暗，在猫星切换预设或右上角明暗按钮将按猫星设置覆盖。"
+          : "分别指定系统浅色与深色时使用的反重力预设，切换时不打断自动明暗";
+      }
+    }
+    for (const [slot, selId, currentName] of [
+      ["light", "#agySlotLight", String(skin.nativeLightPreset || "").trim()],
+      ["dark", "#agySlotDark", String(skin.nativeDarkPreset || "").trim()]
+    ]) {
+      const sel = $(selId);
+      if (!sel) continue;
+      const opts = buildSlotOptions(slot);
+      slotOptionMap[slot].clear();
+      sel.replaceChildren();
+      let matchedValue = "default";
+      const normCurrent = currentName.toLowerCase();
+      for (const opt of opts) {
+        slotOptionMap[slot].set(opt.value, opt);
+        const el = document.createElement("option");
+        el.value = opt.value;
+        el.textContent = opt.label;
+        sel.append(el);
+        if (normCurrent && opt.presetName.toLowerCase() === normCurrent) {
+          matchedValue = opt.value;
+        }
+      }
+      if (normCurrent && matchedValue === "default") {
+        const customVal = `host::${currentName}`;
+        const el = document.createElement("option");
+        el.value = customVal;
+        el.textContent = `当前 · ${currentName}`;
+        sel.append(el);
+        matchedValue = customVal;
+      }
+      sel.value = matchedValue;
+      sel.disabled = !connected;
+    }
   }
 
   async function refreshPackRevertStatus() {
@@ -2534,6 +2699,22 @@
       if (!silent) {
         userSkinModePref = "native";
         try { localStorage.setItem("catstella_skin_mode", "native"); } catch {}
+        if (data?.skinStatus?.connected) {
+          await new Promise((r) => setTimeout(r, 180));
+          const applied = await api.host("agy-theme-apply", {
+            target: "managed",
+            label,
+            desiredThemeMode: desiredHostThemeMode()
+          }).catch(err => ({ok:false, message:err?.message}));
+          data = await api.get() || data;
+          if (!applied?.ok) {
+            renderAgyNativeThemes();
+            syncVeilControls();
+            say("原生预设已写入目录，但反重力未确认应用。");
+            agyMsg(applied?.message || "原生预设已写入目录，但反重力未确认应用。");
+            return;
+          }
+        }
       }
       renderAgyNativeThemes();
       syncVeilControls();
@@ -2576,7 +2757,6 @@
   }
 
   function bindAgyNativeThemes() {
-    setGroupActive("agyMode", agyNativeMode);
     setGroupActive("agySlots", agyNativeSlots);
     syncSwitchState($("#agyReadVeil"), agyReadVeil);
     $("#smartLight")?.addEventListener("change", async (e) => {
@@ -2626,13 +2806,13 @@
           // Request the host change before retiring the previous local selection.
           let appliedManaged = null;
           if (nextMode === "cdp" && hostPreset.active && connected) {
-            const rev = await api.host("agy-theme-apply", { target: "default" });
+            const rev = await api.host("agy-theme-apply", { target: "default", desiredThemeMode: desiredHostThemeMode() });
             if (!rev?.ok) throw Error(rev?.message || "未确认切回 Default");
           } else if (nextMode === "native" && connected) {
             if (!agyNativeStatus) await refreshAgyNativeThemes();
             if (agyNativeStatus?.managedThemes?.length) {
               const label = ($("#agyThemeLabel")?.value || "").trim();
-              const res = await api.host("agy-theme-apply", { target: "managed", label });
+              const res = await api.host("agy-theme-apply", { target: "managed", label, desiredThemeMode: desiredHostThemeMode() });
               if (!res?.ok) throw Error(res?.message || "反重力未确认原生预设");
               appliedManaged = res.label || label || "猫星原生预设";
             }
@@ -2665,15 +2845,6 @@
         } finally {
           card.disabled = false;
         }
-      });
-    });
-    $$('[data-group="agyMode"] .pill').forEach((btn) => {
-      btn.addEventListener("click", () => {
-        agyNativeMode = btn.dataset.val || "both";
-        try { localStorage.setItem("catstella_agy_native_mode", agyNativeMode); } catch {}
-        setGroupActive("agyMode", agyNativeMode);
-        syncVeilControls();
-        scheduleNativeThemeAutoSync();
       });
     });
     $$('[data-group="agySlots"] .pill').forEach((btn) => {
@@ -2992,22 +3163,62 @@
     });
 
     $("#mode").onclick = async () => {
-      const h = document.documentElement;
-      const next = h.dataset.mode === "dark" ? "light" : "dark";
-      h.dataset.mode = next;
-      lastSyncedHostMode = next;
+      const cycle = { auto: "light", light: "dark", dark: "auto" };
+      hudModePref = cycle[hudModePref] || "auto";
+      const targetHost = desiredHostThemeMode();
+      renderModeButton();
+      lastSyncedHostMode = resolveEffectiveHudMode(hudModePref);
       modeSyncLockUntil = Date.now() + 4500;
-      try { localStorage.setItem(MODE_KEY, next); } catch {}
-      if (activePage === "skin") { syncVeilControls(); renderThemeGallery(resolveActiveHostPreset()); }
+      try { localStorage.setItem(MODE_KEY, hudModePref); } catch {}
+      if (activePage === "skin") {
+        syncVeilControls();
+        renderNativeSlotSelectors();
+        renderThemeGallery(resolveActiveHostPreset());
+      }
       if (data?.skinStatus?.connected) {
-        const res = await api.host("agy-theme-apply", { target: "mode", mode: next }).catch(() => null);
+        const res = await api.host("agy-theme-apply", { target: "mode", mode: targetHost }).catch(() => null);
         if (res?.ok) {
-          say(next === "dark" ? "已同步切换猫星与反重力为深色模式" : "已同步切换猫星与反重力为浅色模式");
+          data = await api.get() || data;
+          render();
+          say(hudModePref === "auto"
+            ? "已切回自动明暗模式（猫星与反重力跟随系统）"
+            : hudModePref === "dark"
+              ? "已同步切换猫星与反重力为深色模式"
+              : "已同步切换猫星与反重力为浅色模式");
           return;
         }
       }
-      say(next === "dark" ? "已切换深色模式" : "已切换浅色模式");
+      say(hudModePref === "auto"
+        ? "已切回自动明暗模式（跟随系统）"
+        : hudModePref === "dark" ? "已切换深色模式" : "已切换浅色模式");
     };
+    for (const [slot, selId] of [["light", "#agySlotLight"], ["dark", "#agySlotDark"]]) {
+      $(selId)?.addEventListener("change", async (e) => {
+        const sel = e.target;
+        const picked = slotOptionMap[slot].get(sel.value);
+        if (!picked) return;
+        sel.disabled = true;
+        try {
+          const res = await api.host("agy-theme-apply", {
+            ...picked.payload,
+            keepMode: true,
+            desiredThemeMode: desiredHostThemeMode()
+          });
+          if (!res?.ok) throw Error(res?.message || "反重力未确认槽位预设");
+          data = await api.get() || data;
+          render();
+          const slotName = slot === "light" ? "浅色槽位" : "深色槽位";
+          const modeNote = hudModePref === "auto" ? "（保持自动明暗）" : "";
+          agyMsg(`已将${slotName}设为「${res.label || picked.label}」${modeNote}`);
+          say(`已更新${slotName}预设`);
+        } catch (err) {
+          agyMsg(String(err?.message || err));
+          renderNativeSlotSelectors();
+        } finally {
+          sel.disabled = data?.skinStatus?.connected !== true;
+        }
+      });
+    }
     $("#win-min").onclick = () => void api.command("settings-minimize");
     $("#win-close").onclick = () => void api.command("settings-close");
 

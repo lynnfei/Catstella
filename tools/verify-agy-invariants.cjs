@@ -20,9 +20,13 @@ async function main(){
   const chatImage=await page.locator('#agy-chat-inline-img').evaluate(n=>{const s=getComputedStyle(n);return{marked:n.hasAttribute('data-agy-native-wall-hidden'),opacity:s.opacity,visibility:s.visibility};});
   assert.deepEqual(chatImage,{marked:false,opacity:'1',visibility:'visible'},'inline AI reply images must stay untouched and visible');
   const titlebar=await page.locator('#agy-titlebar-spacer').evaluate(n=>{const s=getComputedStyle(n);return{marked:n.hasAttribute('data-agy-dream-clear'),bg:s.backgroundColor};});
-  assert.deepEqual(titlebar,{marked:true,bg:'rgba(0, 0, 0, 0)'},'opaque title-bar spacer must be cleared so the wallpaper reaches the title bar');
+  assert.deepEqual(titlebar,{marked:false,bg:'rgb(15, 19, 32)'},'keep the native dark title-bar spacer');
+  const wallRect=()=>page.locator('#agy-dream-wallpaper-v2').evaluate(el=>{
+    const r=el.getBoundingClientRect();return [r.top,r.bottom];
+  });
+  assert.deepEqual(await wallRect(),[46,760],'dark wallpaper starts below the title bar');
   const reserve=await page.locator('#agy-outside-reserve').evaluate(n=>{const s=getComputedStyle(n);return{marked:n.hasAttribute('data-agy-dream-clear'),bg:s.backgroundColor};});
-  assert.deepEqual(reserve,{marked:true,bg:'rgba(0, 0, 0, 0)'},'window-controls reserve outside .agy-sheet must also be cleared');
+  assert.deepEqual(reserve,{marked:false,bg:'rgb(24, 28, 44)'},'do not clear the window control reserve');
   const alpha=async()=>page.locator('.answer').evaluateAll(nodes=>nodes.map(n=>getComputedStyle(n).backgroundColor));
   assert.deepEqual(await alpha(),Array(3).fill('rgba(24, 18, 36, 0.22)'));
   assert.equal(await page.locator('[data-testid=user-message-bubble]').evaluate(n=>getComputedStyle(n).backgroundColor),'rgb(24, 18, 36)');
@@ -129,7 +133,7 @@ async function main(){
    return ['#m1','#m2','#m3'].map(s=>getComputedStyle(document.querySelector(s)).backgroundColor);
   });
   for(const bg of menuBgs)assert(bg!=='transparent'&&bg!=='rgba(0, 0, 0, 0)','nested model & thinking submenus must remain opaque-frosted, got '+bg);
-  // Light-mode CDP: titlebar must keep a frosted light surface (not raw wallpaper clash) and user message text must have no muddy dark drop-shadow.
+  // Nested light titlebar stays opaque and follows layout changes.
   await page.evaluate(async () => { await window.__agyDreamSkinV2?.destroy(); });
   await page.setContent('<body style="margin:0;background:#ffffff"><main id="root"><div class="h-full w-full"><div class="agy-shell"><section class="agy-sheet" style="position:relative;width:1000px;height:760px"><div id="tb-wrap" class="shrink-0" style="height:46px"><div class="flex @container/titlebar" style="height:42px">Title</div></div><div data-testid="user-message-bubble"><span id="u-text" data-quotable="true">Hello light mode</span></div></section></div></div></main></body>');
   await page.evaluate(installTheme, { ...config, themePreset: 'violet' });
@@ -145,12 +149,18 @@ async function main(){
     };
   });
   assert.equal(lightCheck.scheme, 'light');
-  assert(lightCheck.tbBg !== 'transparent' && lightCheck.tbBg !== 'rgba(0, 0, 0, 0)', 'light-mode titlebar must have frosted chrome surface, got ' + lightCheck.tbBg);
-  assert(String(lightCheck.tbBlur || '').includes('blur'), 'light-mode titlebar must apply backdrop blur, got ' + lightCheck.tbBlur);
+  assert.equal(lightCheck.tbBg,'rgb(243, 237, 252)');
+  assert.equal(lightCheck.tbBlur,'none');
+  assert.deepEqual(await wallRect(),[46,760]);
+  await page.locator('#tb-wrap').evaluate(el=>el.style.height='64px');
+  await page.waitForFunction(()=>document.querySelector('#agy-dream-wallpaper-v2').getBoundingClientRect().top===64,null,{timeout:2500});
+  assert.deepEqual(await wallRect(),[64,760],'resizing chrome preserves the bottom edge');
+  await page.locator('#tb-wrap').evaluate(el=>el.remove());
+  await page.waitForFunction(()=>document.querySelector('#agy-dream-wallpaper-v2').getBoundingClientRect().top===0,null,{timeout:2500});
   assert.equal(lightCheck.userShadow, 'none', 'light-mode user bubble text must not carry dark drop-shadow');
   assert.match(await page.locator('#u-text').evaluate(n=>getComputedStyle(n.parentElement).boxShadow),/0px 1px 3px/);
   assert.deepEqual(errors,[]);
-  console.log('PASS: AGY rounded role surfaces, nested menus, light-mode titlebar/text-shadow, alpha-only updates without layout/decode, streaming/reuse, rotation order and final rendered wallpaper.');
+  console.log('PASS: AGY rounded role surfaces, nested menus, light/dark titlebar isolation, resize and text-shadow, alpha-only updates without layout/decode, streaming/reuse, rotation order and final rendered wallpaper.');
  }finally{await browser.close();}
 }
 main().catch(e=>{console.error(e);process.exitCode=1;});

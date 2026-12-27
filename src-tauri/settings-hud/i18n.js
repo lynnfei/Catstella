@@ -1230,7 +1230,7 @@
       "随 Antigravity 自动启动 Catstella": "Start Catstella with Antigravity",
       "Windows 开机自动启动": "Start with Windows",
       "在 Antigravity 内按住快捷键划选，松手确认。Esc 或右键取消，按 S 可选设置。划入模型卡片自动读取分组，移到模型后右划或用方向键选强度。旧版宿主可手动读取。": "In Antigravity, hold the shortcut, point and release to select. Esc or right-click cancels. Press S for settings. Hover over the model card to load groups. Move right or use arrow keys to select effort. Older hosts support manual loading.",
-      "Catstella v0.9.0 · 作者 lynnfei · 原作 Monokumakuki (Antigravity Star Suite)": "Catstella v0.9.0 · By lynnfei · Based on Antigravity Star Suite by Monokumakuki",
+      "Catstella v0.9.1 · 作者 Ducula Youde · 原作 Monokumakuki (Antigravity Star Suite)": "Catstella v0.9.1 · By Ducula Youde · Based on Antigravity Star Suite by Monokumakuki",
       "SHA-256 校验安装": "Install with SHA-256 verification",
       "这组壁纸和配色在 Antigravity 里的沉浸感如何？": "How do these colors and wallpaper look in Antigravity?",
       "在角色目录新建一个文件夹。文件夹名以小写字母开头，可用小写字母、数字和短横线。放入 idle.png 或 frames/idle.webp 后刷新即可。": "Create a folder in the character directory. Start its name with a lowercase letter and use only lowercase letters, digits and hyphens. Add idle.png or frames/idle.webp, then refresh.",
@@ -1265,7 +1265,10 @@
       "恢复默认": "Restore defaults",
       "可用额度": "Available quota",
       "模型步骤与工具调用": "Model steps & tool calls",
-      "全部人类都会控猫猫的 · 壁纸包": "全部人类都会控猫猫的 · Wallpaper Pack",
+      "全部人类都会控猫猫的 · 壁纸包": "Everyone Loves Cats · Wallpaper Pack",
+      "森山白月": "Moriyama",
+      "原作：森山白月（B站 UID 2146089，授权 Catstella 使用与分发）": "Art by Moriyama (Bilibili UID 2146089). Licensed for use and distribution by Catstella.",
+      "角色原设：ZipZipPipe · AI 辅助 · Catstella 项目素材": "Character design by ZipZipPipe · AI-assisted · Catstella artwork",
       "深海星夜": "Deep Sea Starlight",
       "蓝色玻璃配色，壁纸透明度设为 75%。": "Blue glass palette with 75% wallpaper visibility.",
       "恢复星轨紫配色，壁纸透明度设为 88%。": "Restore Orbit Violet palette with 88% wallpaper visibility.",
@@ -1291,7 +1294,74 @@
       "独立配额池": "Dedicated quota pool",
       "宿主已断连 · 待重连": "Host offline · Reconnecting",
       "读数已过期 · 待更新": "Reading stale · Pending refresh",
-      "上次读取 · 待更新": "Last reading · Pending refresh"
+      "上次读取 · 待更新": "Last reading · Pending refresh",
+      "明暗模式：自动（跟随系统）· 点击切浅色": "Theme mode: Auto (Follow System) · Click for Light",
+      "明暗模式：自动（跟随系统）": "Theme mode: Auto (Follow System)",
+      "明暗模式：浅色 · 点击切深色": "Theme mode: Light · Click for Dark",
+      "明暗模式：浅色": "Theme mode: Light",
+      "明暗模式：深色 · 点击切自动": "Theme mode: Dark · Click for Auto",
+      "明暗模式：深色": "Theme mode: Dark",
+      "自动模式 · 深浅槽位预设": "Auto Mode · Light / Dark Slot Presets",
+      "分别指定系统浅色与深色时使用的反重力预设，切换时不打断自动明暗": "Choose separate Antigravity presets for Light and Dark without leaving Auto mode.",
+      "反重力当前处于手动明暗，在猫星切换预设或右上角明暗按钮将按猫星设置覆盖。": "Antigravity is locked to a manual mode. Changing presets or mode here will override it with Catstella's setting.",
+      "跟随系统": "Follow System",
+      "反重力：跟随系统": "Antigravity: Auto",
+      "反重力：手动浅色": "Antigravity: Manual Light",
+      "反重力：手动深色": "Antigravity: Manual Dark",
+      "反重力：已连接": "Antigravity: Connected",
+      "未连接调试端口": "Debug port offline",
+      "☀ 浅色时预设": "☀ Light Slot Preset",
+      "☾ 深色时预设": "☾ Dark Slot Preset",
+      "浅色槽位预设": "Light slot preset",
+      "深色槽位预设": "Dark slot preset",
+      "默认浅色 (Default Light)": "Default Light",
+      "默认深色 (Default Dark)": "Default Dark",
+      "已切回自动明暗模式（猫星与反重力跟随系统）": "Switched to Auto mode (Catstella & Antigravity follow system)",
+      "已切回自动明暗模式（跟随系统）": "Switched to Auto mode (follow system)",
+      "已更新浅色槽位预设": "Updated Light slot preset",
+      "已更新深色槽位预设": "Updated Dark slot preset",
+      "浅色槽位": "Light slot",
+      "深色槽位": "Dark slot",
+      "保持自动明暗": "Auto mode preserved",
+      "反重力未确认槽位预设": "Antigravity did not confirm the slot preset",
+      "双槽预设尚未就绪，请刷新后重试": "Both presets must be available. Refresh and try again.",
+      "正在切换，请稍候": "Switching themes. Please wait.",
+      "预设信息不完整": "Incomplete preset information.",
+      "请先在反重力打开设置 → 外观，再重试": "Open Settings → Appearance in Antigravity and try again.",
+      "未找到反重力外观页，请打开外观后重试": "Open Appearance in Antigravity and try again.",
+      "未找到反重力跟随系统模式按钮": "Antigravity’s System mode control is unavailable.",
+      "跟随系统模式未确认": "System mode was not confirmed.",
+      "无法确认当前明暗模式，未修改预设": "Could not verify the current mode. Presets are unchanged.",
+      "深浅模式切换未确认": "The mode change was not confirmed.",
+      "当前版本没有可用的外观预设选择器": "No preset selector is available in this version.",
+      "未能展开原生预设列表": "Could not open the preset list.",
+      "反重力未确认选中该预设，请核对外观设置": "Preset not confirmed. Check Appearance in Antigravity.",
+      "反重力未确认切换，已恢复原预设": "Switch not confirmed. Previous presets restored.",
+      "未能完整恢复预设，请检查反重力的深浅槽位和明暗模式": "Some changes could not be undone. Check both presets and the mode in Antigravity.",
+      "未连接反重力，请检查调试端口": "Antigravity is offline. Check the debug port.",
+      "未连接反重力": "Antigravity is offline.",
+      "未确认预设，请检查反重力外观设置": "Preset not confirmed. Check Appearance in Antigravity.",
+      "本地 CDP 主题仅预览图片，应用时会检查权限。": "Image preview only. Permissions are checked when you apply this local CDP theme.",
+      "未找到反重力默认预设，请在外观设置中手动切回 Default": "Choose Default manually in Antigravity’s Appearance settings.",
+      "未找到唯一可用的原生预设，请确认插件已在反重力中启用": "No unique preset found. Check that the plugin is enabled in Antigravity.",
+      "反重力已选中「{name}」，已开启自动避让。": "Antigravity selected “{name}”. Catstella will pause its skin automatically.",
+      "反重力已选中「{name}」，调节壁纸、配色与遮罩将实时热更新。": "Antigravity selected “{name}”. Changes to wallpaper, colors and overlay will apply live.",
+      "原生预设已写入目录，但反重力未确认应用。": "Preset files saved. Antigravity did not confirm activation.",
+      "「{name}」将用于浅色槽位，保留当前明暗模式。原插件保持不变。": "Use “{name}” for the light preset. Your current mode and the original plugin stay unchanged.",
+      "「{name}」将通过调试连接应用浅色预设并开启自动避让。原插件保持不变。": "Apply “{name}” as the light preset over the debug connection. Catstella will pause its skin and leave the plugin unchanged.",
+      "「{name}」将通过调试连接打开反重力外观设置，切换到浅色并开启自动避让。原插件保持不变。": "Apply “{name}” as the light preset over the debug connection. Catstella will pause its skin and leave the plugin unchanged.",
+      "已将浅色槽位设为「{name}」（保持自动明暗）": "“{name}” is now the light preset. Auto mode preserved.",
+      "已选中「{name}」写入浅色槽位（保持自动明暗）。": "Saved “{name}” as the light preset. Auto mode preserved.",
+      "已将浅色槽位设为「{name}」": "“{name}” is now the light preset. Current mode preserved.",
+      "已选中「{name}」写入浅色槽位。": "Saved “{name}” as the light preset. Current mode preserved.",
+      "「{name}」将用于深色槽位，保留当前明暗模式。原插件保持不变。": "Use “{name}” for the dark preset. Your current mode and the original plugin stay unchanged.",
+      "「{name}」将通过调试连接应用深色预设并开启自动避让。原插件保持不变。": "Apply “{name}” as the dark preset over the debug connection. Catstella will pause its skin and leave the plugin unchanged.",
+      "「{name}」将通过调试连接打开反重力外观设置，切换到深色并开启自动避让。原插件保持不变。": "Apply “{name}” as the dark preset over the debug connection. Catstella will pause its skin and leave the plugin unchanged.",
+      "已将深色槽位设为「{name}」（保持自动明暗）": "“{name}” is now the dark preset. Auto mode preserved.",
+      "已选中「{name}」写入深色槽位（保持自动明暗）。": "Saved “{name}” as the dark preset. Auto mode preserved.",
+      "已将深色槽位设为「{name}」": "“{name}” is now the dark preset. Current mode preserved.",
+      "已选中「{name}」写入深色槽位。": "Saved “{name}” as the dark preset. Current mode preserved.",
+      "写入槽位": "Target Slot"
     }
   }
   /* @locales-end */;
@@ -1310,12 +1380,31 @@
     return fallback ? LOCALES[fallback] : null;
   }
 
+  // Match complete messages before translating fragments. Keep plugin names verbatim.
+  const namedMessages = new WeakMap();
+  function withPresetName(messages, key) {
+    if (!key.includes("「")) return;
+    let templates = namedMessages.get(messages);
+    if (!templates) {
+      templates = Object.keys(messages).filter(k => k.includes("{name}"))
+        .map(k => [...k.split("{name}"), messages[k]]);
+      namedMessages.set(messages, templates);
+    }
+    for (const [start, end, translation] of templates) {
+      if (key.startsWith(start) && key.endsWith(end)) {
+        return translation.replace("{name}", () => key.slice(start.length, key.length - end.length));
+      }
+    }
+  }
+
   // Match complete UI strings first. Dynamic numbers and model names stay intact.
   function t(raw, targetLocale = locale) {
     const messages = resolveDict(targetLocale);
     if (!messages || !/[㐀-鿿]/.test(raw)) return raw;
     const key = raw.trim();
     if (Object.hasOwn(messages, key)) return raw.replace(key, () => messages[key]);
+    const named = withPresetName(messages, key);
+    if (named) return raw.replace(key, () => named);
     let text = key;
     if (/^en(?:-|$)/i.test(targetLocale)) {
       text = text

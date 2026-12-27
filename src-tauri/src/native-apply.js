@@ -4,7 +4,7 @@
 // so switching is instant, never flashes the Settings screen, and preserves System (Auto)
 // dark/light mode unless the user explicitly requested a mode override.
 // Strategy A (fallback): automate the Appearance UI and restore/close Settings if opened.
-async function applyNativePreset({ label, mode, builtin = false, modeOnly = false, explicitMode = false }) {
+async function applyNativePreset({ label, mode, builtin = false, modeOnly = false, explicitMode = false, keepMode = false, desiredThemeMode = null }) {
   const failure = message => ({ ok:false, message });
   const wait = async (read, ms=1300) => {
     const until = performance.now() + ms;
@@ -120,6 +120,11 @@ async function applyNativePreset({ label, mode, builtin = false, modeOnly = fals
     }
     return owners.dark.length === 1 && owners.light.length === 1 && owners.dark[0] === owners.light[0];
   };
+  const wantedThemeMode = ["system", "light", "dark"].includes(desiredThemeMode) ? desiredThemeMode : null;
+  const readHostThemeMode = (themeCtx) => {
+    const code = themeCtx?.themeModeProvider?.getState?.();
+    return code === 1 ? "system" : code === 2 ? "light" : code === 3 ? "dark" : activeMode();
+  };
   const trySilentApply = async () => {
     const host = findHostProviders();
     const themeCtx = host?.themeCtx;
@@ -132,12 +137,12 @@ async function applyNativePreset({ label, mode, builtin = false, modeOnly = fals
         const ok = !!(await wait(() => themeCtx.themeModeProvider.getState?.() === 1, 900));
         return { ok, changed: true, prevEnum };
       }
-      if (activeMode() === want && !explicitMode && !modeOnly) return { ok: true, changed: false };
+      if (activeMode() === want && !explicitMode && !modeOnly && !wantedThemeMode) return { ok: true, changed: false };
       const targetEnum = want === "dark" ? 3 : 2;
       const prevEnum = themeCtx.themeModeProvider.getState?.();
       if (prevEnum === targetEnum && activeMode() === want) return { ok: true, changed: false };
       themeCtx.themeModeProvider.pushUpdate(targetEnum);
-      const ok = !!(await wait(() => activeMode() === want, 900));
+      const ok = !!(await wait(() => activeMode() === want && themeCtx.themeModeProvider.getState?.() === targetEnum, 900));
       return { ok, changed: true, prevEnum };
     };
     const rollbackMode = info => {
@@ -147,18 +152,24 @@ async function applyNativePreset({ label, mode, builtin = false, modeOnly = fals
     };
     // After a provider write, a second UI attempt could hide a partial failure.
     let restorePreset;
-    const unconfirmed = () => {
+    const unconfirmed = async () => {
       if (!restorePreset) return null;
-      restorePreset();
-      return failure("反重力未确认切换，已尝试恢复原预设，请核对外观设置");
+      let restored = false;
+      try { restored = await restorePreset(); } catch {}
+      return failure(restored
+        ? "反重力未确认切换，已恢复原预设"
+        : "未能完整恢复预设，请检查反重力的深浅槽位和明暗模式");
     };
     const remember = (slots,modeRes) => {
+      // Reading the snapshots can itself fail after changing the host mode.
+      restorePreset = () => { rollbackMode(modeRes); return false; };
       const providers = [themeCtx.pluginThemeProvider,themeCtx.customThemeSeedsProvider];
       const snapshots = providers.map(p => ({...p.getState()}));
       const storage = host.storageService;
       const keys = slots.map(slot => "theme-preset-" + slot);
       const values = keys.map(k => storage.get(k));
-      restorePreset = () => {
+      const same = (a,b) => a === b || (a == null && b == null);
+      restorePreset = async () => {
         for (const [i,p] of providers.entries()) {
           try {
             const prev = {...p.getState()};
@@ -168,17 +179,23 @@ async function applyNativePreset({ label, mode, builtin = false, modeOnly = fals
         }
         for (const [i,key] of keys.entries()) {
           try {
-            if (values[i] == null) storage.remove?.(key);
+            if (same(storage.get(key),values[i])) continue;
+            if (values[i] == null && typeof storage.remove === "function") storage.remove(key);
             else storage.store(key,values[i]);
           } catch {}
         }
         rollbackMode(modeRes);
+        return !!(await wait(() =>
+          keys.every((key,i) => same(storage.get(key),values[i])) &&
+          providers.every((p,i) => slots.every(slot =>
+            JSON.stringify(p.getState()?.[slot]) === JSON.stringify(snapshots[i][slot]))) &&
+          (!modeRes.changed || themeCtx.themeModeProvider.getState?.() === modeRes.prevEnum), 900));
       };
     };
     try {
       if (modeOnly) {
         const res = await ensureSilentMode(targetMode);
-        if (res.ok) return { ok: true, mode: activeMode(), themeMode: targetMode, modeOnly: true, silent: true };
+        if (res.ok) return { ok: true, mode: activeMode(), themeMode: readHostThemeMode(themeCtx), modeOnly: true, silent: true };
         rollbackMode(res);
         return null;
       }
@@ -187,13 +204,15 @@ async function applyNativePreset({ label, mode, builtin = false, modeOnly = fals
       const curPlugin = themeCtx.pluginThemeProvider.getState?.() || {};
       const existingSample = curPlugin[activeMode()] || curPlugin.dark || curPlugin.light;
       if (builtin) {
-        const preserveAuto = !explicitMode && (mode === "current" || mode === "auto" || !mode);
-        const modeRes = preserveAuto ? { ok: true, changed: false } : await ensureSilentMode(targetMode);
+        const singleSlotOnly = keepMode && (mode === "dark" || mode === "light");
+        const preserveAuto = !explicitMode && !wantedThemeMode && (singleSlotOnly || mode === "current" || mode === "auto" || !mode);
+        const modeTarget = wantedThemeMode || targetMode;
+        const modeRes = preserveAuto ? { ok: true, changed: false } : await ensureSilentMode(modeTarget);
         if (!modeRes.ok) { rollbackMode(modeRes); return null; }
         const opposite = targetMode === "dark" ? "light" : "dark";
         const current = curPlugin[targetMode]?.preset;
-        const resetPair = preserveAuto && current && current === curPlugin[opposite]?.preset && paired(host,current);
-        const slots = resetPair ? [targetMode,opposite] : [targetMode];
+        const resetPair = !singleSlotOnly && (mode === "current" || mode === "auto" || !mode) && current && current === curPlugin[opposite]?.preset && paired(host,current);
+        const slots = singleSlotOnly ? [mode] : (resetPair ? [targetMode,opposite] : [targetMode]);
         const emptySeeds = buildProtoSeeds(existingSample, null);
         remember(slots,modeRes);
         for (const slot of slots) {
@@ -201,15 +220,21 @@ async function applyNativePreset({ label, mode, builtin = false, modeOnly = fals
           storage.store("theme-preset-" + slot, slot === "light" ? "Default Light" : "Default Dark");
         }
         const curActive = activeMode();
+        const affectsActive = slots.includes(curActive);
         const ok = await wait(() => {
           const st = themeCtx.pluginThemeProvider.getState?.();
-          return slots.every(slot => !String(st?.[slot]?.preset || "").trim()) && !hasPluginWall();
+          return slots.every(slot => !String(st?.[slot]?.preset || "").trim() &&
+            isDefaultText(storage.get("theme-preset-" + slot))) && (!affectsActive || !hasPluginWall());
         }, 1000);
         if (ok) return {
           ok: true,
-          label: curActive === "light" ? "Default Light" : "Default Dark",
+          label: (singleSlotOnly ? mode : curActive) === "light" ? "Default Light" : "Default Dark",
           mode: curActive,
+          slot: singleSlotOnly ? mode : curActive,
+          themeMode: readHostThemeMode(themeCtx),
           builtin: true,
+          keepMode: singleSlotOnly,
+          dual: !!resetPair,
           silent: true
         };
         return unconfirmed();
@@ -231,28 +256,34 @@ async function applyNativePreset({ label, mode, builtin = false, modeOnly = fals
       const hasUniqueDark = byMode.dark.length === 1;
       const hasUniqueLight = byMode.light.length === 1;
       const samePair = hasUniqueDark && hasUniqueLight && paired(host,chosenLabel);
-      if (!explicitMode && samePair) {
+      if (!explicitMode && !keepMode && samePair) {
+        const modeRes = wantedThemeMode ? await ensureSilentMode(wantedThemeMode) : { ok: true, changed: false };
+        if (!modeRes.ok) { rollbackMode(modeRes); return null; }
         const darkProto = buildProtoSeeds(existingSample, byMode.dark[0]);
         const lightProto = buildProtoSeeds(existingSample, byMode.light[0]);
         const curSeeds = themeCtx.customThemeSeedsProvider.getState?.() || {};
-        remember(["dark","light"]);
+        remember(["dark","light"], modeRes);
         themeCtx.pluginThemeProvider.pushUpdate({ ...curPlugin, dark: darkProto, light: lightProto });
         themeCtx.customThemeSeedsProvider.pushUpdate({ ...curSeeds, dark: darkProto, light: lightProto });
         storage.store("theme-preset-dark", byMode.dark[0].label);
         storage.store("theme-preset-light", byMode.light[0].label);
         const ok = await wait(() => {
           const st = themeCtx.pluginThemeProvider.getState?.();
-          return ["dark","light"].every(slot => String(st?.[slot]?.preset || "").trim() === chosenLabel);
+          return ["dark","light"].every(slot => String(st?.[slot]?.preset || "").trim() === chosenLabel &&
+            storage.get("theme-preset-" + slot) === byMode[slot][0].label);
         }, 1200);
-        if (ok) return { ok: true, label: chosenLabel, mode: activeMode(), builtin: false, silent: true, dual: true };
+        if (ok) return { ok: true, label: chosenLabel, mode: activeMode(), themeMode: readHostThemeMode(themeCtx), builtin: false, silent: true, dual: true };
         return unconfirmed();
       }
+      // A managed pair must not silently degrade into an update of just one slot.
+      if (mode === "current" && !keepMode) return failure("双槽预设尚未就绪，请刷新后重试");
       const slotMode = targetMode;
       const matches = byMode[slotMode] || [];
       if (matches.length !== 1) return null;
       const match = matches[0];
-      const needModeChange = activeMode() !== slotMode;
-      const modeRes = needModeChange ? await ensureSilentMode(slotMode) : { ok: true, changed: false };
+      const modeRes = wantedThemeMode
+        ? await ensureSilentMode(wantedThemeMode)
+        : (keepMode || activeMode() === slotMode ? { ok: true, changed: false } : await ensureSilentMode(slotMode));
       if (!modeRes.ok) { rollbackMode(modeRes); return null; }
       const proto = buildProtoSeeds(existingSample, match);
       const curSeeds = themeCtx.customThemeSeedsProvider.getState?.() || {};
@@ -262,9 +293,20 @@ async function applyNativePreset({ label, mode, builtin = false, modeOnly = fals
       storage.store("theme-preset-" + slotMode, match.label);
       const ok = await wait(() => {
         const st = themeCtx.pluginThemeProvider.getState?.();
-        return String(st?.[slotMode]?.preset || "").trim() === match.label && activeMode() === slotMode;
+        const presetOk = String(st?.[slotMode]?.preset || "").trim() === match.label;
+        if (!presetOk || storage.get("theme-preset-" + slotMode) !== match.label) return false;
+        return keepMode || wantedThemeMode ? true : activeMode() === slotMode;
       }, 1200);
-      if (ok) return { ok: true, label: match.label, mode: slotMode, builtin: false, silent: true };
+      if (ok) return {
+        ok: true,
+        label: match.label,
+        mode: activeMode(),
+        slot: slotMode,
+        themeMode: readHostThemeMode(themeCtx),
+        builtin: false,
+        keepMode: !!keepMode || activeMode() !== slotMode,
+        silent: true
+      };
       return unconfirmed();
     } catch {
       return unconfirmed();
@@ -283,9 +325,13 @@ async function applyNativePreset({ label, mode, builtin = false, modeOnly = fals
   }
   if (builtin) {
     let confirmedDefault = false;
+    let modeMatches = true;
     try {
       const host = findHostProviders();
       const hasHostState = Boolean(host?.themeCtx?.pluginThemeProvider?.getState);
+      if (wantedThemeMode && host?.themeCtx?.themeModeProvider?.getState) {
+        modeMatches = readHostThemeMode(host.themeCtx) === wantedThemeMode;
+      }
       const ptState = host?.themeCtx?.pluginThemeProvider?.getState?.() || {};
       const curSlot = targetMode === "system" ? activeMode() : targetMode;
       const ptPreset = String(ptState?.[curSlot]?.preset || "").trim();
@@ -299,8 +345,9 @@ async function applyNativePreset({ label, mode, builtin = false, modeOnly = fals
         confirmedDefault = isDefaultText(currentValue());
       }
     } catch {}
-    if (!hasPluginWall() && confirmedDefault && (!trigger() || isDefaultText(currentValue()))) {
-      return { ok:true, label:"Default", mode:activeMode(), builtin:true, alreadyDefault:true };
+    const affectsCurrent = !keepMode || targetMode === activeMode();
+    if (modeMatches && (!affectsCurrent || !hasPluginWall()) && confirmedDefault && (!trigger() || isDefaultText(currentValue()))) {
+      return { ok:true, label: targetMode === "light" ? "Default Light" : "Default Dark", mode:activeMode(), slot: targetMode, themeMode: wantedThemeMode || activeMode(), builtin:true, keepMode: !!keepMode, alreadyDefault:true };
     }
   }
   window.__catstellaSelectingTheme = true;
@@ -316,6 +363,9 @@ async function applyNativePreset({ label, mode, builtin = false, modeOnly = fals
       return silentRes;
     }
 
+    // The Appearance UI cannot atomically confirm both sides of a managed pair.
+    if (!builtin && !modeOnly && mode === "current" && !keepMode)
+      return failure("双槽预设尚未就绪，请刷新后重试");
     // Strategy A (fallback): automate Settings -> Appearance UI, then auto-close Settings if we opened it.
     if (!(modeOnly ? modeButtons() : trigger()) && !nav()) {
       const settings = unique('[data-testid="settings-button"]');
@@ -340,17 +390,27 @@ async function applyNativePreset({ label, mode, builtin = false, modeOnly = fals
       applied = true;
       return { ok:true, mode:activeMode(), themeMode:"system", modeOnly:true };
     }
-    if (activeMode() !== targetMode || (modeOnly && modeButtons()?.[targetMode]?.getAttribute("aria-pressed") !== "true")) {
+    // Work on a visible inactive selector directly. Never force the host into
+    // that slot just to reveal a control, especially while following System.
+    const readMode = () => {
+      const modes = modeButtons();
+      return modes?.old && ["system","light","dark"].find(k => modes[k] === modes.old);
+    };
+    const originalMode = readMode();
+    const desired = modeOnly ? targetMode : wantedThemeMode || (keepMode ? originalMode : null);
+    if (keepMode && !originalMode) return failure("无法确认当前明暗模式，未修改预设");
+    if (desired ? originalMode !== desired : activeMode() !== targetMode) {
       const modes = await wait(modeButtons);
-      if (!modes?.old || modes[targetMode].disabled) return failure("请先将反重力切到"+(targetMode==="light"?"浅色":"深色")+"模式");
+      const next = desired || targetMode;
+      if (!modes?.old || !modes[next] || modes[next].disabled) return failure("无法确认当前明暗模式，未修改预设");
       restore = modes.old;
-      modes[targetMode].click();
-      if (!await wait(()=>activeMode()===targetMode && (!modeOnly || modeButtons()?.[targetMode]?.getAttribute("aria-pressed")==="true")))
+      modes[next].click();
+      if (!await wait(()=>readMode()===next && (next==="system" || activeMode()===next)))
         return failure("深浅模式切换未确认");
     }
     if (modeOnly) {
       applied = true;
-      return { ok:true, mode:targetMode, modeOnly:true };
+      return { ok:true, mode:targetMode, themeMode:targetMode, modeOnly:true };
     }
     const button = await wait(trigger);
     if (!button || button.disabled) return failure("当前版本没有可用的外观预设选择器");
@@ -385,10 +445,12 @@ async function applyNativePreset({ label, mode, builtin = false, modeOnly = fals
     } else if (builtin) {
       chosenLabel = currentValue() || "Default";
     }
-    if (!await wait(()=>selected(chosenLabel) && activeMode()===targetMode && trigger()?.getAttribute("aria-expanded")!=="true",1800))
+    if (!await wait(()=>selected(chosenLabel) && (desired ? readMode()===desired : activeMode()===targetMode) &&
+        trigger()?.getAttribute("aria-expanded")!=="true",1800))
       return failure("反重力未确认选中该预设，请核对外观设置");
     applied = true;
-    return {ok:true,label:chosenLabel,mode:targetMode,builtin};
+    return {ok:true,label:chosenLabel,mode:activeMode(),slot:targetMode,themeMode:readMode(),
+      keepMode:!!keepMode || activeMode()!==targetMode,builtin};
   } finally {
     if (opened?.isConnected && opened.getAttribute("aria-expanded")==="true") {
       opened.dispatchEvent(new KeyboardEvent("keydown",{key:"Escape",bubbles:true}));

@@ -78,11 +78,36 @@ const root = path.join(__dirname, '..', 'src-tauri');
       localStorage.setItem("theme-preset-dark","Aurora");
       localStorage.setItem("jetski.pluginThemePresetCache.v1",JSON.stringify({dark:{name:"Aurora"}}));
     });
-    assert.deepEqual((await page.evaluate(inspect)).nativePreset,{mode:'dark',name:'Aurora',id:'Aurora',plugin:null,active:true,lit:false});
+    assert.deepEqual((await page.evaluate(inspect)).nativePreset,{mode:'dark',themeMode:null,lightPreset:'',darkPreset:'Aurora',name:'Aurora',id:'Aurora',plugin:null,active:true,lit:false});
     const toLight = await page.evaluate(() => applyNativePreset({ mode: 'light', modeOnly: true }));
     assert.equal(toLight.ok, true);
     assert.equal(toLight.mode, 'light');
     assert.equal(await page.evaluate(() => document.body.classList.contains('dark')), false);
+    // Both controls are visible without a provider. Editing dark must not switch out of light.
+    const fallbackSlot = await page.evaluate(() => applyNativePreset({
+      mode:'dark', builtin:true, keepMode:true, desiredThemeMode:'light'
+    }));
+    assert.equal(fallbackSlot.ok,true);
+    assert.equal(fallbackSlot.mode,'light');
+    assert.equal(fallbackSlot.slot,'dark');
+    assert.equal(fallbackSlot.keepMode,true);
+    assert.equal(await page.evaluate(()=>document.body.classList.contains('dark')),false);
+    assert.equal(await page.locator('#dropdown-value-1').textContent(),'Default Dark');
+    await page.evaluate(()=>{
+      const group=document.querySelector('#theme [data-slot]');
+      const sys=document.createElement('button');
+      sys.textContent='computer';sys.setAttribute('aria-pressed','true');
+      group.querySelector('button').setAttribute('aria-pressed','false');
+      group.append(sys);
+    });
+    const autoFallback = await page.evaluate(()=>applyNativePreset({
+      mode:'dark',label:'Aurora',keepMode:true,desiredThemeMode:'system'
+    }));
+    assert.equal(autoFallback.ok,true);
+    assert.equal(autoFallback.themeMode,'system');
+    assert.equal(autoFallback.mode,'light');
+    await page.evaluate(()=>document.querySelector('#theme button:last-child').remove());
+    await page.evaluate(()=>document.querySelector('#theme button').setAttribute('aria-pressed','true'));
     const backDark = await page.evaluate(() => applyNativePreset({ mode: 'dark', modeOnly: true }));
     assert.equal(backDark.ok, true);
     assert.equal(await page.evaluate(() => document.body.classList.contains('dark')), true);
@@ -105,7 +130,7 @@ const root = path.join(__dirname, '..', 'src-tauri');
           getState: () => modeState,
           pushUpdate: next => {
             modeState = next;
-            if (next === 3) document.body.classList.add("dark");
+            if (next === 3 || next === 1) document.body.classList.add("dark"); // Synthetic OS preference is dark.
             else if (next === 2) document.body.classList.remove("dark");
           }
         },
@@ -163,6 +188,34 @@ const root = path.join(__dirname, '..', 'src-tauri');
       window.__getModeState = () => modeState;
       window.__getPluginTheme = () => pluginTheme;
     });
+    // The initial store has no keys and exposes get/store only. The second write fails.
+    const failedPair = await page.evaluate(async()=>{
+      const storage=document.getElementById('root')['__reactContainer$test'].child.memoizedProps.value.core.storageService;
+      const write=storage.store;
+      storage.store=(key,value)=>{
+        if(key==='theme-preset-light' && value==='Aurora') throw Error('second slot failed');
+        write(key,value);
+      };
+      try {
+        const result=await applyNativePreset({mode:'current',label:'Aurora',desiredThemeMode:'light'});
+        return {ok:result.ok,mode:__getModeState(),dark:storage.get('theme-preset-dark')??null,
+          light:storage.get('theme-preset-light')??null,preset:__getPluginTheme().dark.preset||''};
+      } finally { storage.store=write; }
+    });
+    assert.deepEqual(failedPair,{ok:false,mode:1,dark:null,light:null,preset:''});
+    assert.equal(await page.evaluate(()=>document.body.classList.contains('dark')),true);
+    const dirty = await page.evaluate(async()=>{
+      const storage=window.__catstellaHostThemeProviders.storageService;
+      const write=storage.store;
+      storage.store=(key,value)=>{
+        if(key==='theme-preset-light' && value==='Aurora') throw Error('second slot failed');
+        if(value!=null)write(key,value); // Cannot remove the first write.
+      };
+      try { return await applyNativePreset({mode:'current',label:'Aurora'}); }
+      finally { storage.store=write; write('theme-preset-dark',undefined); }
+    });
+    assert.equal(dirty.ok,false);
+    assert.match(dirty.message,/未能完整恢复/);
     const silentApply = await apply("Aurora");
     assert.equal(silentApply.ok, true);
     assert.equal(silentApply.silent, true);
@@ -173,7 +226,7 @@ const root = path.join(__dirname, '..', 'src-tauri');
     assert.equal(await page.evaluate(() => window.__getPluginTheme().dark.preset), "Aurora");
     assert.equal(await page.evaluate(() => window.__getPluginTheme().light.preset), "Aurora");
     // INSPECT_SKIN_JS detects pluginThemeProvider preset even with empty localStorage and no wallpaper img!
-    assert.deepEqual((await page.evaluate(inspect)).nativePreset, { mode: 'dark', name: 'Aurora', id: 'Aurora', plugin: null, active: true, lit: false });
+    assert.deepEqual((await page.evaluate(inspect)).nativePreset, { mode: 'dark', themeMode: 'system', lightPreset: 'Aurora', darkPreset: 'Aurora', name: 'Aurora', id: 'Aurora', plugin: null, active: true, lit: false });
 
     // Reverting to Default with mode:'current' also preserves System (Auto) mode (1) and clears both slots!
     const silentDefault = await page.evaluate(() => applyNativePreset({ label: 'Default', mode: 'current', builtin: true }));
@@ -203,6 +256,36 @@ const root = path.join(__dirname, '..', 'src-tauri');
     assert.equal(silentSystem.ok, true);
     assert.equal(silentSystem.silent, true);
     assert.equal(await page.evaluate(() => window.__getModeState()), 1);
+
+    // Slot-only write (keepMode: true): set Light slot while staying in Dark + Auto (1)
+    const slotLightOnly = await page.evaluate(() => applyNativePreset({ label: 'Aurora', mode: 'light', keepMode: true, desiredThemeMode: 'system' }));
+    assert.equal(slotLightOnly.ok, true);
+    assert.equal(slotLightOnly.silent, true);
+    assert.equal(slotLightOnly.keepMode, true);
+    assert.equal(slotLightOnly.slot, 'light');
+    assert.equal(await page.evaluate(() => window.__getModeState()), 1);
+    assert.equal(await page.evaluate(() => document.body.classList.contains('dark')), true);
+    assert.equal(await page.evaluate(() => window.__getPluginTheme().light.preset), 'Aurora');
+    assert.equal(await page.evaluate(() => window.__getPluginTheme().dark.preset || ''), '');
+
+    // If user manually locked Antigravity to Dark (3), Catstella's desiredThemeMode:'system' overrides it back to Auto (1)
+    await page.evaluate(() => window.__catstellaHostThemeProviders.themeCtx.themeModeProvider.pushUpdate(3));
+    assert.equal(await page.evaluate(() => window.__getModeState()), 3);
+    const overrideToAuto = await page.evaluate(() => applyNativePreset({ label: 'Aurora', mode: 'dark', keepMode: true, desiredThemeMode: 'system' }));
+    assert.equal(overrideToAuto.ok, true);
+    assert.equal(overrideToAuto.themeMode, 'system');
+    assert.equal(await page.evaluate(() => window.__getModeState()), 1);
+    assert.equal(await page.evaluate(() => window.__getPluginTheme().dark.preset), 'Aurora');
+    assert.equal(await page.evaluate(() => window.__getPluginTheme().light.preset), 'Aurora');
+
+    // Slot-only Default reset clears ONLY the Light slot while preserving Dark slot & Auto mode (1)
+    const resetLightOnly = await page.evaluate(() => applyNativePreset({ label: 'Default', mode: 'light', builtin: true, keepMode: true, desiredThemeMode: 'system' }));
+    assert.equal(resetLightOnly.ok, true);
+    assert.equal(resetLightOnly.keepMode, true);
+    assert.equal(await page.evaluate(() => window.__getModeState()), 1);
+    assert.equal(await page.evaluate(() => window.__getPluginTheme().light.preset || ''), '');
+    assert.equal(await page.evaluate(() => window.__getPluginTheme().dark.preset), 'Aurora');
+    await page.evaluate(() => applyNativePreset({ label: 'Default', mode: 'dark', builtin: true, keepMode: true }));
 
     // Equal labels in unrelated plugins are not a dual-mode preset.
     await page.evaluate(()=>{

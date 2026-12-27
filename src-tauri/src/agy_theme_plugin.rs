@@ -1282,16 +1282,6 @@ where
         .filter_map(|e| e.file_name().to_str().map(str::to_string))
         .filter(|n| n.ends_with(".json"))
         .collect();
-    let new_files: Vec<String> = modes
-        .iter()
-        .map(|m| {
-            if modes.len() == 2 {
-                format!("{base_id}-{m}.json")
-            } else {
-                format!("{base_id}.json")
-            }
-        })
-        .collect();
 
     // Never overwrite or silently adopt foreign/untracked theme files of the same name.
     let owned_themes_ci: BTreeSet<String> = owned_themes.iter().map(|s| s.to_ascii_lowercase()).collect();
@@ -1299,6 +1289,45 @@ where
         .iter()
         .filter_map(|s| normalize_asset_ref_key(s))
         .collect();
+    let has_paired_files = copy.is_none()
+        && (owned_themes_ci.contains(&format!("{base_id}-dark.json").to_ascii_lowercase())
+            || owned_themes_ci.contains(&format!("{base_id}-light.json").to_ascii_lowercase()));
+    let existing_single_doc: Option<(String, Value)> = if copy.is_none()
+        && owned_themes_ci.contains(&format!("{base_id}.json").to_ascii_lowercase())
+    {
+        fs::read_to_string(themes_dir.join(format!("{base_id}.json")))
+            .ok()
+            .and_then(|raw| serde_json::from_str::<Value>(&raw).ok())
+            .and_then(|doc| {
+                let m = doc["mode"].as_str()?.to_ascii_lowercase();
+                if m == "dark" || m == "light" { Some((m, doc)) } else { None }
+            })
+    } else {
+        None
+    };
+    let migrated_sibling: Option<(String, Value)> = if modes.len() == 1 {
+        existing_single_doc.filter(|(m, _)| m != modes[0])
+    } else {
+        None
+    };
+    let use_mode_suffix = modes.len() == 2 || has_paired_files || migrated_sibling.is_some();
+
+    let mut new_files: Vec<String> = modes
+        .iter()
+        .map(|m| {
+            if use_mode_suffix {
+                format!("{base_id}-{m}.json")
+            } else {
+                format!("{base_id}.json")
+            }
+        })
+        .collect();
+    if let Some((ref old_mode, _)) = migrated_sibling {
+        let migrated_file = format!("{base_id}-{old_mode}.json");
+        if !new_files.iter().any(|f| f.eq_ignore_ascii_case(&migrated_file)) {
+            new_files.push(migrated_file);
+        }
+    }
     for file_name in &new_files {
         let target = themes_dir.join(file_name);
         if fs::symlink_metadata(&target).is_ok()
@@ -1370,6 +1399,11 @@ where
             slots.push(("chatColumn", req.chat_column_wallpaper.as_deref(),
                 copy.and_then(|c| c.column_opacity).or(chat_op)));
         }
+        let asset_prefix = if use_mode_suffix && modes.len() == 1 {
+            format!("{base_id}-{}", modes[0])
+        } else {
+            base_id.clone()
+        };
         for (slot, opt_id, opt_opacity) in slots {
             let Some(opacity) = opt_opacity else {
                 continue;
@@ -1381,12 +1415,12 @@ where
                 let (mime, bytes) = raster_for_slot(&source.dir, &source.doc, slot)
                     .ok_or_else(|| format!("{slot} 壁纸无法安全读取，请设为 0% 或检查原插件"))?;
                 let ext = match mime { "image/png"=>"png", "image/jpeg"=>"jpg", _=>"webp" };
-                let filename = format!("{base_id}-{slot}.{ext}");
+                let filename = format!("{asset_prefix}-{slot}.{ext}");
                 fs::write(stage_assets.join(&filename), bytes).map_err(|e| e.to_string())?;
                 format!("assets/{filename}")
             } else {
                 let wall = find_wallpaper(walls, wid).ok_or_else(|| format!("找不到选中的壁纸: {wid}"))?;
-                prepare_wallpaper_asset(wall, &stage_assets, slot, &base_id, req.prefer_animated_webp, &mut notes)?
+                prepare_wallpaper_asset(wall, &stage_assets, slot, &asset_prefix, req.prefer_animated_webp, &mut notes)?
             };
             let live_asset = plugin_dir.join(&rel_src);
             let rel_norm = normalize_asset_ref_key(&rel_src).unwrap_or_else(|| rel_src.to_ascii_lowercase());
@@ -1409,8 +1443,31 @@ where
         }
 
         let mut staged_theme_files: Vec<(String, PathBuf, Value)> = Vec::new();
+        if let Some((ref old_mode, ref old_doc)) = migrated_sibling {
+            let mut preserved = old_doc.clone();
+            let preserved_id = format!("{base_id}-{old_mode}");
+            if let Some(obj) = preserved.as_object_mut() {
+                obj.insert("id".into(), json!(preserved_id));
+            }
+            let bytes = serde_json::to_vec_pretty(&preserved).map_err(|e| e.to_string())?;
+            if bytes.len() <= MAX_THEME_JSON_BYTES {
+                let file_name = format!("{preserved_id}.json");
+                let staged_path = stage_themes.join(&file_name);
+                fs::write(&staged_path, bytes).map_err(|e| format!("无法保留既有模式主题: {e}"))?;
+                staged_theme_files.push((
+                    file_name,
+                    staged_path,
+                    json!({
+                        "id": preserved_id,
+                        "label": preserved["label"].as_str().unwrap_or(&label),
+                        "mode": old_mode,
+                        "path": themes_dir.join(format!("{preserved_id}.json")).to_string_lossy()
+                    }),
+                ));
+            }
+        }
         for mode in &modes {
-            let id = if modes.len() == 2 {
+            let id = if use_mode_suffix {
                 format!("{base_id}-{mode}")
             } else {
                 base_id.clone()
@@ -1496,12 +1553,12 @@ where
     for (file_name, _, _) in &staged_theme_files {
         next_owned_themes.insert(file_name.clone());
     }
-    // When switching the same base_id between single-mode (`foo.json`) and paired dark+light
-    // (`foo-dark.json` + `foo-light.json`), clean up stale Catstella-owned sibling files only.
-    let stale_siblings: Vec<String> = if modes.len() == 2 {
+    // Only retire the legacy single-mode file (`foo.json`) once paired `-dark.json` / `-light.json`
+    // files are in use; never delete the opposite mode's theme file during a single-mode sync.
+    let stale_siblings: Vec<String> = if use_mode_suffix {
         vec![format!("{base_id}.json")]
     } else {
-        vec![format!("{base_id}-dark.json"), format!("{base_id}-light.json")]
+        Vec::new()
     }
     .into_iter()
     .filter(|f| copy.is_none() && owned_themes.contains(f) && !staged_theme_files.iter().any(|(nf, _, _)| nf == f))
@@ -2059,6 +2116,21 @@ pub fn export_managed_zip(plugins_root: &Path, out_dir: &Path) -> Result<PathBuf
 }
 
 pub fn native_choice(root: &Path, p: &Value) -> Result<Value, String> {
+    let keep_mode = p["keepMode"] == true;
+    let desired_theme_mode = match p["desiredThemeMode"].as_str() {
+        Some("system") => Some("system"),
+        Some("light") => Some("light"),
+        Some("dark") => Some("dark"),
+        _ => None,
+    };
+    let attach_mode_opts = |out: &mut Value| {
+        if keep_mode {
+            out["keepMode"] = json!(true);
+        }
+        if let Some(dm) = desired_theme_mode {
+            out["desiredThemeMode"] = json!(dm);
+        }
+    };
     if let Some(target) = p["target"].as_str() {
         if target == "mode" {
             let mode = match p["mode"].as_str() {
@@ -2075,7 +2147,9 @@ pub fn native_choice(root: &Path, p: &Value) -> Result<Value, String> {
                 Some("light") => "light",
                 _ => "current",
             };
-            return Ok(json!({"builtin": true, "mode": mode, "label": "Default"}));
+            let mut out = json!({"builtin": true, "mode": mode, "label": "Default"});
+            attach_mode_opts(&mut out);
+            return Ok(out);
         }
         if target == "managed" {
             let status = scan_status(root);
@@ -2117,7 +2191,7 @@ pub fn native_choice(root: &Path, p: &Value) -> Result<Value, String> {
         }
             let has_dark = pool.iter().any(|t| t["label"].as_str().is_some_and(|l| l.trim().eq_ignore_ascii_case(chosen_label)) && t["mode"] == "dark");
             let has_light = pool.iter().any(|t| t["label"].as_str().is_some_and(|l| l.trim().eq_ignore_ascii_case(chosen_label)) && t["mode"] == "light");
-            let chosen_mode = if explicit_mode && matches!(want_mode.as_str(), "dark" | "light")
+            let chosen_mode = if (explicit_mode || keep_mode) && matches!(want_mode.as_str(), "dark" | "light")
                 && ((want_mode == "dark" && has_dark) || (want_mode == "light" && has_light)) {
                 want_mode.as_str()
             } else if has_dark && has_light {
@@ -2127,6 +2201,7 @@ pub fn native_choice(root: &Path, p: &Value) -> Result<Value, String> {
             };
             let mut out = json!({"builtin": false, "mode": chosen_mode, "label": chosen_label});
             if explicit_mode { out["explicitMode"] = json!(true); }
+            attach_mode_opts(&mut out);
             return Ok(out);
         }
         return Err("未知原生预设目标".into());
@@ -2157,7 +2232,9 @@ pub fn native_choice(root: &Path, p: &Value) -> Result<Value, String> {
         || candidates.next().is_some() {
         return Err("预设重名或已变更，请重新扫描或在反重力中手动选择".into());
     }
-    Ok(json!({"mode":mode, "label":label}))
+    let mut out = json!({"mode":mode, "label":label});
+    attach_mode_opts(&mut out);
+    Ok(out)
 }
 
 pub fn handle_action(state: &SharedApp, action: &str, payload: Option<Value>) -> Result<Value, String> {
@@ -3369,6 +3446,125 @@ mod tests {
                     .exists()
             );
         }
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn single_mode_sync_preserves_opposite_mode_slot_and_assets() {
+        let root = std::env::temp_dir().join(format!(
+            "catstella-slot-preserve-{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let plugins = root.join("plugins");
+        let managed = plugins.join(MANAGED_PLUGIN_DIR);
+        let wall_a = root.join("dark.png");
+        let wall_b = root.join("light.png");
+        fs::create_dir_all(&root).unwrap();
+        fs::write(&wall_a, tiny_png()).unwrap();
+        fs::write(&wall_b, tiny_png()).unwrap();
+        let walls = vec![
+            WallpaperPack {
+                id: "wall-a".into(),
+                title: "Dark Wall".into(),
+                file_name: "dark.png".into(),
+                file: Some(wall_a),
+                width: Some(1),
+                digest: None,
+                revision: "1".into(),
+                pack: None,
+                aliases: vec![],
+                alias_files: vec![],
+            },
+            WallpaperPack {
+                id: "wall-b".into(),
+                title: "Light Wall".into(),
+                file_name: "light.png".into(),
+                file: Some(wall_b),
+                width: Some(1),
+                digest: None,
+                revision: "1".into(),
+                pack: None,
+                aliases: vec![],
+                alias_files: vec![],
+            },
+        ];
+
+        // 1. Sync paired both-mode theme first
+        let both_req = SyncRequest {
+            id: "starlight".into(),
+            label: "Catstella Starlight".into(),
+            mode: "both".into(),
+            preset: "violet".into(),
+            chat_tint: None,
+            home_wallpaper: Some("wall-a".into()),
+            chat_wallpaper: Some("wall-a".into()),
+            chat_column_wallpaper: None,
+            home_opacity: 0.9,
+            chat_opacity: 0.7,
+            read_veil_enabled: true,
+            read_veil_opacity: 0.5,
+            prefer_animated_webp: false,
+        };
+        sync_theme_to_dir(&plugins, &walls, &both_req).unwrap();
+        assert!(managed.join("themes/starlight-dark.json").is_file());
+        assert!(managed.join("themes/starlight-light.json").is_file());
+        let dark_before = fs::read_to_string(managed.join("themes/starlight-dark.json")).unwrap();
+
+        // 2. Sync ONLY light mode with a different palette & wallpaper -> MUST preserve starlight-dark.json!
+        let light_req = SyncRequest {
+            id: "starlight".into(),
+            label: "Catstella Starlight".into(),
+            mode: "light".into(),
+            preset: "ocean".into(),
+            chat_tint: None,
+            home_wallpaper: Some("wall-b".into()),
+            chat_wallpaper: Some("wall-b".into()),
+            chat_column_wallpaper: None,
+            home_opacity: 0.8,
+            chat_opacity: 0.6,
+            read_veil_enabled: true,
+            read_veil_opacity: 0.4,
+            prefer_animated_webp: false,
+        };
+        sync_theme_to_dir(&plugins, &walls, &light_req).unwrap();
+        assert!(managed.join("themes/starlight-dark.json").is_file(), "dark theme must survive light-only sync");
+        assert!(managed.join("themes/starlight-light.json").is_file(), "light theme must stay mode-suffixed");
+        assert!(!managed.join("themes/starlight.json").exists(), "must not create conflicting unsuffixed file");
+        assert_eq!(
+            fs::read_to_string(managed.join("themes/starlight-dark.json")).unwrap(),
+            dark_before,
+            "dark theme JSON must remain byte-for-byte untouched"
+        );
+        let light_doc: Value = serde_json::from_slice(&fs::read(managed.join("themes/starlight-light.json")).unwrap()).unwrap();
+        assert_eq!(light_doc["wallpapers"]["chat"]["src"], "assets/starlight-light-chat.png");
+
+        // 3. Sync ONLY dark mode -> MUST preserve starlight-light.json!
+        let light_before = fs::read_to_string(managed.join("themes/starlight-light.json")).unwrap();
+        let dark_req = SyncRequest {
+            id: "starlight".into(),
+            label: "Catstella Starlight".into(),
+            mode: "dark".into(),
+            preset: "onyx".into(),
+            chat_tint: None,
+            home_wallpaper: Some("wall-a".into()),
+            chat_wallpaper: Some("wall-a".into()),
+            chat_column_wallpaper: None,
+            home_opacity: 0.95,
+            chat_opacity: 0.75,
+            read_veil_enabled: true,
+            read_veil_opacity: 0.6,
+            prefer_animated_webp: false,
+        };
+        sync_theme_to_dir(&plugins, &walls, &dark_req).unwrap();
+        assert!(managed.join("themes/starlight-light.json").is_file(), "light theme must survive dark-only sync");
+        assert_eq!(
+            fs::read_to_string(managed.join("themes/starlight-light.json")).unwrap(),
+            light_before
+        );
 
         let _ = fs::remove_dir_all(&root);
     }

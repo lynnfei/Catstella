@@ -1546,27 +1546,54 @@ async fn widget_host(
                         if let Some(m) = res["mode"].as_str() {
                             next.insert("nativeMode".into(), json!(m));
                         }
+                        if let Some(tm) = res["themeMode"].as_str() {
+                            next.insert("nativeThemeMode".into(), json!(tm));
+                        }
+                        let slot_only = res["keepMode"] == true;
+                        let target_slot = res["slot"].as_str().or_else(|| choice["mode"].as_str());
                         if choice["builtin"] == true {
-                            next.insert("nativePresetActive".into(), json!(false));
-                            next.insert("nativePreset".into(), Value::Null);
-                            next.insert("nativePresetId".into(), Value::Null);
-                            next.insert("nativePresetPlugin".into(), Value::Null);
-                            if next.get("reason").and_then(Value::as_str) == Some("native-preset-follow") {
-                                next.insert("reason".into(), Value::Null);
+                            // Clearing an inactive slot leaves the live preset alone.
+                            if res["dual"] == true {
+                                next.insert("nativeLightPreset".into(), json!(""));
+                                next.insert("nativeDarkPreset".into(), json!(""));
+                            } else if target_slot == Some("light") {
+                                next.insert("nativeLightPreset".into(), json!(""));
+                            } else if target_slot == Some("dark") {
+                                next.insert("nativeDarkPreset".into(), json!(""));
+                            }
+                            if !slot_only || res["mode"].as_str() == target_slot {
+                                next.insert("nativePresetActive".into(), json!(false));
+                                next.insert("nativePreset".into(), Value::Null);
+                                next.insert("nativePresetId".into(), Value::Null);
+                                next.insert("nativePresetPlugin".into(), Value::Null);
+                                if next.get("reason").and_then(Value::as_str) == Some("native-preset-follow") {
+                                    next.insert("reason".into(), Value::Null);
+                                }
                             }
                         } else if choice["modeOnly"] != true {
                             let lbl = res["label"].as_str().or_else(|| choice["label"].as_str()).unwrap_or("").to_string();
                             if !lbl.is_empty() {
-                                next.insert("nativePresetActive".into(), json!(true));
-                                next.insert("nativePreset".into(), json!(lbl));
-                                next.insert("nativePresetId".into(), json!(lbl));
-                                let plug = if target_kind == "managed" {
-                                    "catstella-themes".to_string()
-                                } else {
-                                    req_plugin
-                                };
-                                next.insert("nativePresetPlugin".into(), if plug.is_empty() { Value::Null } else { json!(plug) });
-                                next.insert("reason".into(), json!("native-preset-follow"));
+                                if res["dual"] == true {
+                                    next.insert("nativeLightPreset".into(), json!(lbl));
+                                    next.insert("nativeDarkPreset".into(), json!(lbl));
+                                } else if target_slot == Some("light") {
+                                    next.insert("nativeLightPreset".into(), json!(lbl));
+                                } else if target_slot == Some("dark") {
+                                    next.insert("nativeDarkPreset".into(), json!(lbl));
+                                }
+                                let active_mode = res["mode"].as_str();
+                                if !slot_only || active_mode == target_slot {
+                                    next.insert("nativePresetActive".into(), json!(true));
+                                    next.insert("nativePreset".into(), json!(lbl));
+                                    next.insert("nativePresetId".into(), json!(lbl));
+                                    let plug = if target_kind == "managed" {
+                                        "catstella-themes".to_string()
+                                    } else {
+                                        req_plugin
+                                    };
+                                    next.insert("nativePresetPlugin".into(), if plug.is_empty() { Value::Null } else { json!(plug) });
+                                    next.insert("reason".into(), json!("native-preset-follow"));
+                                }
                             }
                         }
                         rt.skin_status = Value::Object(next);

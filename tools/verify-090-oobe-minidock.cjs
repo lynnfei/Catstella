@@ -341,8 +341,20 @@ function mimeFor(filePath) {
     await hudPage.locator('#applyTheme').click();
     await hudPage.waitForFunction(()=>document.querySelector('#editResult').textContent.includes('已选中'));
     assert.deepEqual(await hudPage.evaluate(()=>window.__hostCalls.find(c=>c.action==='agy-theme-apply').payload),
-      {plugin:'other',file:'x.json',revision:'test'});
+      {plugin:'other',file:'x.json',revision:'test',keepMode:true,desiredThemeMode:'system'});
     assert.equal(await hudPage.evaluate(()=>window.__hostCalls.some(c=>['agy-theme-customize','agy-theme-follow'].includes(c.action))),false);
+    // Verify 3-state Auto -> Light -> Dark -> Auto toggle & dual-slot preset controls
+    assert.equal(await hudPage.locator('#mode').getAttribute('data-mode-pref'), 'auto');
+    assert.equal(await hudPage.locator('#agySlotLight option').count() >= 1, true);
+    assert.equal(await hudPage.locator('#agySlotDark option').count() >= 1, true);
+    await hudPage.keyboard.press('Escape');
+    await hudPage.locator('#mode').click();
+    assert.equal(await hudPage.locator('#mode').getAttribute('data-mode-pref'), 'light');
+    await hudPage.locator('#mode').click();
+    assert.equal(await hudPage.locator('#mode').getAttribute('data-mode-pref'), 'dark');
+    await hudPage.locator('#mode').click();
+    assert.equal(await hudPage.locator('#mode').getAttribute('data-mode-pref'), 'auto');
+    await hudPage.locator('#themeGallery .theme-tile').first().click();
     await hudPage.locator('#themeVariants button').last().click();
     await hudPage.waitForFunction(() => document.querySelector('#themePreviewHint').textContent.includes('「y」'));
     await hudPage.keyboard.press('Escape');
@@ -387,11 +399,9 @@ function mimeFor(filePath) {
     assert.equal(await hudPage.locator('#themeGallery .wall').first().evaluate(el => getComputedStyle(el).transitionDuration), '0s');
     await hudPage.emulateMedia({ reducedMotion: 'no-preference' });
 
-    // Verify agyMode & agySlots buttons are actually interactive (not overwritten by generic pill loop)
-    assert.equal(await hudPage.locator('[data-group="agyMode"] [data-val="both"]').evaluate((el) => el.classList.contains('on')), true);
-    await hudPage.locator('[data-group="agyMode"] [data-val="light"]').click();
-    assert.equal(await hudPage.locator('[data-group="agyMode"] [data-val="light"]').evaluate((el) => el.classList.contains('on')), true);
-    await hudPage.locator('[data-group="agyMode"] [data-val="both"]').click();
+    // Verify agySlots buttons are interactive, agyMode selector is removed (always both), and dual-slot bar is merged into .skin-mode-master
+    assert.equal(await hudPage.locator('[data-group="agyMode"]').count(), 0);
+    assert.equal(await hudPage.locator('.skin-mode-master #agySlotBar').count(), 1);
     await hudPage.locator('[data-group="agySlots"] [data-val="home"]').click();
     assert.equal(await hudPage.locator('[data-group="agySlots"] [data-val="home"]').evaluate((el) => el.classList.contains('on')), true);
     assert.ok(await hudPage.locator('#veilOpacity').isDisabled());
@@ -659,6 +669,20 @@ function mimeFor(filePath) {
       await hudPage.locator('#side-nav .tab[data-p="'+tab+'"]').click();
       await hudPage.waitForTimeout(120);
       for (const text of await visibleCjk(hudPage.locator('body'))) hits.add(text);
+      if (tab === 'skin') {
+        await hudPage.locator('#themesRefresh').click();
+        const preview = hudPage.locator('#themeGallery .theme-tile').first();
+        await preview.click();
+        await hudPage.locator('#themeVariants button').first().click();
+        assert.doesNotMatch(await hudPage.locator('#themePreviewHint').innerText(), /[㐀-鿿]/);
+        await hudPage.locator('#applyTheme').click();
+        await hudPage.waitForFunction(()=>/preset|selected/.test(document.querySelector('#editResult').textContent),null,{timeout:3000});
+        assert.deepEqual(await visibleCjk(hudPage.locator('#themePreview')),[]);
+        await hudPage.keyboard.press('Escape');
+        await hudPage.locator('#agySlotDark').selectOption('ext::other::x.json',{timeout:3000});
+        await hudPage.waitForFunction(()=>document.querySelector('#agyThemeStatus').textContent.includes('dark preset'),null,{timeout:3000});
+        assert.doesNotMatch(await hudPage.locator('#agyThemeStatus').textContent(),/[㐀-鿿]/);
+      }
     }
     await hudPage.locator('[data-group="uiLocale"] [data-val="zh-CN"]').click();
     await hudPage.waitForFunction(() => document.documentElement.lang === 'zh-CN', null, {timeout:3000});

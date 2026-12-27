@@ -31,7 +31,7 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
-          ref: refs/tags/web-source-v1.7.0
+          ref: refs/tags/web-source-v1.7.1
           path: web
           persist-credentials: false
       - uses: actions/setup-node@v4
@@ -169,7 +169,7 @@ jobs:
           merge-multiple: true
       - uses: actions/checkout@v4
         with:
-          ref: refs/tags/web-source-v1.7.0
+          ref: refs/tags/web-source-v1.7.1
           path: web-source
           persist-credentials: false
       - name: Check packages and publish desktop and Web releases

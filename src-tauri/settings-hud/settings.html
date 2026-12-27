@@ -30,7 +30,7 @@
       <div class="top-drag-spacer" data-tauri-drag-region></div>
 
       <div class="top-actions">
-        <button type="button" class="mode" id="mode" title="切换 Catstella 与 Antigravity 深浅模式" aria-label="切换 Catstella 与 Antigravity 深浅模式">◐</button>
+        <button type="button" class="mode" id="mode" data-mode-pref="auto" title="明暗模式：自动（跟随系统）· 点击切浅色" aria-label="明暗模式：自动（跟随系统）">◐</button>
         <button type="button" class="win-min" id="win-min" title="最小化" aria-label="最小化">–</button>
         <button type="button" class="close" id="win-close" title="关闭窗口" aria-label="关闭窗口">✕</button>
       </div>
@@ -268,6 +268,22 @@
                   <strong>第三方 / 宿主外观</strong><small>交给反重力预设或第三方主题</small>
                 </button>
               </div>
+              <div class="agy-slot-bar" id="agySlotBar">
+                <div class="agy-slot-head">
+                  <span>自动模式 · 深浅槽位预设<small id="agySlotHint">分别指定系统浅色与深色时使用的反重力预设，切换时不打断自动明暗</small></span>
+                  <span class="agy-slot-mode-pill" id="agyHostModeBadge">跟随系统</span>
+                </div>
+                <div class="agy-slot-grid">
+                  <label class="agy-slot-pick">
+                    <span>☀ 浅色时预设</span>
+                    <select id="agySlotLight" class="hud-select" aria-label="浅色槽位预设"></select>
+                  </label>
+                  <label class="agy-slot-pick">
+                    <span>☾ 深色时预设</span>
+                    <select id="agySlotDark" class="hud-select" aria-label="深色槽位预设"></select>
+                  </label>
+                </div>
+              </div>
             </section>
 
             <section id="agyOtherPlugins" class="card card-full gallery-card" aria-labelledby="themeGalleryTitle">
@@ -334,14 +350,6 @@
                     <span>预设显示名</span>
                     <input id="agyThemeLabel" class="hud-input" type="text" maxlength="40" value="Catstella Starlight" placeholder="例如：星语星空">
                   </label>
-                  <div class="agy-native-field">
-                    <span>配色模式</span>
-                    <div class="pillrow" data-group="agyMode">
-                      <button type="button" class="pill" data-val="dark">深色</button>
-                      <button type="button" class="pill" data-val="light">浅色</button>
-                      <button type="button" class="pill on" data-val="both">深浅双模</button>
-                    </div>
-                  </div>
                   <div class="agy-native-field">
                     <span>壁纸槽位</span>
                     <div class="pillrow" data-group="agySlots">
@@ -744,7 +752,7 @@
               <div class="card card-full">
                 <span class="ico" aria-hidden="true">★</span>
                 <h3>关于 Catstella 与基线恢复</h3>
-                <p class="desc" id="about-ver">Catstella v0.9.0 · 作者 lynnfei · 原作 Monokumakuki (Antigravity Star Suite)</p>
+                <p class="desc" id="about-ver">Catstella v0.9.1 · 作者 Ducula Youde · 原作 Monokumakuki (Antigravity Star Suite)</p>
                 <div class="row">
                   <label class="inline-sw"><span>自动检查更新</span><input class="sw" id="autoUpdateCheck" type="checkbox" switch></label>
                   <div class="pillrow">

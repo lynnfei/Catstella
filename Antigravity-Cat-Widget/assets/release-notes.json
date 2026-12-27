@@ -1,22 +1,18 @@
 {
-  "version": "0.9.0",
-  "title": "Catstella 0.9.0 更新内容",
+  "version": "0.9.1",
+  "title": "Catstella 0.9.1 更新内容",
   "bannerTheme": "violet",
   "items": [
-    "Antigravity 官方 /theme 原生适配与 8 套经典配色（零 CDP）：新增星语紫、樱雾粉、晴空蓝、黑曜石墨、极地 Nord、暖炭 Gruvbox、东京霓虹与森语苔绿 8 套深浅双模主题与专属语法高亮，调高默认壁纸通透度与低遮罩默认值，支持三槽位壁纸与一键导出分享 .zip。",
-    "轻量化 Mini Dock、拖动丝滑优化与极简 OOBE：不想常驻大桌宠时可切换为轻量额度浮窗（悬停直看额度浮窗）；桌宠拖动改用帧合并与耐力条自动渐隐，软件合成场景空载零掉帧且更新弹窗开合更顺滑。",
-    "统一内容包按项导入与安全撤回：导入 .catstella-pack.zip 前可预览并按槽位勾选壁纸、角色与配色，同名资产默认保护另存副本，支持冲突检测与安全撤回。",
-    "更诚实的双端额度与低打扰通知：5h 与周额度各自独立判断过期并保留真实 0%，Claude/GPT 缺数不再误借 Gemini；跨桌宠、Mini Dock 与网页端由 Bridge 原子裁决同一事件，避免重复弹窗。",
-    "插件共存与 Ed25519 签名静默更新：移除旧版反重力民间汉化设置开关，强化第三方官方主题与壁纸插件共存；内置 Ed25519 签名验证链恢复静默增量升级，随附 Web 扩展 v1.7.0。"
+    "三态明暗自动跟随与深浅槽位独立预设：右上角明暗按钮升级为「自动（跟随系统）/ 浅色 / 深色」三态循环，外观页总控卡片集成「☀ 浅色时预设」与「☾ 深色时预设」双槽选择器，静默写入不打断自动明暗。",
+    "原生 /theme 同步统一深浅双模：移除易导致单侧掉主题的「深色 / 浅色 / 双模」选项，同步当前搭配始终同时生成深浅两套预设并原子写入反重力双槽，切换明暗不再回落默认主题。",
+    "多语言独立配置化（locales/*.json）与细节补全：抽离桌面端与 Web 端多语言词典为独立 JSON 配置，便于社区扩展更多语种；补全共享配额池注脚与反重力官中 `/btw` 模型后缀清洗，更新作者署名为 Ducula Youde。"
   ],
   "en": {
-    "title": "What’s new in Catstella 0.9.0",
+    "title": "What’s new in Catstella 0.9.1",
     "items": [
-      "Native /theme support brings eight light and dark palettes with matching syntax colors, without CDP. Try Starlight Violet, Sakura Mist, Sky Ocean, Obsidian Onyx, Arctic Nord, Warm Gruvbox, Tokyo Neon or Forest Moss. Enjoy lighter overlays, three wallpaper slots and ZIP sharing.",
-      "Switch to Mini Dock for a compact display. Hover for quota details. Dragging is smoother, stamina bars fade as you move, and setup takes just three steps.",
-      "Preview a .catstella-pack.zip and choose wallpapers, characters and palettes individually. Catstella checks for conflicts, keeps existing files by default and lets you undo an import.",
-      "Five-hour and weekly readings expire independently and preserve genuine 0% readings. Claude/GPT never borrows Gemini data. The bridge prevents duplicate alerts across the pet, Mini Dock and Web.",
-      "Native themes and wallpaper plugins work better together. The unofficial translation switch is gone. Silent incremental updates now verify Ed25519 signatures. Includes Catstella Web 1.7.0."
+      "Three-state Auto / Light / Dark mode toggle and dual-slot presets: the header toggle now cycles Auto (Follow System), Light, and Dark, while the Appearance hub lets you choose separate Antigravity presets for Light and Dark without leaving Auto mode.",
+      "Native /theme sync always builds both Light and Dark variants: removed the single-mode selector that could drop the opposite slot, and syncing now applies both slots atomically so switching themes never falls back to Default.",
+      "Externalized locale configs (locales/*.json) and polish: UI translations now live in standalone JSON files for easy community localization, Chinese /btw model suffixes and shared quota pool captions are cleaned up, and author credits are updated to Ducula Youde."
     ]
   }
 }
