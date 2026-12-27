@@ -49,3 +49,54 @@ window.CATSTELLA_PIE_PRESETS_12 = [
     "body": "授权：只读审查（不修改任何文件）。只输出计划，不执行任何改动。\n\n目标：把下一阶段目标拆成可执行任务，标明依赖与验收。\n\n约束：每个任务一天内可完成；任务之间依赖显式；先安排能降低不确定性的任务；不把「学习」当成任务。\n\n交付：任务清单（编号、产出、验收、依赖）；建议顺序；关键路径；可并行部分。"
   }
 ];
+
+window.CATSTELLA_PIE_PRESETS_EN = [
+  {
+    "title": "Review these changes",
+    "body": "Read only. Do not modify files. Propose edits first and wait for explicit, scoped permission. Deletion, commits and releases each require separate approval.\n\nReview the supplied diff or file list for defects, data loss, unauthorized access and maintenance risks. Do not run commands. Give a one-line merge recommendation. Rank findings by severity with location, trigger, impact and minimal fix. Distinguish blockers, suggestions and style. List missing tests and three assumptions to confirm."
+  },
+  {
+    "title": "Find the root cause",
+    "body": "Read only. Do not modify files. Propose edits first and wait for explicit, scoped permission. Deletion, commits and releases each require separate approval.\n\nUse symptoms, errors and recent changes to form falsifiable hypotheses and identify the evidence needed. No destructive commands or configuration changes. Separate confirmed facts from open questions. Give the most likely cause, supporting evidence, ruled-out alternatives, minimal steps I can run manually and risks of the proposed fix."
+  },
+  {
+    "title": "Locate performance bottlenecks",
+    "body": "Read only. Do not modify files. Propose edits first and wait for explicit, scoped permission. Deletion, commits and releases each require separate approval.\n\nClarify samples, environment and metrics first. Rank algorithm, memory, I/O and rendering bottlenecks. Separate measurements from estimates. Do not add dependencies or run benchmarks. Give a small verification step, expected benefit and cost for each, plus changes to avoid and why."
+  },
+  {
+    "title": "Plan a refactor",
+    "body": "Read only. Do not modify files. Propose edits first and wait for explicit, scoped permission. Deletion, commits and releases each require separate approval.\n\nDescribe dependencies and invariants. Design small steps to reduce coupling without changing behavior, public API semantics or frameworks. Identify three current issues, describe the target structure, and give scope, verification and rollback for each step. Explain what to defer."
+  },
+  {
+    "title": "Review visual hierarchy",
+    "body": "Read only. Do not modify files. Propose edits first and wait for explicit, scoped permission. Deletion, commits and releases each require separate approval.\n\nStart with what users see first. Check grouping, alignment, spacing and emphasis. Give three specific issues with locations, effects and proposed improvements, two strengths and design intentions to confirm."
+  },
+  {
+    "title": "Walk through the interaction",
+    "body": "Read only. Do not modify files. Propose edits first and wait for explicit, scoped permission. Deletion, commits and releases each require separate approval.\n\nFollow the real sequence as a first-time user. Record action, expected result, actual result and friction. Explain how to reproduce each issue without inventing research. Highlight the three biggest barriers to completion, redundant steps and missing feedback."
+  },
+  {
+    "title": "Rust implementation",
+    "body": "Edit only the specified files. Do not change build settings or add dependencies. Deletion, commits and releases each require separate approval.\n\nLimit changes to named modules and tests. Preserve public APIs and existing tests. Implement the requested behavior with the standard library and existing dependencies. Propagate errors via Result. Avoid panics and unchecked unwraps on untrusted input. Explain shared ownership and lifetimes. Report changes, key signatures, tests and results, gaps and follow-up."
+  },
+  {
+    "title": "JavaScript implementation",
+    "body": "Edit only the specified files. Do not change build settings or add dependencies. Deletion, commits and releases each require separate approval.\n\nLimit edits to the named functions. Do not change global styles. Follow existing conventions, reuse helpers and handle failure paths. Avoid implicit globals and unintended side effects. Explain cancellation and timeouts. Report changes, signatures, inputs, outputs, manual checks and limitations."
+  },
+  {
+    "title": "Unit tests",
+    "body": "Edit only the specified files. Do not change build settings or add dependencies. Deletion, commits and releases each require separate approval.\n\nOnly edit tests. Cover normal, boundary and failure paths for the given function. Test one behavior at a time and name each case by condition and expected result. Avoid excessive mocks. Leave production code unchanged. List cases, inputs, expectations, files, commands, uncovered branches and suspicious behavior."
+  },
+  {
+    "title": "Draft a commit message",
+    "body": "Read only. Do not modify files. Propose edits first and wait for explicit, scoped permission. Deletion, commits and releases each require separate approval.\n\nSuggest a message only. Do not stage, commit or push. Match repository conventions. Give a title of at most 50 characters and three bullets explaining why. If unrelated changes should be split, suggest separate titles and explain the split."
+  },
+  {
+    "title": "Summarize before compaction",
+    "body": "Read only. Do not modify files. Propose edits first and wait for explicit, scoped permission. Deletion, commits and releases each require separate approval.\n\nProduce text only. Do not run commands. Write a standalone handoff preserving goals, constraints, completed work, decisions and reasons, real file locations and line numbers, failed approaches and causes, open questions and prioritized next steps. Omit noise and avoid unsupported conclusions."
+  },
+  {
+    "title": "Break down the next phase",
+    "body": "Read only. Do not modify files. Propose edits first and wait for explicit, scoped permission. Deletion, commits and releases each require separate approval.\n\nPlan only. Split the next milestone into numbered tasks taking at most one day each. Specify outputs, prerequisites and acceptance criteria. Reduce uncertainty early and give a concrete deliverable for research. Show the order, critical path and parallel work."
+  }
+];

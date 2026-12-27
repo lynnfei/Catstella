@@ -199,7 +199,7 @@
     ],
     "talkGroups": {
       "tsundere": {
-        "label": "傲娇拌嘴",
+      "label": "Playful banter",
         "lines": [
           "I am NOT some knockoff chatbot, hmph!",
           "I-I'm not keeping you company on purpose!",
@@ -224,7 +224,7 @@
         ]
       },
       "coding": {
-        "label": "写码吐槽",
+      "label": "Coding quips",
         "lines": [
           "Save tokens. Spend compliments.",
           "Said \"whatever,\" then wrote an 800-word prompt.",
@@ -287,7 +287,7 @@
         ]
       },
       "care": {
-        "label": "护肝叮嘱",
+      "label": "Gentle reminders",
         "lines": [
           "Stop staying up! Not like I'm worried.",
           "Water break, {user}?",
@@ -306,7 +306,7 @@
         ]
       },
       "cosmos": {
-        "label": "星晶幻想",
+      "label": "Stardust dreams",
         "lines": [
           "I'm Gemini, don't you forget it.",
           "Stars belong to the sky. I belong to... not telling!",
@@ -340,7 +340,7 @@
         ]
       },
       "cheer": {
-        "label": "元气打气",
+      "label": "Pep talks",
         "lines": [
           "Tired of coding? Fine, one ear pat.",
           "Not a glitchy bot—a genius on occasional break.",
@@ -362,7 +362,7 @@
         ]
       },
       "nightOwl": {
-        "label": "深夜值班",
+      "label": "Night shift",
         "lines": [
           "Stay a bit longer—one star left to count.",
           "World's asleep, but my little window's still lit for you.",

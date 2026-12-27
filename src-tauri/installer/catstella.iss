@@ -16,7 +16,9 @@ SetupIconFile={#SetupIcon}
 Compression=lzma2/max
 SolidCompression=yes
 WizardStyle=modern
-ShowLanguageDialog=no
+LanguageDetectionMethod=uilanguage
+UsePreviousLanguage=yes
+ShowLanguageDialog=yes
 PrivilegesRequired=lowest
 CloseApplications=yes
 CloseApplicationsFilter=Catstella.exe,catstella-tauri.exe,*.dll
@@ -29,21 +31,57 @@ UninstallLogMode=overwrite
 Name: "chinese"; MessagesFile: "compiler:Languages\ChineseSimplified.isl"
 Name: "english"; MessagesFile: "compiler:Default.isl"
 
+[CustomMessages]
+chinese.TypeFull=完整安装（桌面桌宠 + 皮肤 + 按需下载 Web 扩展）
+english.TypeFull=Full Installation (Desktop Pet + Skin + Optional Web Extension)
+chinese.TypeCompact=仅桌面端（桌面桌宠 + 皮肤）
+english.TypeCompact=Desktop Only (Desktop Pet + Skin)
+chinese.TypeCustom=自定义
+english.TypeCustom=Custom
+chinese.CompCore=Catstella 桌面桌宠 + Dream Skin（必装核心）
+english.CompCore=Catstella Desktop Pet + Dream Skin (Required Core)
+chinese.CompWebExt=浏览器伴侣扩展（安装时直连 GitHub 按需下载）
+english.CompWebExt=Browser Companion Extension (Downloaded on demand from GitHub)
+chinese.CompChromium=Chrome / Edge 扩展包（.zip）
+english.CompChromium=Chrome / Edge Extension Package (.zip)
+chinese.CompFirefox=Firefox 扩展包（.xpi）
+english.CompFirefox=Firefox Extension Package (.xpi)
+chinese.TaskHostLink=打开 Antigravity 时自动联动启动 Catstella（推荐）
+english.TaskHostLink=Auto-launch Catstella with Antigravity (Recommended)
+chinese.TaskHostCdp=自动配置 Antigravity 快捷方式以启用皮肤与配额监测（推荐）
+english.TaskHostCdp=Configure Antigravity shortcuts for skin & quota monitoring (Recommended)
+chinese.TaskAutoStart=Windows 开机登录后自动启动 Catstella
+english.TaskAutoStart=Start Catstella automatically at Windows login
+chinese.IconLaunch=启动 Catstella
+english.IconLaunch=Launch Catstella
+chinese.IconSettings=设置中心
+english.IconSettings=Settings
+chinese.IconUninstall=卸载
+english.IconUninstall=Uninstall
+chinese.RunLaunch=立即启动 Catstella
+english.RunLaunch=Launch Catstella now
+chinese.RunWebGuide=查看 Web 插件安装指引
+english.RunWebGuide=View Web Extension Setup Guide
+chinese.DownloadTitle=下载浏览器伴侣扩展
+english.DownloadTitle=Downloading Browser Companion Extension
+chinese.DownloadDesc=正在从 GitHub Release 按需拉取所选扩展包（失败时自动跳过，不影响桌面安装）…
+english.DownloadDesc=Fetching selected extension packages from GitHub Release (skipped automatically on failure)…
+
 [Types]
-Name: "full"; Description: "完整安装（桌面桌宠 + 皮肤 + 按需下载 Web 扩展）"
-Name: "compact"; Description: "仅桌面端（桌面桌宠 + 皮肤）"
-Name: "custom"; Description: "自定义"
+Name: "full"; Description: "{cm:TypeFull}"
+Name: "compact"; Description: "{cm:TypeCompact}"
+Name: "custom"; Description: "{cm:TypeCustom}"
 
 [Components]
-Name: "core"; Description: "Catstella 桌面桌宠 + Dream Skin（必装核心）"; Types: full compact custom; Flags: fixed
-Name: "webext"; Description: "浏览器伴侣扩展（安装时直连 GitHub 按需下载）"; Types: full custom
-Name: "webext\chromium"; Description: "Chrome / Edge 扩展包（.zip）"; Types: full custom
-Name: "webext\firefox"; Description: "Firefox 扩展包（.xpi）"; Types: full custom
+Name: "core"; Description: "{cm:CompCore}"; Types: full compact custom; Flags: fixed
+Name: "webext"; Description: "{cm:CompWebExt}"; Types: full custom
+Name: "webext\chromium"; Description: "{cm:CompChromium}"; Types: full custom
+Name: "webext\firefox"; Description: "{cm:CompFirefox}"; Types: full custom
 
 [Tasks]
-Name: "hostlink"; Description: "打开 Antigravity 时自动联动启动 Catstella（推荐）"
-Name: "hostcdp"; Description: "自动配置 Antigravity 快捷方式以启用皮肤与配额监测（推荐）"
-Name: "autostart"; Description: "Windows 开机登录后自动启动 Catstella"; Flags: unchecked
+Name: "hostlink"; Description: "{cm:TaskHostLink}"
+Name: "hostcdp"; Description: "{cm:TaskHostCdp}"
+Name: "autostart"; Description: "{cm:TaskAutoStart}"; Flags: unchecked
 
 [Files]
 Source: "{#StageDir}\{#AppExe}"; DestDir: "{app}"; Flags: ignoreversion; Components: core
@@ -59,13 +97,13 @@ Source: "{#WebExtFiles}\kimino-gemini-companion-edge-chrome.zip"; DestDir: "{app
 
 [Icons]
 Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExe}"; IconFilename: "{app}\icons\launch.ico"; Components: core
-Name: "{autoprograms}\Catstella\启动 Catstella"; Filename: "{app}\{#AppExe}"; IconFilename: "{app}\icons\launch.ico"; Components: core
-Name: "{autoprograms}\Catstella\设置中心"; Filename: "{app}\{#AppExe}"; Parameters: "--settings"; IconFilename: "{app}\icons\settings.ico"; Components: core
-Name: "{autoprograms}\Catstella\卸载"; Filename: "{uninstallexe}"; IconFilename: "{app}\icons\uninstall.ico"; Components: core
+Name: "{autoprograms}\Catstella\{cm:IconLaunch}"; Filename: "{app}\{#AppExe}"; IconFilename: "{app}\icons\launch.ico"; Components: core
+Name: "{autoprograms}\Catstella\{cm:IconSettings}"; Filename: "{app}\{#AppExe}"; Parameters: "--settings"; IconFilename: "{app}\icons\settings.ico"; Components: core
+Name: "{autoprograms}\Catstella\{cm:IconUninstall}"; Filename: "{uninstallexe}"; IconFilename: "{app}\icons\uninstall.ico"; Components: core
 
 [Run]
-Filename: "{app}\{#AppExe}"; Description: "立即启动 Catstella"; Flags: postinstall nowait skipifdoesntexist; Check: CoreSelected
-Filename: "{app}\web-extension\web-plugin-guide.html"; Description: "查看 Web 插件安装指引"; Flags: postinstall shellexec skipifsilent skipifdoesntexist unchecked; Check: WebExtSelected
+Filename: "{app}\{#AppExe}"; Description: "{cm:RunLaunch}"; Flags: postinstall nowait skipifdoesntexist; Check: CoreSelected
+Filename: "{app}\web-extension\web-plugin-guide.html"; Description: "{cm:RunWebGuide}"; Flags: postinstall shellexec skipifsilent skipifdoesntexist unchecked; Check: WebExtSelected
 
 [Code]
 var
@@ -83,7 +121,7 @@ end;
 
 procedure InitializeWizard();
 begin
-  DownloadPage := CreateDownloadPage('下载浏览器伴侣扩展', '正在从 GitHub Release 按需拉取所选扩展包（失败时自动跳过，不影响桌面安装）…', @OnDownloadProgress);
+  DownloadPage := CreateDownloadPage(ExpandConstant('{cm:DownloadTitle}'), ExpandConstant('{cm:DownloadDesc}'), @OnDownloadProgress);
 end;
 
 function CoreSelected(): Boolean;
@@ -326,6 +364,10 @@ begin
     RegWriteDWordValue(HKEY_CURRENT_USER, StartupKey, 'AutoStart', autoFlag);
     RegWriteDWordValue(HKEY_CURRENT_USER, StartupKey, 'HostLink', linkFlag);
     RegWriteStringValue(HKEY_CURRENT_USER, StartupKey, 'InstallPath', AppDir);
+    if ActiveLanguage() = 'chinese' then
+      RegWriteStringValue(HKEY_CURRENT_USER, StartupKey, 'InstallerLanguage', 'zh-CN')
+    else
+      RegWriteStringValue(HKEY_CURRENT_USER, StartupKey, 'InstallerLanguage', 'en-US');
 
     if (autoFlag = 1) or (linkFlag = 1) then begin
       WatcherCmd := '"' + AppExe + '" --watch-host';

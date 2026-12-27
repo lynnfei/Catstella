@@ -30,7 +30,7 @@
       <div class="top-drag-spacer" data-tauri-drag-region></div>
 
       <div class="top-actions">
-        <button type="button" class="mode" id="mode" title="切换明暗主题" aria-label="切换明暗主题">◐</button>
+        <button type="button" class="mode" id="mode" title="切换 Catstella 与 Antigravity 深浅模式" aria-label="切换 Catstella 与 Antigravity 深浅模式">◐</button>
         <button type="button" class="win-min" id="win-min" title="最小化" aria-label="最小化">–</button>
         <button type="button" class="close" id="win-close" title="关闭窗口" aria-label="关闭窗口">✕</button>
       </div>
@@ -196,6 +196,14 @@
                 <p class="desc" id="ambient-note">空闲时，桌宠会按本地时段换句碎碎念。</p>
                 <label class="row"><span>显示气泡</span><input class="sw" id="bubbleOn" type="checkbox" switch></label>
                 <div class="row">
+                  <span>界面语言</span>
+                  <div class="pillrow" data-group="uiLocale" role="group" aria-label="界面语言">
+                    <button type="button" class="pill" data-val="auto">自动</button>
+                    <button type="button" class="pill" data-val="zh-CN">中文</button>
+                    <button type="button" class="pill" data-val="en-US" lang="en">English</button>
+                  </div>
+                </div>
+                <div class="row">
                   <span>台词语言</span>
                   <div class="pillrow" data-group="dialogueLocale" role="group" aria-label="台词语言">
                     <button type="button" class="pill" data-val="zh-CN">中文</button>
@@ -234,13 +242,140 @@
             </div>
           </section>
 
-          <!-- 2. 外观频道（壁纸图库 + 1h 等比例磁吸 + 主题工坊） -->
+          <!-- 2. 外观频道（模式总控 + 第三方主题 + 原生同步 + 壁纸图库 + 显示配色） -->
           <section class="page" data-p="skin" aria-label="外观与主题设置">
-            <div class="card card-full">
+            <section class="card card-full skin-mode-master" aria-labelledby="skinModeMasterTitle">
               <div class="card-top-row">
                 <div>
-                  <h3>壁纸图库 <small id="wallpaper-count" class="count-chip"></small></h3>
-                  <p class="desc">点击即时切换，左侧 HUD 与 Antigravity 同步换装</p>
+                  <h3 id="skinModeMasterTitle">外观模式 <span class="capability-tag" id="agyModeBadge">零 CDP</span></h3>
+                  <p class="desc" id="skinModeHint">选择 Catstella 如何与 Antigravity 配合；在调试通道在线时，切换模式会自动在反重力内联动切换预设。</p>
+                </div>
+                <div class="pillrow">
+                  <button type="button" class="pill" id="packExportBtn">导出统一内容包</button>
+                  <button type="button" class="pill" id="packImportBtn">导入内容包…</button>
+                  <button type="button" class="pill" id="packRevertBtn" hidden title="撤回上次内容包导入的未改动槽位，保留你之后在别处修改的项">撤回上次导入</button>
+                  <input id="packImportInput" type="file" accept=".zip" hidden>
+                </div>
+              </div>
+              <div class="skin-mode-grid" data-group="skinMode" role="group" aria-label="Antigravity 外观模式">
+                <button type="button" class="skin-mode-card on" data-val="native" aria-pressed="true">
+                  <strong>原生主题</strong><small>猫星零 CDP 同步预设</small>
+                </button>
+                <button type="button" class="skin-mode-card" data-val="cdp" aria-pressed="false">
+                  <strong>CDP 进阶皮肤</strong><small>动态壁纸、轮播与毛玻璃</small>
+                </button>
+                <button type="button" class="skin-mode-card" data-val="host" aria-pressed="false">
+                  <strong>第三方 / 宿主外观</strong><small>交给反重力预设或第三方主题</small>
+                </button>
+              </div>
+            </section>
+
+            <section id="agyOtherPlugins" class="card card-full gallery-card" aria-labelledby="themeGalleryTitle">
+              <div class="card-top-row">
+                <div>
+                  <h3 id="themeGalleryTitle">第三方主题 <small id="themeCount" class="count-chip"></small></h3>
+                  <p class="desc" id="themeGalleryHint">点击预览、置顶或一键应用原生预设，随时可与上方猫星模式自由互切。</p>
+                </div>
+                <button type="button" id="themesRefresh" class="pill">重新扫描</button>
+              </div>
+              <div class="walls" id="themeGallery"></div>
+              <button type="button" id="themeMore" class="pill" aria-controls="themeGallery" aria-expanded="false" hidden></button>
+              <p class="agy-scan-warn" id="themeIssues" hidden></p>
+              <output id="themesStatus" aria-live="polite"></output>
+              <div class="local-cdp-drawer">
+                <div class="local-cdp-bar">
+                  <span class="local-cdp-label">本地 CDP 主题包<small>支持导入自定义 CSS 主题目录</small></span>
+                  <div class="pillrow">
+                    <button type="button" class="pill" id="themesOpen">打开目录</button>
+                    <button type="button" class="pill" id="themesImport">导入文件夹</button>
+                    <button type="button" class="pill" id="themesFiles">导入清单与资源</button>
+                    <button type="button" class="pill" id="themesDisable" hidden>停用当前主题</button>
+                  </div>
+                </div>
+                <input type="file" id="themesFolderInput" webkitdirectory multiple hidden>
+                <input type="file" id="themesFilesInput" multiple hidden>
+                <div id="themesList" class="local-theme-list"></div>
+                <output id="localThemeStatus" aria-live="polite"></output>
+              </div>
+            </section>
+            <dialog class="hud-dialog" id="themePreview" aria-labelledby="themePreviewTitle" closedby="any">
+              <div class="dlg-head">
+                <h3 id="themePreviewTitle"></h3>
+                <form method="dialog"><button type="submit" class="pill">关闭</button></form>
+              </div>
+              <div class="preview-body">
+                <div id="themePreviewArt" class="theme-art"></div>
+                <div id="themeVariants" class="pillrow" role="group" aria-label="预览主题版本"></div>
+                <div class="edit-row">
+                  <div id="themeViews" class="pillrow"><button type="button" class="pill" id="viewChat">聊天</button><button type="button" class="pill" id="viewHome">主页</button></div>
+                  <button type="button" class="pill" id="pinTheme">置顶</button>
+                  <button type="button" class="pill on" id="applyTheme">应用预设</button>
+                </div>
+                <output id="editResult" role="status"></output>
+                <p id="themePreviewHint"></p>
+              </div>
+            </dialog>
+
+            <section class="card card-full agy-native-theme-card" id="agyNativeCard" aria-labelledby="agyNativeTitle">
+              <div class="card-top-row">
+                <div>
+                  <h3 id="agyNativeTitle">原生主题同步</h3>
+                  <p class="desc">同步到 Antigravity 本地主题目录。未连接调试端口时，首次请在 Settings → Appearance → Preset 选用一次。</p>
+                </div>
+                <div class="pillrow">
+                  <button type="button" class="pill on" id="agyThemeSync">同步当前搭配</button>
+                  <button type="button" class="pill" id="agyThemeExport">导出分享 ZIP</button>
+                  <button type="button" class="pill" id="agyThemeOpen">打开主题目录</button>
+                </div>
+              </div>
+              <div class="agy-native-grid">
+                <div class="native-group">
+                  <label class="agy-native-field">
+                    <span>预设显示名</span>
+                    <input id="agyThemeLabel" class="hud-input" type="text" maxlength="40" value="Catstella Starlight" placeholder="例如：星语星空">
+                  </label>
+                  <div class="agy-native-field">
+                    <span>配色模式</span>
+                    <div class="pillrow" data-group="agyMode">
+                      <button type="button" class="pill" data-val="dark">深色</button>
+                      <button type="button" class="pill" data-val="light">浅色</button>
+                      <button type="button" class="pill on" data-val="both">深浅双模</button>
+                    </div>
+                  </div>
+                  <div class="agy-native-field">
+                    <span>壁纸槽位</span>
+                    <div class="pillrow" data-group="agySlots">
+                      <button type="button" class="pill on" data-val="home-chat">主页 + 聊天</button>
+                      <button type="button" class="pill" data-val="home">仅主页</button>
+                      <button type="button" class="pill" data-val="none">纯配色</button>
+                    </div>
+                  </div>
+                </div>
+                <div class="native-group">
+                  <div class="veil-control">
+                    <label class="inline-sw"><span>聊天区渐变遮罩</span><input class="sw" id="agyReadVeil" type="checkbox" switch checked></label>
+                    <div class="veil-sample" id="veilSample"><img alt="" hidden><span>阅读效果预览</span></div>
+                    <label class="veil-range" for="veilOpacity">遮罩不透明度
+                      <input class="range" id="veilOpacity" type="range" min="0" max="100" value="68" aria-describedby="veilHint">
+                      <output id="veilValue" for="veilOpacity">68%</output>
+                    </label>
+                    <small id="veilHint">颜色跟随主题，仅作用于聊天壁纸；壁纸可见度与智能调光请在下方统一调节。</small>
+                  </div>
+                  <div class="agy-native-checks">
+                    <label class="inline-sw"><span>同步后关闭 CDP，避免叠加</span><input class="sw" id="agyDisableCdp" type="checkbox" switch checked></label>
+                    <label class="inline-sw"><span>视频转动图 WebP（≤ 4 MiB）</span><input class="sw" id="agyAnimWebp" type="checkbox" switch checked></label>
+                  </div>
+                </div>
+              </div>
+              <div id="agyThemeList" class="agy-native-list"></div>
+              <output id="agyThemeStatus" aria-live="polite"></output>
+            </section>
+
+            <div class="card card-full gallery-card" id="wallGalleryCard">
+              <div class="card-top-row">
+                <div>
+                  <h3>壁纸与图库 <small id="wallpaper-count" class="count-chip"></small></h3>
+                  <p class="desc" id="wallGalleryHint">选择壁纸，预览当前搭配</p>
                 </div>
                 <div class="pillrow">
                   <label class="inline-sw"><span>网页跟随</span><input class="sw" id="syncWallpaper" type="checkbox" switch></label>
@@ -264,122 +399,66 @@
               <button type="button" id="wallMore" class="pill" aria-controls="walls" aria-expanded="false" hidden></button>
             </div>
 
-            <section class="card card-full agy-native-theme-card" aria-labelledby="agyNativeTitle">
-              <div class="card-top-row">
-                <div>
-                  <h3 id="agyNativeTitle">Antigravity 官方 `/theme` 原生同步 <span class="capability-tag" id="agyModeBadge">零 CDP 推荐</span></h3>
-                  <p class="desc">将当前壁纸与配色生成到 <code>~/.gemini/config/plugins/catstella-themes/</code>，无需调试端口。在 Antigravity「Settings &gt; Appearance &gt; Preset」一键选用。</p>
-                </div>
-                <div class="pillrow">
-                  <button type="button" class="pill on" id="agyThemeSync">✦ 同步当前搭配</button>
-                  <button type="button" class="pill" id="agyThemeExport">导出分享 ZIP</button>
-                  <button type="button" class="pill" id="packExportBtn">导出统一内容包</button>
-                  <button type="button" class="pill" id="packImportBtn">导入内容包…</button>
-                  <input id="packImportInput" type="file" accept=".zip" hidden>
-                  <button type="button" class="pill" id="agyThemeOpen">打开插件目录</button>
-                  <button type="button" class="pill" id="agyThemeRefresh">刷新</button>
-                </div>
-              </div>
-              <div class="agy-native-grid">
-                <label class="agy-native-field">
-                  <span>预设显示名</span>
-                  <input id="agyThemeLabel" class="hud-input" type="text" maxlength="40" value="Catstella Starlight" placeholder="例如：星语星空">
+            <div class="grid appearance-tools">
+              <div class="card" id="displayToolsCard">
+                <h3>显示与调光</h3>
+                <p class="desc">智能调光全局通用；壁纸可见度用于猫星皮肤与原生同步</p>
+                <label class="row smart-master-row" id="smartLightRow">
+                  <span>智能壁纸调光<small id="smartHint">按壁纸明暗自动保护文字可读性，原生、CDP 与第三方原生壁纸共用。</small></span>
+                  <input class="sw" id="smartLight" type="checkbox" switch>
                 </label>
-                <div class="agy-native-field">
-                  <span>配色模式</span>
-                  <div class="pillrow" data-group="agyMode">
-                    <button type="button" class="pill on" data-val="dark">深色</button>
-                    <button type="button" class="pill" data-val="light">浅色</button>
-                    <button type="button" class="pill" data-val="both">深浅双模</button>
+                <div class="mode-section" id="wallOpacityBlock">
+                  <div class="big"><label for="op">壁纸可见度</label><span><b id="opB">72</b>%</span></div>
+                  <div class="slider flat-slider">
+                    <input class="range" id="op" type="range" min="0" max="100" value="72" aria-label="壁纸可见度">
                   </div>
                 </div>
-                <div class="agy-native-field">
-                  <span>壁纸槽位</span>
-                  <div class="pillrow" data-group="agySlots">
-                    <button type="button" class="pill on" data-val="home-chat">主页 + 聊天</button>
-                    <button type="button" class="pill" data-val="home">仅主页</button>
-                    <button type="button" class="pill" data-val="all">三槽全铺</button>
-                    <button type="button" class="pill" data-val="none">纯配色</button>
+                <div class="mode-section" id="cdpOptionsBlock">
+                  <h4 class="subhead">CDP 进阶选项</h4>
+                  <div id="manualScrim">
+                    <div class="big"><label for="scrim">背景遮罩</label><span><b id="scrimB">6</b>%</span></div>
+                    <div class="slider flat-slider">
+                      <input class="range" id="scrim" type="range" min="0" max="60" value="6" aria-label="背景遮罩浓度">
+                    </div>
                   </div>
-                </div>
-                <div class="agy-native-field">
-                  <span>冲突防护与动图</span>
-                  <div class="agy-native-checks">
-                    <label class="inline-sw"><span>同步后关闭 CDP 皮肤防双层叠加</span><input class="sw" id="agyDisableCdp" type="checkbox" switch checked></label>
-                    <label class="inline-sw"><span>本地视频转 ≤4 MiB 动图 WebP</span><input class="sw" id="agyAnimWebp" type="checkbox" switch checked></label>
+                  <div class="slider" data-caption="轮播间隔">
+                    <span class="float" id="ivF">5 分钟</span>
+                    <input class="range" id="iv" type="range" min="1" max="60" step="0.1" value="5" aria-label="轮播间隔">
                   </div>
+                  <div class="ticks-track" id="ivTicks" aria-label="轮播间隔刻度">
+                    <button type="button" data-v="1" style="--pos: 0%">1m</button>
+                    <button type="button" data-v="5" style="--pos: 6.78%">5m</button>
+                    <button type="button" data-v="10" style="--pos: 15.25%">10m</button>
+                    <button type="button" data-v="15" style="--pos: 23.73%">15m</button>
+                    <button type="button" data-v="30" style="--pos: 49.15%">30m</button>
+                    <button type="button" data-v="45" style="--pos: 74.58%">45m</button>
+                    <button type="button" data-v="60" style="--pos: 100%">1h</button>
+                  </div>
+                  <label class="row" id="slideshowRow"><span>启用自动轮播<small>仅 CDP 进阶皮肤</small></span><input class="sw" id="slideshow" type="checkbox" switch></label>
+                  <label class="row" id="glassModeRow"><span>磨砂玻璃卡片<small id="glassModeHint">仅调整回复底色，保留输入区与工具栏底色</small><small id="glassModeNote" hidden>切回 CDP 时恢复上次设置</small></span><input class="sw" id="glassMode" type="checkbox" switch></label>
+                  <label class="row" id="agyFollowNativeRow"><span>自动避让原生 Preset<small>检测到反重力原生或第三方主题运行时暂停 CDP 皮肤</small></span><input class="sw" id="agyFollowNative" type="checkbox" switch></label>
                 </div>
               </div>
-              <div id="agyThemeList" class="agy-native-list"></div>
-              <div id="agyOtherPlugins" class="agy-other-plugins" hidden></div>
-              <output id="agyThemeStatus" aria-live="polite"></output>
-            </section>
 
-            <section class="card local-theme-card" aria-labelledby="localThemeTitle">
-              <h3 id="localThemeTitle">本地第三方主题</h3>
-              <p class="desc">导入自有主题，可检查上游版本。应用时会暂停内置 Dream Skin。</p>
-              <div class="pillrow">
-                <button type="button" class="pill" id="themesOpen">打开目录</button>
-                <button type="button" class="pill" id="themesImport">导入文件夹</button>
-                <button type="button" class="pill" id="themesFiles">导入清单与资源</button>
-                <button type="button" class="pill" id="themesRefresh">扫描主题</button>
-                <button type="button" class="pill" id="themesDisable" hidden>停用当前主题</button>
-              </div>
-              <input type="file" id="themesFolderInput" webkitdirectory multiple hidden>
-              <input type="file" id="themesFilesInput" multiple hidden>
-              <div id="themesList" class="local-theme-list"></div>
-              <output id="themesStatus" aria-live="polite"></output>
-            </section>
-
-            <div class="grid">
-              <div class="card">
-                <span class="ico" aria-hidden="true">☀</span>
-                <h3>可见度与 1h 磁吸轮播</h3>
-                <p class="desc">真实时间距离比例尺（1m–1h 自动阻尼吸附）</p>
-                <div class="slider">
-                  <span class="float" id="opF">22%</span>
-                  <input class="range" id="op" type="range" min="0" max="100" value="22" aria-label="壁纸可见度">
-                </div>
-                <div class="big">壁纸可见度 <span><b id="opB">22</b>%</span></div>
-                <div class="slider">
-                  <span class="float" id="scrimF">25%</span>
-                  <input class="range" id="scrim" type="range" min="0" max="60" value="25" aria-label="背景遮罩浓度">
-                </div>
-                <div class="big">背景遮罩 <span><b id="scrimB">25</b>%</span></div>
-                <div class="slider">
-                  <span class="float" id="ivF">5 分钟</span>
-                  <input class="range" id="iv" type="range" min="1" max="60" step="0.1" value="5" aria-label="轮播间隔">
-                </div>
-                <div class="ticks-track" id="ivTicks" aria-label="轮播间隔刻度">
-                  <button type="button" data-v="1" style="--pos: 0%">1m</button>
-                  <button type="button" data-v="5" style="--pos: 6.78%">5m</button>
-                  <button type="button" data-v="10" style="--pos: 15.25%">10m</button>
-                  <button type="button" data-v="15" style="--pos: 23.73%">15m</button>
-                  <button type="button" data-v="30" style="--pos: 49.15%">30m</button>
-                  <button type="button" data-v="45" style="--pos: 74.58%">45m</button>
-                  <button type="button" data-v="60" style="--pos: 100%">1h</button>
-                </div>
-                <label class="row"><span>启用自动轮播</span><input class="sw" id="slideshow" type="checkbox" switch></label>
-                <label class="row"><span>磨砂玻璃卡片</span><input class="sw" id="glassMode" type="checkbox" switch></label>
-                <label class="row"><span>应用到 Antigravity（CDP 进阶皮肤）<small>开启时请将 AGY 原生 Preset 设回 Default</small></span><input class="sw" id="dreamEnabled" type="checkbox" switch></label>
-              </div>
-
-              <div class="card">
-                <span class="ico" aria-hidden="true">◈</span>
-                <h3>主题预设与工坊</h3>
-                <p class="desc">实时预览 Antigravity 对话底色与气泡透明度</p>
+              <div class="card" id="palettePreviewCard">
+                <h3>配色与预览</h3>
+                <p class="desc" id="palettePreviewDesc">选择配色，预览对话区的阅读效果（原生与 CDP 共用）</p>
                 <div class="pillrow" data-group="theme" style="margin-bottom:10px">
                   <button type="button" class="pill" data-val="violet">星语紫</button>
-                  <button type="button" class="pill" data-val="pink">霓音粉</button>
+                  <button type="button" class="pill" data-val="pink">樱雾粉</button>
                   <button type="button" class="pill" data-val="ocean">晴空蓝</button>
-                  <button type="button" class="pill" data-val="onyx">夜幕黑</button>
+                  <button type="button" class="pill" data-val="onyx">黑曜石墨</button>
+                  <button type="button" class="pill" data-val="nord">极地 Nord</button>
+                  <button type="button" class="pill" data-val="gruvbox">暖炭 Gruvbox</button>
+                  <button type="button" class="pill" data-val="tokyo">东京霓虹</button>
+                  <button type="button" class="pill" data-val="forest">森语苔绿</button>
                 </div>
                 <div class="atelier-mini" id="atelier-preview" data-palette="violet">
                   <img id="atelier-wall-img" alt="">
                   <div class="atelier-scrim"></div>
                   <div class="atelier-chat">
                     <span class="at-user" id="at-user-bubble">帮我整理今天的星轨计划</span>
-                    <p class="at-reply" id="at-reply-box">已同步当前主题配色与气泡透明度，对比度清晰。</p>
+                    <p class="at-reply" id="at-reply-box">今天有三件待办，先从第一件开始吧。</p>
                   </div>
                 </div>
                 <div class="row">
@@ -389,11 +468,11 @@
                     <button type="button" class="pill" id="clearTint">重置色相</button>
                   </div>
                 </div>
-                <div class="slider compact-slider">
+                <div class="slider compact-slider" data-caption="用户气泡 · CDP">
                   <span class="float" id="chatOpF">88%</span>
                   <input class="range" id="chatOp" type="range" min="0" max="100" value="88" aria-label="用户气泡不透明度">
                 </div>
-                <div class="slider compact-slider">
+                <div class="slider compact-slider" id="replyOpWrap" data-caption="回复背景 · CDP">
                   <span class="float" id="replyOpF">22%</span>
                   <input class="range" id="replyOp" type="range" min="0" max="100" value="22" aria-label="AI 回复背景不透明度">
                 </div>
@@ -421,6 +500,25 @@
                 <div><b id="ms-steps">0</b><small>今日步数</small></div>
                 <button type="button" class="go" id="refreshQuota" title="立即刷新 Antigravity 配额" aria-label="刷新额度">↻</button>
               </div>
+            </div>
+
+            <div class="grid quota-sources">
+              <section class="card quota-breakdown" aria-labelledby="quotaBreakdownTitle">
+                <h3 id="quotaBreakdownTitle">Antigravity · 剩余</h3>
+                <p class="desc" id="q-agy-meta"></p>
+                <div class="row"><span>Gemini · 5 小时</span><strong id="q-gem-5h">—</strong></div>
+                <div class="row"><span>Gemini · 1 周</span><strong id="q-gem-1w">—</strong></div>
+                <div class="row"><span>Claude / GPT · 5 小时</span><strong id="q-cg-5h">—</strong></div>
+                <div class="row"><span>Claude / GPT · 1 周</span><strong id="q-cg-1w">—</strong></div>
+                <div class="row"><span>本机今日 Token</span><strong id="q-today-tokens">—</strong></div>
+              </section>
+              <section class="card quota-breakdown" aria-labelledby="webQuotaTitle">
+                <h3 id="webQuotaTitle">Gemini Web · 剩余</h3>
+                <p class="desc" id="q-web-meta"></p>
+                <div class="row"><span>5 小时</span><strong id="q-web-5h">—</strong></div>
+                <div class="row"><span>1 周</span><strong id="q-web-1w">—</strong></div>
+                <p class="desc">两端分别显示各自读数。周期相同也可能共用额度，请勿相加。</p>
+              </section>
             </div>
 
             <div class="grid quota-appearance">
@@ -543,16 +641,6 @@
                   <p class="desc" id="popupHint">选择样式在左侧预览，点击耐力条仍显示简明气泡。</p>
                 </section>
 
-                <section class="card quota-breakdown" aria-labelledby="quotaBreakdownTitle">
-                  <h3 id="quotaBreakdownTitle">双端与多模型配额</h3>
-                  <div class="row"><span>Gemini Models (5h)</span><strong id="q-gem-5h">—</strong></div>
-                  <div class="row"><span>Gemini Models (1w)</span><strong id="q-gem-1w">—</strong></div>
-                  <div class="row"><span>Claude / GPT (5h)</span><strong id="q-cg-5h">—</strong></div>
-                  <div class="row"><span>Claude / GPT (1w)</span><strong id="q-cg-1w">—</strong></div>
-                  <div class="row"><span>Gemini Web 伴侣</span><strong id="q-web-meta">未联动</strong></div>
-                  <div class="row"><span>今日累计 Token</span><strong id="q-today-tokens">0</strong></div>
-                </section>
-
                 <section class="card quota-manual" aria-labelledby="manualTitle">
                   <div class="card-top-row">
                     <h3 id="manualTitle">手动额度兜底</h3>
@@ -564,24 +652,55 @@
                     <label>1 周 <input id="manual1w" class="hud-input num" type="number" min="0" max="100" value="91" aria-label="1 周剩余百分比">%</label>
                   </div>
                 </section>
+                <section class="card quota-forecast" aria-labelledby="quotaForecastTitle">
+                  <h3 id="quotaForecastTitle">额度燃速与预测 <small id="quotaForecastPool" class="count-chip"></small></h3>
+                  <p class="desc">按近 60 分钟实际配额变化估算。活动分布来自本机账本。</p>
+                  <div class="forecast-kpis">
+                    <div><small>5 小时窗口</small><b id="forecastFive">—</b><span id="forecastFiveDetail">采样中</span></div>
+                    <div><small>7 天窗口</small><b id="forecastWeek">—</b><span id="forecastWeekDetail">采样中</span></div>
+                    <div><small>今日模型步数</small><b id="forecastToday">0</b><span id="forecastTokens">— Token</span></div>
+                  </div>
+                  <div id="forecastActivity" class="forecast-activity" role="img" aria-label="近 24 小时活动"></div>
+                  <div class="forecast-time"><small>00:00</small><small>近 24 小时 · 本地时段</small><small>23:00</small></div>
+                </section>
+              </div>
+            </div>
+          </section>
+
+          <!-- 4. 连接频道（Antigravity 通道 / 自启联动 / Web 桥接 / 快捷轮盘 / 关于重置） -->
+          <section class="page" data-p="link" aria-label="宿主连接与档案">
+            <div class="grid" style="margin-bottom:12px">
+              <div class="card">
+                <span class="ico" aria-hidden="true">⌁</span>
+                <h3>Antigravity v2.33+ 通道与自启</h3>
+                <p class="desc" id="host-status-txt">等待检测 Antigravity 调试端口…</p>
+                <div class="pillrow" style="margin-bottom:8px">
+                  <button type="button" class="pill on" id="btnCfgShortcut">配置快捷方式</button>
+                  <button type="button" class="pill" id="btnLaunchDebug">调试启动 AGY</button>
+                  <button type="button" class="pill" id="btnRedetect">重新检测</button>
+                </div>
+                <code class="code-line" id="host-cmd-line">--remote-debugging-port=0 --remote-debugging-address=127.0.0.1</code>
+                <label class="row" style="margin-top:8px"><span>随 Antigravity 自动启动 Catstella</span><input class="sw" id="startupHostLink" type="checkbox" switch></label>
+                <label class="row"><span>Windows 开机自动启动</span><input class="sw" id="startupAutoStart" type="checkbox" switch></label>
+              </div>
+
+              <div class="card">
+                <span class="ico" aria-hidden="true">⇄</span>
+                <h3>Web 伴侣桥接</h3>
+                <p class="desc" id="web-bridge-status">等待浏览器扩展连接…</p>
+                <label class="row"><span>同步角色形象</span><input class="sw" id="syncCharacter" type="checkbox" switch></label>
+                <label class="row"><span>同步互动偏好</span><input class="sw" id="syncInteraction" type="checkbox" switch></label>
+                <div class="row">
+                  <span>同屏策略</span>
+                  <div class="pillrow" data-group="dm">
+                    <button type="button" class="pill" data-val="both">同显</button>
+                    <button type="button" class="pill" data-val="prefer-desktop">桌面优先</button>
+                    <button type="button" class="pill" data-val="prefer-web">互斥</button>
+                  </div>
+                </div>
               </div>
             </div>
 
-            <section class="card quota-forecast" aria-labelledby="quotaForecastTitle">
-              <h3 id="quotaForecastTitle">额度燃速与预测 <small id="quotaForecastPool" class="count-chip"></small></h3>
-              <p class="desc">按近 60 分钟实际配额变化估算。活动分布来自本机账本。</p>
-              <div class="forecast-kpis">
-                <div><small>5 小时窗口</small><b id="forecastFive">—</b><span id="forecastFiveDetail">采样中</span></div>
-                <div><small>7 天窗口</small><b id="forecastWeek">—</b><span id="forecastWeekDetail">采样中</span></div>
-                <div><small>今日模型步数</small><b id="forecastToday">0</b><span id="forecastTokens">— Token</span></div>
-              </div>
-              <div id="forecastActivity" class="forecast-activity" role="img" aria-label="近 24 小时活动"></div>
-              <div class="forecast-time"><small>00:00</small><small>近 24 小时 · 本地时段</small><small>23:00</small></div>
-            </section>
-          </section>
-
-          <!-- 4. 连接频道（Antigravity 通道 / 自启联动 / Web 桥接 / 关于重置） -->
-          <section class="page" data-p="link" aria-label="宿主连接与档案">
             <section class="card pie-settings" aria-labelledby="pieTitle">
               <h3 id="pieTitle">快捷轮盘菜单</h3>
               <p class="desc">在 Antigravity 内按住快捷键划选，松手确认。Esc 或右键取消，按 S 可选设置。划入模型卡片自动读取分组，移到模型后右划或用方向键选强度。旧版宿主可手动读取。</p>
@@ -622,47 +741,10 @@
             </section>
 
             <div class="grid">
-              <div class="card">
-                <span class="ico" aria-hidden="true">⌁</span>
-                <h3>Antigravity v2.33+ 通道与自启</h3>
-                <p class="desc" id="host-status-txt">等待检测 Antigravity 调试端口…</p>
-                <div class="pillrow" style="margin-bottom:8px">
-                  <button type="button" class="pill on" id="btnCfgShortcut">配置快捷方式</button>
-                  <button type="button" class="pill" id="btnLaunchDebug">调试启动 AGY</button>
-                  <button type="button" class="pill" id="btnRedetect">重新检测</button>
-                </div>
-                <code class="code-line" id="host-cmd-line">--remote-debugging-port=0 --remote-debugging-address=127.0.0.1</code>
-                <label class="row" style="margin-top:8px"><span>随 Antigravity 自动启动 Catstella</span><input class="sw" id="startupHostLink" type="checkbox" switch></label>
-                <label class="row"><span>Windows 开机自动启动</span><input class="sw" id="startupAutoStart" type="checkbox" switch></label>
-                <div class="row">
-                  <span>界面语言</span>
-                  <div class="pillrow" data-group="lang">
-                    <button type="button" class="pill" data-val="en">English</button>
-                    <button type="button" class="pill" data-val="zh-CN">简体中文</button>
-                  </div>
-                </div>
-              </div>
-
-              <div class="card">
-                <span class="ico" aria-hidden="true">⇄</span>
-                <h3>Web 伴侣桥接</h3>
-                <p class="desc" id="web-bridge-status">等待浏览器扩展连接…</p>
-                <label class="row"><span>同步角色形象</span><input class="sw" id="syncCharacter" type="checkbox" switch></label>
-                <label class="row"><span>同步互动偏好</span><input class="sw" id="syncInteraction" type="checkbox" switch></label>
-                <div class="row">
-                  <span>同屏策略</span>
-                  <div class="pillrow" data-group="dm">
-                    <button type="button" class="pill" data-val="both">同显</button>
-                    <button type="button" class="pill" data-val="prefer-desktop">桌面优先</button>
-                    <button type="button" class="pill" data-val="prefer-web">互斥</button>
-                  </div>
-                </div>
-              </div>
-
               <div class="card card-full">
                 <span class="ico" aria-hidden="true">★</span>
                 <h3>关于 Catstella 与基线恢复</h3>
-                <p class="desc" id="about-ver">Catstella v0.7.6 · 作者 lynnfei · 原作 Monokumakuki (Antigravity Star Suite)</p>
+                <p class="desc" id="about-ver">Catstella v0.9.0 · 作者 lynnfei · 原作 Monokumakuki (Antigravity Star Suite)</p>
                 <div class="row">
                   <label class="inline-sw"><span>自动检查更新</span><input class="sw" id="autoUpdateCheck" type="checkbox" switch></label>
                   <div class="pillrow">
@@ -816,6 +898,20 @@
     </footer>
   </dialog>
 
+  <dialog id="packDlg" class="hud-dialog char-help" aria-labelledby="packTitle">
+    <div class="dlg-head"><h3 id="packTitle">选择要应用的内容</h3></div>
+    <form method="dialog" class="dlg-body">
+      <strong id="packName"></strong>
+      <p id="packCredit"></p>
+      <div id="packSlots"></div>
+      <p>只修改勾选项。同名资源保留原件，勾选后会另存副本。不会开启宿主美化。</p>
+      <div class="pillrow">
+        <button class="pill" value="cancel" autofocus>取消</button>
+        <button class="store-cta" value="apply" id="packApply" disabled>导入并应用</button>
+      </div>
+    </form>
+  </dialog>
+
   <dialog id="themeRiskDlg" class="hud-dialog char-help" aria-labelledby="themeRiskTitle">
     <div class="dlg-head"><h3 id="themeRiskTitle">确认第三方主题风险</h3></div>
     <div class="dlg-body">
@@ -837,7 +933,7 @@
     <div class="dlg-body">
       <p>在角色目录新建一个文件夹。文件夹名以小写字母开头，可用小写字母、数字和短横线。放入 idle.png 或 frames/idle.webp 后刷新即可。</p>
       <label for="charHelpPrompt">给 Antigravity 的适配规范</label>
-      <textarea id="charHelpPrompt" readonly rows="4">请用我有权使用的立绘制作 Catstella 自定义角色。新的基米形象采用 genai-颜色 的小写英文 ID，例如 genai-pink。建一个以小写字母开头、仅含小写字母/数字/短横线的目录。必需：frames/idle.png 或 frames/idle.webp，背景透明。可选：同尺寸的 blink、proud、sad、shy，以及 manifest.json（name、description、revision）。先检查预览和透明边缘，保留源文件，勿覆盖现有角色。</textarea>
+      <textarea id="charHelpPrompt" readonly rows="4">请用我有权使用的立绘制作 Catstella 自定义角色。新的基米形象采用 genai-颜色 的小写英文 ID，例如 genai-blue。建一个以小写字母开头、仅含小写字母/数字/短横线的目录。必需：frames/idle.png 或 frames/idle.webp，背景透明。可选：同尺寸的 blink、proud、sad、shy，以及 manifest.json（name、description、revision）。先检查预览和透明边缘，保留源文件，勿覆盖现有角色。</textarea>
       <div class="char-help-actions">
         <button type="button" class="pill" id="charHelpOpen">打开角色目录</button>
         <button type="button" class="pill" id="charHelpCopy">复制适配规范</button>
@@ -874,12 +970,12 @@
         <p class="desc">选择 Catstella 如何与 Antigravity 的外观配合。你的壁纸图库与配色随时可在「外观」页切换模式。</p>
         <div class="oobe-choices" role="radiogroup" aria-label="Antigravity 外观策略">
           <button type="button" class="oobe-choice on" data-oobe-skin="native" aria-pressed="true">
-            <strong>◈ 官方原生 `/theme` 插件同步（推荐 · 零 CDP）</strong>
-            <small>由猫星管理图库与配色，一键生成到 Antigravity 官方插件目录，无需调试端口、不怕客户端改版。</small>
+            <strong>◈ Antigravity 原生 `/theme` 主题同步（零 CDP）</strong>
+            <small>由猫星管理图库与配色，一键生成深浅双模主题到 Antigravity 本地主题目录，无需调试端口、不怕客户端改版。</small>
           </button>
           <button type="button" class="oobe-choice" data-oobe-skin="cdp" aria-pressed="false">
             <strong>✦ 猫星进阶梦境皮肤（需 CDP）</strong>
-            <small>解锁本地 MP4/WebM 长视频壁纸、定时轮播、毛玻璃对话卡、中文汉化与第三方本地主题。</small>
+            <small>解锁本地 MP4/WebM 长视频壁纸、定时轮播、毛玻璃对话卡与第三方本地主题。</small>
           </button>
           <button type="button" class="oobe-choice" data-oobe-skin="none" aria-pressed="false">
             <strong>○ 暂不修改 Antigravity 外观</strong>
@@ -968,6 +1064,8 @@
   <script src="usage-metrics.js"></script>
   <script src="usage.js"></script>
   <script src="pie-presets-catalog.js"></script>
+  <script src="wallpaper-light.js"></script>
+  <script src="i18n.js"></script>
   <script src="settings.js"></script>
 </body>
 </html>

@@ -13,8 +13,13 @@
   - 新增 3 步极简 OOBE（仅新装自动弹出，老用户升级静默跳过，支持随时在「连接 → 关于」重开）：陪伴形态选择 → Antigravity 外观策略选择 → 联动与快捷轮盘确认。
 - [x] **0.9.0-C · Antigravity 官方 `/theme` 原生适配器（零 CDP）。**
   - 新增 `src-tauri/src/agy_theme_plugin.rs`，受管写入 `~/.gemini/config/plugins/catstella-themes/`，支持深浅双模 `seeds`/`syntax` + WCAG AA 对比度校验、`home`/`chat`/`chatColumn` 三槽位独立选图、只读扫描已有官方插件与一键导出分享 `.zip`。
-  - 复用 `video.rs` 本机 FFmpeg/Shutter Encoder 管线，支持短视频转 ≤ 4 MiB 循环动图 WebP 喂给官方 `/theme`。
-  - 外观页新增「Antigravity 官方 `/theme` 原生同步」卡片与三档模式状态徽标（同步后可选自动关闭 CDP 皮肤防双层叠加），并通过 `cargo test`（61/61）与 `tools/verify-090-oobe-minidock.cjs` 验证。
+  - 复用 `video.rs` 本机 FFmpeg/Shutter Encoder 管线，支持短视频转 ≤ 4 MiB 循环动图 WebP 喂给官方 `/theme`；**无本机 FFmpeg / Shutter Encoder 时优雅降级**：≤ 4 MiB 静态图（PNG/JPG/WebP/SVG）零依赖直出，视频壁纸自动回退静态封面，仅 > 4 MiB 超大图明确提示压缩或安装 FFmpeg。
+  - 外观页新增「Antigravity 官方 `/theme` 原生同步」卡片与三档模式状态徽标（同步后可选自动关闭 CDP 皮肤防双层叠加），并通过 `cargo test` 与 `tools/verify-090-oobe-minidock.cjs` 验证。
+- [x] **0.9.0-F · 桌面本体收口（官中退让、低功耗、智能推荐与实时状态）。**
+  - **官中灰度解耦**：新装默认沿用宿主语言；`localize.cjs` 与 `host_orchestrator.rs` 检测到宿主已启用官方中文（`lang="zh*"` 或原生中文导航栏）时自动礼貌退让并汇报原因，保留独立开关给未灰度用户兜底。
+  - **低功耗软件合成与告警加固**：`Pet` 在 `--gpu-mode=low-mem` 下通过 `active / calm / paused` 步进治理将活跃 CPU 降至 `5.35%`、静置降至 `0.00%`（私有内存降 `33.5 MB`），同时保证休眠期紧急额度红圈持续呼吸、升级告警不被吞、5h/周快照清晰标出断连/过期来源与上次采样时间。
+  - **用量智能推荐与实时运行态**：`usage-metrics.js` / `usage.js` 新增基于 5h/7d 燃速、重置倒计时与双池余量的规则推荐提示；桌宠主气泡与 `Mini Dock` 新增实时运行阶段胶囊（思考规划/查阅资料/编辑文件/运行命令/子代理并行/等你确认）及后台长任务（≥ 30s）完成轻提醒。
+  - **自定义远程商店源**：留待 0.9.0 发布后按水友反馈在 0.9.1+ 独立评估（0.9.0 已通过 `.catstella-pack.zip` 统一包与第三方本地主题满足自由分享）。
 - [x] **0.9.0-D · 储备内容与性能收债。**
   - 在线商店目录扩容至 2 MiB（双端 `online.js`/`online.rs`/`client.js` 对齐），并修复 `catalog.json` 中 ZipZipPipe 署名、主题授权文案、壁纸描述与字段顺序。
   - 新增情境碎碎念时间/意图筛选（`detectLineIntent` / `isIntentAllowedAt`：饭点允许催饭、深夜允许催睡、工作时段回退中性或安静），并 append-only 去重合入 160 条活跃中文台词（`futureGroups` 保持隔离未混入）。
@@ -24,6 +29,14 @@
   - 新增纯 Rust 统一内容包模块 `src-tauri/src/content_pack.rs`（`catstella-pack.json` v1，Store-ZIP 零新依赖，强制静态媒体白名单、禁脚本/路径穿越、CRC32 + SHA-256 fail-closed 校验），并在外观页接入一键导出/导入。
   - `personality.js` 扩展英文 `en-US` 饭点/催睡意图正则（带词边界且不误伤午休 `nap`），补全双语情境单测。
   - `host_orchestrator.rs` 的 `spawn_localization_worker` 改为仅在启用 `zh-CN` 时惰性解析并构造汉化词典，关闭时立即释放内存。
+
+## 下一版候选待办（0.9.x / 0.10.x）
+
+> [给基米的产品方向评审稿 · 2026-12-23](REVIEW_CATSTELLA_DIRECTION.md)　统一包按项导入、同名保留、角色帧往返和 JSONC 只读扫描已做本地验证。双端分源查看、AGY 提示单侧处理、外观让出与外部层保护已做隔离样例验证。原生 WebView2 进程启动、AGY Console 共存和真实双端提醒待实测。AGY 窗口内不新增角色动画，基米 A 动作放在 Web。
+
+- [ ] **内容商店「配色 + 动画小组件 + 壁纸」一体化主题包。** 将配色方案（含官方 `/theme` 深浅双模与语法高亮）、轻量动画小组件（如耐力条/装饰挂件动效）与配套壁纸打包为统一主题包在内容商店一键预览、按槽选用与回退，继续严守静态媒体白名单与零远程脚本红线。
+- [ ] **Agy Powertools 协同与选择性借鉴。** 已核验 `WhiteBr1ck/agy-powertools` 主项目为 **MIT** 协议（跳过 Apache-2.0 的 Office 预览包），完整调研与优先级方案见 [RESEARCH_AGY_POWERTOOLS.md](RESEARCH_AGY_POWERTOOLS.md)。拟按 P0/P1 选择性吸收 7 天匀速参考刻度（`weeklyPaceSummary`）、单调燃速曲线与跨周期截断、AGY 2.x CSS 暗色作用域/稳定选择器，以及按功能处理共存（避免快捷方式参数竞争、保留 `[data-agy-management-page]`）。民间汉化独立开关已保留，沿用宿主时只撤销猫星翻译，不按第三方插件启用态自动改语言。第三方角色帧往返、同名资源保护与原生 JSONC 识别见[兼容性评审](REVIEW_AGY_COMPATIBILITY.md)；免 TUN 代理（官方已修复）以及多账号、自动同意、外部子代理继续交由 Powertools / Magpie 等工具负责。
+- [ ] **Gemini Web Agent（基米 A）智能角色动画适配（参考 Muse 方向）。** 面向已激活的网页端 Gemini Agent，补充规划、浏览/操作、工具运行、等待接管与完成/受阻等状态感知，驱动连续轻量角色动画与表情切换（尊重 `prefers-reduced-motion` 及既有底部渐隐/毛玻璃回归约束）；动画与关键帧资产结合即将启动的 Aica 动画项目协同规划。
 
 ## 上游对齐记录 · 2026-12-20
 

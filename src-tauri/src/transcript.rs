@@ -708,6 +708,8 @@ struct FinishedActivity {
     kind: String,
     step_index: i64,
     expires_at: u64,
+    event_id: String,
+    elapsed_ms: u64,
 }
 
 #[derive(Debug, Clone)]
@@ -716,12 +718,31 @@ struct SessionObserve {
     tools: Vec<String>,
 }
 
+fn short_event_id(session: &str, kind: &str, step_index: i64, seq: u64) -> String {
+    // Opaque, content-free short FNV-1a digest (never leaks conversation paths or text).
+    let mut h: u64 = 0xcbf29ce484222325;
+    for b in session
+        .as_bytes()
+        .iter()
+        .chain(b"|".iter())
+        .chain(kind.as_bytes().iter())
+        .chain(b"|".iter())
+        .chain(step_index.to_le_bytes().iter())
+        .chain(seq.to_le_bytes().iter())
+    {
+        h ^= *b as u64;
+        h = h.wrapping_mul(0x100000001b3);
+    }
+    format!("{:08x}", (h ^ (h >> 32)) as u32)
+}
+
 pub struct ModelActivity {
-    running: Vec<(String, i64)>,
+    running: Vec<(String, i64, u64, String)>,
     finished: Option<FinishedActivity>,
     sessions: HashMap<String, SessionObserve>,
-    waiting: Vec<(String, i64)>,
+    waiting: Vec<(String, i64, String)>,
     replies: HashMap<String, i64>,
+    seq: u64,
 }
 
 impl ModelActivity {
@@ -732,7 +753,13 @@ impl ModelActivity {
             sessions: HashMap::new(),
             waiting: Vec::new(),
             replies: HashMap::new(),
+            seq: 0,
         }
+    }
+
+    fn next_seq(&mut self) -> u64 {
+        self.seq = self.seq.wrapping_add(1);
+        self.seq
     }
 
     pub fn size(&self) -> usize {
@@ -740,16 +767,18 @@ impl ModelActivity {
     }
 
     pub fn begin(&mut self, id: &str, step_index: i64) -> bool {
-        if self.running.iter().any(|(k, _)| k == id) {
+        if self.running.iter().any(|(k, _, _, _)| k == id) {
             return false;
         }
-        self.running.push((id.to_string(), step_index));
         let session = id
             .rfind(':')
             .map(|idx| &id[..idx])
             .unwrap_or("");
+        let seq = self.next_seq();
+        let eid = short_event_id(session, "run", step_index, seq);
+        self.running.push((id.to_string(), step_index, now_ms(), eid));
         self.waiting
-            .retain(|(s, w)| !(s == session && step_index > *w));
+            .retain(|(s, w, _)| !(s == session && step_index > *w));
         self.finished = None;
         true
     }
@@ -781,7 +810,7 @@ impl ModelActivity {
             },
         );
         self.waiting
-            .retain(|(s, w)| !(s == session && step_index > *w));
+            .retain(|(s, w, _)| !(s == session && step_index > *w));
         changed
     }
 
@@ -796,10 +825,17 @@ impl ModelActivity {
                 return false;
             }
         }
-        if let Some(slot) = self.waiting.iter_mut().find(|(s, _)| s == session) {
-            slot.1 = step_index;
+        if let Some(pos) = self.waiting.iter().position(|(s, _, _)| s == session) {
+            if self.waiting[pos].1 == step_index {
+                return false;
+            }
+            let seq = self.next_seq();
+            self.waiting[pos].1 = step_index;
+            self.waiting[pos].2 = short_event_id(session, "wait", step_index, seq);
         } else {
-            self.waiting.push((session.to_string(), step_index));
+            let seq = self.next_seq();
+            let eid = short_event_id(session, "wait", step_index, seq);
+            self.waiting.push((session.to_string(), step_index, eid));
         }
         true
     }
@@ -810,7 +846,7 @@ impl ModelActivity {
             self.replies.insert(session.to_string(), next);
         }
         let before = self.waiting.len();
-        self.waiting.retain(|(s, w)| {
+        self.waiting.retain(|(s, w, _)| {
             if s != session {
                 return true;
             }
@@ -824,16 +860,30 @@ impl ModelActivity {
 
     pub fn end(&mut self, id: &str, step_index: i64, kind: &str, confirmed: bool, now: u64) -> bool {
         let before = self.running.len();
-        self.running.retain(|(k, _)| k != id);
+        let mut started_at: Option<u64> = None;
+        self.running.retain(|(k, _, st, _)| {
+            if k == id {
+                started_at = Some(*st);
+                false
+            } else {
+                true
+            }
+        });
         let tracked = self.running.len() != before;
         if !tracked && (!confirmed || !self.running.is_empty()) {
             return false;
         }
         if self.running.is_empty() {
+            let session = id.rfind(':').map(|idx| &id[..idx]).unwrap_or("");
+            let seq = self.next_seq();
+            let eid = short_event_id(session, kind, step_index, seq);
+            let elapsed_ms = started_at.map(|st| now.saturating_sub(st)).unwrap_or(0);
             self.finished = Some(FinishedActivity {
                 kind: kind.to_string(),
                 step_index,
                 expires_at: now.saturating_add(4500),
+                event_id: eid,
+                elapsed_ms,
             });
         }
         true
@@ -848,7 +898,7 @@ impl ModelActivity {
     }
 
     pub fn snapshot(&self, now: u64) -> Value {
-        if let Some((id, step_index)) = self.running.last() {
+        if let Some((id, step_index, started_at, event_id)) = self.running.last() {
             let session = id.rfind(':').map(|idx| &id[..idx]).unwrap_or("");
             let tools = self
                 .sessions
@@ -856,16 +906,23 @@ impl ModelActivity {
                 .or_else(|| self.sessions.get(""))
                 .map(|s| s.tools.clone())
                 .unwrap_or_default();
-            let waiting_user = self.waiting.iter().any(|(s, _)| s == session)
-                || (!session.is_empty() && self.waiting.iter().any(|(s, _)| s.is_empty()));
+            let wait_entry = self
+                .waiting
+                .iter()
+                .find(|(s, _, _)| s == session)
+                .or_else(|| (!session.is_empty()).then(|| self.waiting.iter().find(|(s, _, _)| s.is_empty())).flatten());
+            let waiting_user = wait_entry.is_some();
+            let wait_event_id = wait_entry.map(|(_, _, eid)| eid.as_str());
             return json!({
                 "kind": "model-running",
                 "stepIndex": step_index,
                 "tools": tools,
-                "waitingUser": waiting_user
+                "waitingUser": waiting_user,
+                "eventId": wait_event_id.unwrap_or(event_id.as_str()),
+                "startedAt": started_at
             });
         }
-        if let Some((session, step_index)) = self.waiting.last() {
+        if let Some((session, step_index, event_id)) = self.waiting.last() {
             let tools = self
                 .sessions
                 .get(session)
@@ -875,7 +932,8 @@ impl ModelActivity {
                 "kind": "model-waiting",
                 "stepIndex": step_index,
                 "tools": tools,
-                "waitingUser": true
+                "waitingUser": true,
+                "eventId": event_id
             });
         }
         if let Some(ref fin) = self.finished {
@@ -883,7 +941,9 @@ impl ModelActivity {
                 return json!({
                     "kind": fin.kind,
                     "stepIndex": fin.step_index,
-                    "expiresAt": fin.expires_at
+                    "expiresAt": fin.expires_at,
+                    "eventId": fin.event_id,
+                    "elapsedMs": fin.elapsed_ms
                 });
             }
         }

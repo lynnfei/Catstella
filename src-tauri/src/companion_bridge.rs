@@ -90,6 +90,8 @@ pub fn sanitize_web_quota(raw: &Value) -> Option<Value> {
         "thinkingCount": count("thinkingCount"),
         "proCount": count("proCount"),
         "dailyBudget": if budget > 0 { budget } else { 150 },
+        "fiveSampleAt": count("fiveSampleAt").filter(|&ts| ts > 0 && ts <= now_ms() as i64 + 60_000),
+        "weekSampleAt": count("weekSampleAt").filter(|&ts| ts > 0 && ts <= now_ms() as i64 + 60_000),
         "fiveHourUsedPct": pct("fiveHourUsedPct"),
         "fiveHourRemainingPct": pct("fiveHourRemainingPct"),
         "weeklyUsedPct": pct("weeklyUsedPct"),
@@ -471,6 +473,44 @@ where
         return;
     }
 
+    if req.method == "POST" && path == "/companion/claim-notice" {
+        let client_hdr = req.headers.get("x-catstella-client").map(|s| s.as_str());
+        if client_hdr != Some("gemini-web-companion") {
+            send_json(
+                &mut stream,
+                403,
+                origin,
+                &json!({ "ok": false, "error": "missing_client_header" }),
+            );
+            return;
+        }
+        let Ok(body_val) = serde_json::from_slice::<Value>(&req.body) else {
+            send_json(
+                &mut stream,
+                400,
+                origin,
+                &json!({ "ok": false, "error": "invalid_json" }),
+            );
+            return;
+        };
+        let event_id = body_val
+            .get("eventId")
+            .and_then(Value::as_str)
+            .unwrap_or("");
+        let surface = body_val
+            .get("surface")
+            .and_then(Value::as_str)
+            .unwrap_or("web");
+        let muted = body_val
+            .get("muted")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+        let res = state.claim_notice_event(event_id, surface, muted);
+        let code = if res.get("ok").and_then(Value::as_bool) == Some(true) { 200 } else { 400 };
+        send_json(&mut stream, code, origin, &res);
+        return;
+    }
+
     if req.method == "POST" && path == "/companion/sync" {
         let client_hdr = req.headers.get("x-catstella-client").map(|s| s.as_str());
         if client_hdr != Some("gemini-web-companion") {
@@ -842,8 +882,10 @@ mod tests {
     fn sanitize_web_quota_preserves_unknown_and_zero_counts() {
         let q = sanitize_web_quota(&json!({
             "sessionTurns": 0, "window5hTotal": null, "sessionTokensEst": -1,
-            "fiveHourRemainingPct": 0
+            "fiveHourRemainingPct": 0, "fiveSampleAt": 123456, "weekSampleAt": -2
         })).unwrap();
+        assert_eq!(q["fiveSampleAt"], 123456);
+        assert!(q["weekSampleAt"].is_null());
         assert_eq!(q["sessionTurns"], 0);
         assert_eq!(q["fiveHourRemainingPct"], 0);
         for key in ["dailyTotal", "window5hTotal", "sessionTokensEst"] {
@@ -1014,6 +1056,131 @@ mod tests {
             let j_mem: Value = serde_json::from_slice(&b_mem).unwrap();
             assert_eq!(j_mem["error"], "memosyne_unavailable");
         }
+
+        state.quitting.store(true, Ordering::Relaxed);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn p1_atomic_notice_claim_across_pet_minidock_web_mute_reconnect_and_same_step() {
+        let dir = std::env::temp_dir().join(format!("catstella-bridge-claim-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let state = SharedApp::new(
+            dir.clone(),
+            dir.join("skin"),
+            dir.join("wv2"),
+            None,
+            true,
+            "low-mem".into(),
+            String::new(),
+            false,
+            true,
+            None,
+            vec![],
+        );
+        {
+            let mut rt = state.runtime.lock().unwrap();
+            rt.window_visible = true;
+            rt.settings.insert("bubbleOn".into(), json!(true));
+            rt.settings.insert("desktopPresentation".into(), json!("pet"));
+        }
+
+        let port = start_companion_bridge(Arc::clone(&state), Some(0), |_eff| {}, || {}).unwrap();
+
+        let web_claim = |event_id: &str, muted: bool| -> Value {
+            let body = json!({ "eventId": event_id, "surface": "web", "muted": muted }).to_string();
+            let req = format!(
+                "POST /companion/claim-notice HTTP/1.1\r\nHost: 127.0.0.1\r\nOrigin: chrome-extension://abc\r\nContent-Type: application/json\r\nX-Catstella-Client: gemini-web-companion\r\nContent-Length: {}\r\n\r\n{body}",
+                body.len()
+            );
+            let (code, resp) = raw_http(port, &req);
+            assert_eq!(code, 200);
+            serde_json::from_slice(&resp).unwrap()
+        };
+
+        // 1. Pet -> Mini Dock -> Web -> Pet: event E1 claimed once on Pet; handoff NEVER double-alerts!
+        let r_pet = state.claim_notice_event("wait:e1aabbcc", "desktop", false);
+        assert_eq!(r_pet["granted"], true);
+        // Switch to Mini Dock (owner -> "web")
+        {
+            let mut rt = state.runtime.lock().unwrap();
+            rt.settings.insert("desktopPresentation".into(), json!("mini-dock"));
+        }
+        assert_eq!(state.claim_notice_event("wait:e1aabbcc", "mini-dock", false)["granted"], false);
+        let r_web_e1 = web_claim("wait:e1aabbcc", false);
+        assert_eq!(r_web_e1["granted"], false);
+        assert_eq!(r_web_e1["alreadyClaimed"], true);
+        // Switch back to Pet: E1 stays claimed!
+        {
+            let mut rt = state.runtime.lock().unwrap();
+            rt.settings.insert("desktopPresentation".into(), json!("pet"));
+        }
+        assert_eq!(state.claim_notice_event("wait:e1aabbcc", "desktop", false)["granted"], false);
+
+        // 2. Mini Dock -> Web claims E2 -> switch back to Pet -> Pet MUST NOT replay E2!
+        {
+            let mut rt = state.runtime.lock().unwrap();
+            rt.settings.insert("desktopPresentation".into(), json!("mini-dock"));
+        }
+        // Mini Dock trying to claim does not steal or consume it; Web gets it atomically once.
+        let r_mini = state.claim_notice_event("wait:e2ddeeff", "mini-dock", false);
+        assert_eq!(r_mini["granted"], false);
+        assert_eq!(r_mini["consumed"], false);
+        let r_web_e2 = web_claim("wait:e2ddeeff", false);
+        assert_eq!(r_web_e2["granted"], true);
+        // Web reconnect / refresh re-asking for E2 gets alreadyClaimed: true
+        assert_eq!(web_claim("wait:e2ddeeff", false)["granted"], false);
+        // Switch back to Pet -> Pet sees E2 in snapshot claimedNoticeIds & claim fails!
+        {
+            let mut rt = state.runtime.lock().unwrap();
+            rt.settings.insert("desktopPresentation".into(), json!("pet"));
+        }
+        let snap = state.build_snapshot();
+        assert!(snap["claimedNoticeIds"].as_array().unwrap().iter().any(|v| v == "wait:e2ddeeff"));
+        assert_eq!(state.claim_notice_event("wait:e2ddeeff", "desktop", false)["granted"], false);
+
+        // 3. Muted event E3 is consumed as muted -> unmuting later MUST NOT replay!
+        {
+            let mut rt = state.runtime.lock().unwrap();
+            rt.settings.insert("bubbleOn".into(), json!(false));
+        }
+        let r_muted = state.claim_notice_event("wait:e3112233", "desktop", true);
+        assert_eq!(r_muted["granted"], false);
+        assert_eq!(r_muted["consumed"], true);
+        assert_eq!(r_muted["claimedBy"], "muted");
+        {
+            let mut rt = state.runtime.lock().unwrap();
+            rt.settings.insert("bubbleOn".into(), json!(true));
+        }
+        assert_eq!(state.claim_notice_event("wait:e3112233", "desktop", false)["granted"], false);
+        assert_eq!(web_claim("wait:e3112233", false)["granted"], false);
+
+        // 4. Non-owner muted claim MUST NOT steal/consume active owner's event!
+        let r_wrong_muted = web_claim("wait:e4445566", true);
+        assert_eq!(r_wrong_muted["granted"], false);
+        assert_eq!(r_wrong_muted["consumed"], false);
+        assert_eq!(r_wrong_muted["wrongOwner"], true);
+        // Same step producing a NEW eventId (wait:e4445566) IS still granted cleanly to Desktop!
+        let r_new = state.claim_notice_event("wait:e4445566", "desktop", false);
+        assert_eq!(r_new["granted"], true);
+
+        // 5. Concurrent claim race: 4 threads racing on same eventId -> strictly 1 granted!
+        let mut handles = Vec::new();
+        for _ in 0..4 {
+            let st = Arc::clone(&state);
+            handles.push(thread::spawn(move || {
+                st.claim_notice_event("wait:race9999", "desktop", false)["granted"]
+                    .as_bool()
+                    .unwrap_or(false)
+            }));
+        }
+        let winners: usize = handles
+            .into_iter()
+            .map(|h| h.join().unwrap())
+            .filter(|&ok| ok)
+            .count();
+        assert_eq!(winners, 1, "Exactly one concurrent claimant may win");
 
         state.quitting.store(true, Ordering::Relaxed);
         let _ = fs::remove_dir_all(&dir);

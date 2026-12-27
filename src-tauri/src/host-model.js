@@ -16,7 +16,7 @@ function extractModelInfo(doc=document){
  // The hint may be a separate accessibility node, glued to the name without
  // a space, or separated by line breaks / bidi controls. Normalize before matching.
  const clean=value=>String(value||'').replace(/[\u200b-\u200f\u2060\u2066-\u2069\ufeff]/g,'').replace(/\s+/g,' ')
-  .replace(/[\s.!。:：,，;；–—|·(\[（-]*(?:applies\s+to\s*(?:[\/／]btw\b|(?:all |new )?messages?\b)|takes effect (?:after|on)\b).*$/i,'').trim();
+  .replace(/[\s.!。:：,，;；–—|·(\[（-]*(?:applies\s+to\s*(?:[\/／]btw\b|(?:all |new )?messages?\b)|takes effect (?:after|on)\b|(?:仅)?适用于\s*(?:[\/／]btw\b|(?:此轮次|本轮|下轮|后续|所有|新))|(?:仅)?对\s*(?:[\/／]btw\b|(?:此轮次|本轮|下轮|后续|新))|(?:将)?在\s*(?:此轮次|本轮|下轮|后续).{0,8}生效).*$/i,'').trim();
  const aria=clean(modelBtn.getAttribute('aria-label'));
  const currentMatch=aria.match(/(?:current\s*[:：]|当前[：:])\s*(.+)$/i);
  const fullText=currentMatch?.[1]||clean(modelBtn.innerText);

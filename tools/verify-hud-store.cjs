@@ -73,8 +73,8 @@ const shared = path.join(root, 'Antigravity-Cat-Widget/src/renderer');
         releaseNotes:async includeSeen=>includeSeen ? window.notes : null,
         online:async (op,id)=>{
           if(window.updateFixture) {
-            if(op==='check')return {status:'available',latest:'0.8.1',current:'0.8.0'};
-            if(op==='prepare-update')return {ok:true,status:'ready',version:'0.8.1'};
+            if(op==='check')return {status:'available',latest:'0.9.1',current:'0.9.0',autoInstallSupported:window.updateFixture==='verified'};
+            if(op==='prepare-update')return {ok:true,status:'ready',version:'0.9.1'};
             if(op==='apply-update'){window.applied=id;return {ok:true,launching:true};}
           }
           if(op==='catalog')return {ok:true,items:structuredClone(window.catalog),offline:false};
@@ -461,15 +461,21 @@ const shared = path.join(root, 'Antigravity-Cat-Widget/src/renderer');
 
     await page.evaluate(() => {
       document.querySelector('#releaseNotesDlg').close();
-      window.updateFixture=true;
+      window.updateFixture='manual';
+      document.querySelector('#btnCheckUpdate').click();
+    });
+    await page.locator('[data-notice-download]').waitFor();
+    assert.equal(await page.locator('[data-notice-auto-update]').count(), 0, 'Unverified publisher must hide auto-update button');
+    await page.evaluate(() => {
+      window.updateFixture='verified';
       document.querySelector('#btnCheckUpdate').click();
     });
     const upgrade=page.locator('[data-notice-auto-update]');
     await upgrade.click();
-    await page.waitForFunction(()=>document.querySelector('[data-notice-auto-update]')?.textContent.includes('0.8.1'));
+    await page.waitForFunction(()=>document.querySelector('[data-notice-auto-update]')?.textContent.includes('0.9.1'));
     assert.equal(await page.evaluate(()=>window.applied),undefined);
     await upgrade.click();
-    await page.waitForFunction(()=>window.applied==='0.8.1' && commands.includes('quit'));
+    await page.waitForFunction(()=>window.applied==='0.9.1' && commands.includes('quit'));
     if (staged) {
       await page.route('http://127.0.0.1:3921/**', route => route.fulfill({
         contentType:'image/png', path:path.join(root,'Antigravity-Cat-Widget/assets/character-packs/gemini-star-v1/frames/idle.png')

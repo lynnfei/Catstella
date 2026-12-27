@@ -8,15 +8,44 @@ async function installLocalization(config){
   return window[key].status();
  }
  let dict=config.dict&&typeof config.dict==="object"?config.dict:{};
- const textSkip=".monaco-editor,.cm-editor,.xterm,.integrated-terminal,pre,code,script,style,textarea,input,[contenteditable=true],[role=textbox],[role=combobox],[data-markdown-root],[data-testid='user-message-content'],.agy-user-bubble,[data-testid='user-message-bubble']";
- const codeSkip=".monaco-editor,.cm-editor,.xterm,.integrated-terminal,pre,code,script,style";
+ // The plugin manages its own translations. Exclude both text and attributes,
+ // including nodes inserted after initial localization.
+ const codeSkip=".monaco-editor,.cm-editor,.xterm,.integrated-terminal,pre,code,script,style"+
+  (config.preserveManagementPage?',[data-agy-management-page],[data-agy-powertools-root],[data-testid="agy-powertools-page"],[id^="agy-monitor-"]':"");
+ const textSkip=codeSkip+",textarea,input,[contenteditable=true],[role=textbox],[role=combobox],[data-markdown-root],[data-testid='user-message-content'],.agy-user-bubble,[data-testid='user-message-bubble']";
  const textOriginals=new Map();
  const attrOriginals=new Map();
  const observers=[];
- const observedRoots=new WeakSet();
+ const observedRoots=new Set();
  const pendingNodes=new Set();
  const TIME_UNITS={s:"秒前",m:"分钟前",h:"小时前",d:"天前",w:"周前"};
- let active=true,rafId=null,translatedCount=0,domReadyHandler=null;
+ let active=true,rafId=null,translatedCount=0,domReadyHandler=null,yieldReason=null,langObserver=null;
+
+ function isNativeChineseHost(){
+  if(config.forceOverride===true)return false;
+  try{
+   const lang=(document.documentElement?.getAttribute("lang")||document.body?.getAttribute("lang")||"").trim().toLowerCase();
+   if(/^zh(?:-|$)/.test(lang))return true;
+   // Secondary signal: unambiguous native Chinese UI chrome not produced by our own textOriginals.
+   const chromeMarkers=new Set(["新建对话","设置","插件","定时任务","模型与用量","偏好设置","外观"]);
+   const hits=new Set();
+   const scope=document.querySelector("nav,aside,header,[role='navigation']");
+   if(scope&&!scope.closest(codeSkip)){
+    const w=document.createTreeWalker(scope,NodeFilter.SHOW_TEXT);
+    let n,checked=0;
+    while((n=w.nextNode())&&checked<120){
+     checked++;
+     if(textOriginals.has(n))continue;
+     const t=(n.nodeValue||"").trim();
+     if(chromeMarkers.has(t)){
+      hits.add(t);
+      if(hits.size>=2)return true;
+     }
+    }
+   }
+  }catch{}
+  return false;
+ }
 
  function restoreAll(){
   for(const [node,entry] of textOriginals.entries()){
@@ -245,7 +274,13 @@ async function installLocalization(config){
  }
 
  function handleMutations(records){
-  if(!active)return;
+  if(!active||yieldReason)return;
+  if(isNativeChineseHost()){
+   yieldReason="native-zh";
+   clearTranslationObservers();
+   restoreAll();
+   return;
+  }
   const started=performance.now();
   let ops=0;
   for(const m of records){
@@ -290,8 +325,46 @@ async function installLocalization(config){
   observers.push(obs);
  }
 
+ function clearTranslationObservers(){
+  for(const obs of observers)try{obs.disconnect();}catch{}
+  observers.length=0;
+  observedRoots.clear();
+  pendingNodes.clear();
+  if(rafId&&typeof cancelAnimationFrame==="function")cancelAnimationFrame(rafId);
+  rafId=null;
+ }
+
+ function ensureLangObserver(){
+  if(langObserver||typeof MutationObserver!=="function")return;
+  const targets=[document.documentElement,document.body].filter(Boolean);
+  if(!targets.length)return;
+  langObserver=new MutationObserver(()=>{
+   if(!active)return;
+   const nativeZh=isNativeChineseHost();
+   if(nativeZh&&yieldReason!=="native-zh"){
+    yieldReason="native-zh";
+    clearTranslationObservers();
+    restoreAll();
+   }else if(!nativeZh&&yieldReason==="native-zh"){
+    yieldReason=null;
+    scanInitial();
+   }
+  });
+  for(const t of targets){
+   try{langObserver.observe(t,{attributes:true,attributeFilter:["lang"]});}catch{}
+  }
+ }
+
  function scanInitial(){
   if(!active)return;
+  ensureLangObserver();
+  if(isNativeChineseHost()){
+   yieldReason="native-zh";
+   clearTranslationObservers();
+   restoreAll();
+   return;
+  }
+  yieldReason=null;
   const root=document.body||document.documentElement;
   if(root){
    observeRoot(document.documentElement||root);
@@ -312,12 +385,9 @@ async function installLocalization(config){
 
  function destroy(){
   active=false;
-  if(rafId&&typeof cancelAnimationFrame==="function")cancelAnimationFrame(rafId);
-  rafId=null;
-  pendingNodes.clear();
+  clearTranslationObservers();
+  if(langObserver){try{langObserver.disconnect();}catch{}langObserver=null;}
   if(domReadyHandler){document.removeEventListener("DOMContentLoaded",domReadyHandler);domReadyHandler=null;}
-  for(const obs of observers)try{obs.disconnect();}catch{}
-  observers.length=0;
   restoreAll();
   delete window[key];
   return{removed:true};
@@ -328,7 +398,7 @@ async function installLocalization(config){
   domReadyHandler=()=>{domReadyHandler=null;if(active)scanInitial();};
   document.addEventListener("DOMContentLoaded",domReadyHandler,{once:true});
  }
- const status=()=>({applied:active,translated:translatedCount,owner:config.owner});
+ const status=()=>({applied:active&&!yieldReason,reason:yieldReason,translated:translatedCount,owner:config.owner});
  window[key]={update,destroy,status,owner:config.owner};
  return status();
 }

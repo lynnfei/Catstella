@@ -81,6 +81,8 @@
     releaseNotes: (includeSeen = false) => invoke("widget_release_notes", { includeSeen: Boolean(includeSeen) }),
     markReleaseNotesSeen: (version) => invoke("widget_release_notes_seen", { version }),
     canChatter: () => invoke("widget_can_chatter"),
+    claimNotice: (eventId, surface = "desktop", muted = false) =>
+      invoke("widget_claim_notice", { eventId, surface, muted: Boolean(muted) }),
     command: (action) => invoke("widget_command", { action }).catch(() => {}),
     pointer: (action) => invoke("widget_pointer", { action }),
     drag: (phase, dx = 0, dy = 0) => {
@@ -132,6 +134,7 @@
 
   function collectAndSendHitRects() {
     rafId = 0;
+    if (document.body?.dataset?.dragging === "true") return;
     const nodes = document.querySelectorAll(".interactive");
     const rects = [];
     const pad = 2;
@@ -155,12 +158,14 @@
   }
 
   function scheduleCollect(withSettle = false) {
+    if (document.body?.dataset?.dragging === "true") return;
     if (!rafId) {
       rafId = requestAnimationFrame(collectAndSendHitRects);
     }
     if (withSettle) {
       clearTimeout(settleTimer);
       settleTimer = setTimeout(() => {
+        if (document.body?.dataset?.dragging === "true") return;
         if (!rafId) rafId = requestAnimationFrame(collectAndSendHitRects);
       }, 220);
     }
@@ -178,6 +183,12 @@
         attributeFilter: ["hidden", "inert", "class", "style", "data-open", "data-suppressed", "data-dragging", "data-art-ready", "data-facing", "data-rest", "data-presentation"]
       });
     }
+    if (document.body && typeof MutationObserver === "function") {
+      const dragMo = new MutationObserver(() => {
+        if (document.body.dataset.dragging !== "true") scheduleCollect(true);
+      });
+      dragMo.observe(document.body, { attributes: true, attributeFilter: ["data-dragging"] });
+    }
     if (typeof ResizeObserver === "function") {
       const ro = new ResizeObserver(() => scheduleCollect(false));
       for (const id of ["widget", "mascot", "bubble"]) {
@@ -188,8 +199,8 @@
     root.addEventListener("resize", () => scheduleCollect(false));
     document.addEventListener("transitionend", () => scheduleCollect(false), true);
     setInterval(() => {
-      if (!document.hidden) collectAndSendHitRects();
-    }, 400);
+      if (!document.hidden && document.body?.dataset?.dragging !== "true") collectAndSendHitRects();
+    }, 1200);
   }
 
   function initSettingsTitlebarDrag() {

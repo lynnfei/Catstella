@@ -104,7 +104,7 @@ function installCatstellaPie(config, env = globalThis) {
   function modelInfo(source) {
     const label = String(source || "").replace(/[\u200b-\u200f\u2060\u2066-\u2069\ufeff]/g, "").replace(/\s+/g, " ").trim()
       .replace(/^.*?(?:current:|当前[：:])\s*/i, "")
-      .replace(/[\s.!。:：,，;；–—|·(\[（-]*(?:applies\s+to\s*(?:[\/／]btw\b|(?:all |new )?messages?\b)|takes effect (?:after|on)\b).*$/i, "");
+      .replace(/[\s.!。:：,，;；–—|·(\[（-]*(?:applies\s+to\s*(?:[\/／]btw\b|(?:all |new )?messages?\b)|takes effect (?:after|on)\b|(?:仅)?适用于\s*(?:[\/／]btw\b|(?:此轮次|本轮|下轮|后续|所有|新))|(?:仅)?对\s*(?:[\/／]btw\b|(?:此轮次|本轮|下轮|后续|新))|(?:将)?在\s*(?:此轮次|本轮|下轮|后续).{0,8}生效).*$/i, "");
     const match = label.match(/(?:\(\s*|\b)(extra\s+high|very\s+high|xhigh|minimal|medium|extended|max(?:imum)?|high|low|off|none|auto)(?:\s+thinking)?(?:\s*\)|\b)|(?:思考(?:强度)?\s*[：:]\s*)?(极低|极高|最高|自动|关闭)(?=\s|[）)]|$)|(?:思考(?:强度)?\s*[：:]\s*)(低|中|高)/i);
     const word = match?.slice(1).find(Boolean)?.toLowerCase().replace(/\s+/g, " ");
     const thinking = ({

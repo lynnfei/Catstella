@@ -31,7 +31,7 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
-          ref: refs/tags/web-source-v1.6.0
+          ref: refs/tags/web-source-v1.7.0
           path: web
           persist-credentials: false
       - uses: actions/setup-node@v4
@@ -169,12 +169,13 @@ jobs:
           merge-multiple: true
       - uses: actions/checkout@v4
         with:
-          ref: refs/tags/web-source-v1.6.0
+          ref: refs/tags/web-source-v1.7.0
           path: web-source
           persist-credentials: false
       - name: Check packages and publish desktop and Web releases
         env:
           GH_TOKEN: ${{ github.token }}
+          CATSTELLA_RELEASE_SIGNING_KEY: ${{ secrets.CATSTELLA_RELEASE_SIGNING_KEY }}
         shell: bash
         run: |
           version=$(node -p 'require("./package.json").version')
@@ -194,6 +195,13 @@ jobs:
           sha256sum --check "${files[0]}.sha256"
           sha256sum "${files[@]}" > SHA256SUMS.txt
           sha256sum --check SHA256SUMS.txt
+          extra_assets=(SHA256SUMS.txt)
+          if [[ -n "${CATSTELLA_RELEASE_SIGNING_KEY:-}" ]]; then
+            node ../tools/sign-release.cjs SHA256SUMS.txt
+            extra_assets+=(SHA256SUMS.txt.sig)
+          else
+            echo "::warning::CATSTELLA_RELEASE_SIGNING_KEY secret is not configured; publishing without SHA256SUMS.txt.sig."
+          fi
           python3 - "$GITHUB_WORKSPACE" "$version" "$webversion" <<'PY'
           import sys
           from pathlib import Path
@@ -236,7 +244,7 @@ jobs:
           )
           PY
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag \
-            --title "Catstella $version" --notes-file notes.md --latest "${files[@]}" SHA256SUMS.txt
+            --title "Catstella $version" --notes-file notes.md --latest "${files[@]}" "${extra_assets[@]}"
           if ! gh release view "web-v$webversion" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             sha256sum "${webfiles[@]}" > WEB-SHA256SUMS.txt
             web_target_sha=$(git -C ../web-source rev-parse HEAD)

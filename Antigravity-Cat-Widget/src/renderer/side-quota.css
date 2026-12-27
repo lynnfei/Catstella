@@ -51,6 +51,54 @@ body[data-theme="onyx"] {
   --sq-glow: rgba(190, 200, 230, 0.36);
 }
 
+body[data-theme="nord"] {
+  --sq-accent: #88c0d0;
+  --sq-accent-soft: #e5eff5;
+  --sq-grad-start: #5e81ac;
+  --sq-grad-mid: #81a1c1;
+  --sq-grad-end: #88c0d0;
+  --sq-rim: #242933;
+  --sq-glass-bg: rgba(46, 52, 64, 0.88);
+  --sq-glass-border: rgba(136, 192, 208, 0.58);
+  --sq-glow: rgba(136, 192, 208, 0.42);
+}
+
+body[data-theme="gruvbox"] {
+  --sq-accent: #d79921;
+  --sq-accent-soft: #fbf1c7;
+  --sq-grad-start: #d65d0e;
+  --sq-grad-mid: #fabd2f;
+  --sq-grad-end: #b8bb26;
+  --sq-rim: #282828;
+  --sq-glass-bg: rgba(40, 36, 32, 0.88);
+  --sq-glass-border: rgba(250, 189, 47, 0.55);
+  --sq-glow: rgba(250, 189, 47, 0.38);
+}
+
+body[data-theme="tokyo"] {
+  --sq-accent: #7aa2f7;
+  --sq-accent-soft: #e6edff;
+  --sq-grad-start: #7aa2f7;
+  --sq-grad-mid: #bb9af7;
+  --sq-grad-end: #7dcfff;
+  --sq-rim: #16161e;
+  --sq-glass-bg: rgba(26, 27, 38, 0.88);
+  --sq-glass-border: rgba(122, 162, 247, 0.6);
+  --sq-glow: rgba(122, 162, 247, 0.44);
+}
+
+body[data-theme="forest"] {
+  --sq-accent: #83c092;
+  --sq-accent-soft: #eef5e8;
+  --sq-grad-start: #7fbbb3;
+  --sq-grad-mid: #a7c080;
+  --sq-grad-end: #dbbc7f;
+  --sq-rim: #1e2528;
+  --sq-glass-bg: rgba(35, 42, 46, 0.88);
+  --sq-glass-border: rgba(167, 192, 128, 0.56);
+  --sq-glow: rgba(167, 192, 128, 0.38);
+}
+
 .side-widget-slot {
   position: fixed;
   left: 0;
@@ -75,8 +123,8 @@ body[data-theme="onyx"] {
   transform: scale(1);
   transform-origin: center center;
   transition:
-    opacity 190ms ease-out 55ms,
-    transform 210ms cubic-bezier(0.22, 1, 0.36, 1) 55ms;
+    opacity 220ms ease-out 75ms,
+    transform 220ms cubic-bezier(0.22, 1, 0.36, 1) 75ms;
 }
 
 .side-widget-slot[data-suppressed="true"] .side-widget-shell {
@@ -88,9 +136,10 @@ body[data-theme="onyx"] {
 }
 
 .side-widget-slot[data-dragging="true"] .side-widget-shell {
-  opacity: 0.8;
-  transform: scale(0.97);
-  transition: opacity 110ms ease-out, transform 110ms ease-out;
+  opacity: 0;
+  transform: scale(0.92);
+  pointer-events: none;
+  transition: opacity 90ms ease-out 0ms, transform 90ms ease-out 0ms;
 }
 
 .side-widget-trigger {
@@ -247,6 +296,42 @@ body[data-theme="onyx"] {
   body:not([data-reduced-motion="true"]) #sq-tip-row-week .quota-tooltip__fill::after {
     animation-delay: 1.2s;
   }
+
+  /* Software-compositing (--gpu-mode=low-mem): avoid per-frame SVG drop-shadow blur & pace active loops */
+  body[data-sw-compositing="true"]:not([data-reduced-motion="true"]) .gauge-root[data-critical="true"] .gauge-critical-halo {
+    animation-timing-function: steps(12, end);
+  }
+  body[data-sw-compositing="true"]:not([data-reduced-motion="true"]) .gauge-root[data-normal="true"] .gauge-star-gem {
+    animation-timing-function: steps(16, end);
+  }
+  body[data-sw-compositing="true"]:not([data-reduced-motion="true"]) .gauge-root:not([data-level="unknown"]) :is(.gauge-arc-fill, .gauge-ring-fill, .gauge-bar-fill) {
+    animation-name: sq-gauge-sheen-sw;
+    animation-timing-function: steps(16, end);
+  }
+  body[data-sw-compositing="true"]:not([data-reduced-motion="true"]) .quota-tooltip__row:not([data-level="unknown"]) .quota-tooltip__fill::after {
+    animation-timing-function: steps(20, end);
+  }
+}
+
+/* Pause hidden/suppressed gauge & tooltip animations unconditionally */
+.side-widget-slot[data-suppressed="true"] *,
+.side-widget-slot[data-suppressed="true"] *::after,
+.quota-tooltip[hidden] *,
+.quota-tooltip[hidden] *::after,
+body[data-motion-power="paused"] .side-widget-slot *,
+body[data-motion-power="paused"] .side-widget-slot *::after,
+body[data-motion-power="paused"] .quota-tooltip *,
+body[data-motion-power="paused"] .quota-tooltip *::after {
+  animation-play-state: paused !important;
+}
+
+/* Calm idle under software compositing: pause decorative gleam/sheen/flow while keeping critical alert pulsing */
+body[data-motion-power="calm"] .gauge-star-gem,
+body[data-motion-power="calm"] .gauge-arc-fill,
+body[data-motion-power="calm"] .gauge-ring-fill,
+body[data-motion-power="calm"] .gauge-bar-fill,
+body[data-motion-power="calm"] .quota-tooltip__fill::after {
+  animation-play-state: paused !important;
 }
 
 .gauge-root .orch-body { display: none; }
@@ -268,6 +353,11 @@ body[data-theme="onyx"] {
 @keyframes sq-gauge-sheen {
   0%, 100% { filter: brightness(1) drop-shadow(0 0 0px transparent); }
   50% { filter: brightness(1.18) drop-shadow(0 0 4px var(--sq-glow)); }
+}
+
+@keyframes sq-gauge-sheen-sw {
+  0%, 100% { opacity: 0.92; }
+  50% { opacity: 1; }
 }
 
 @keyframes sq-quota-flow {

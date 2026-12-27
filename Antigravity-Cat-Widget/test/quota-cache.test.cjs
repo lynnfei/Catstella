@@ -289,7 +289,8 @@ test('model labels omit accessibility notes before extracting thinking on both d
   const { resolveSideQuotaMetrics } = require('../src/renderer/side-quota.js');
   for (const note of ['.Applies to /btw and messages sent after this turn',
     '\u200bApplies to /btw and messages sent after this turn',
-    '\n(Applies to ／btw and messages sent after this turn)', ' — Applies to new messages with Max reasoning']) {
+    '\n(Applies to ／btw and messages sent after this turn)', ' — Applies to new messages with Max reasoning',
+    '. 适用于 /btw 和此轮次之后发送的消息', '。适用于此轮次之后发送的消息']) {
     const modelName = 'Claude Opus 4.6' + note;
     const selection = {getAttribute: () => 'Model, current: Orchestrator Claude Opus 4.6 (High)' + note, innerText:''};
     const result = parseHost({querySelector: () => selection});

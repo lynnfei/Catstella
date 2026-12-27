@@ -1,12 +1,22 @@
 {
-  "version": "0.8.0",
-  "title": "Catstella 0.8.0 更新内容",
+  "version": "0.9.0",
+  "title": "Catstella 0.9.0 更新内容",
   "bannerTheme": "violet",
   "items": [
-    "快捷轮盘菜单：在设置中开启后，按住 Alt+Q 可快切模型、思考深度与常用提示词，松手确认、Esc 取消。",
-    "双窗口详细用量与燃速预测：悬停耐力条即可切换双轨或双环详细视图；用量页新增 5h / 7 天消耗速度与剩余时间估算。",
-    "壁纸系列折叠与形象精简：同系列壁纸默认收进文件夹展示；升级保留老用户本机霓音，新装与在线图库暂只保留星语，等待粉毛新立绘回归。",
-    "本地第三方主题独立管理：官方商店新增能力标签，本地主题支持导入与风险确认，视觉脚本运行在隔离画布中。",
-    "双语台词与互动手感升级：台词可独立切换为英文，优化拖动跟手度，摸头次数改在闲聊中自然提起；同步搭载 Web 扩展 v1.6.0。"
-  ]
+    "Antigravity 官方 /theme 原生适配与 8 套经典配色（零 CDP）：新增星语紫、樱雾粉、晴空蓝、黑曜石墨、极地 Nord、暖炭 Gruvbox、东京霓虹与森语苔绿 8 套深浅双模主题与专属语法高亮，调高默认壁纸通透度与低遮罩默认值，支持三槽位壁纸与一键导出分享 .zip。",
+    "轻量化 Mini Dock、拖动丝滑优化与极简 OOBE：不想常驻大桌宠时可切换为轻量额度浮窗（悬停直看额度浮窗）；桌宠拖动改用帧合并与耐力条自动渐隐，软件合成场景空载零掉帧且更新弹窗开合更顺滑。",
+    "统一内容包按项导入与安全撤回：导入 .catstella-pack.zip 前可预览并按槽位勾选壁纸、角色与配色，同名资产默认保护另存副本，支持冲突检测与安全撤回。",
+    "更诚实的双端额度与低打扰通知：5h 与周额度各自独立判断过期并保留真实 0%，Claude/GPT 缺数不再误借 Gemini；跨桌宠、Mini Dock 与网页端由 Bridge 原子裁决同一事件，避免重复弹窗。",
+    "插件共存与 Ed25519 签名静默更新：移除旧版反重力民间汉化设置开关，强化第三方官方主题与壁纸插件共存；内置 Ed25519 签名验证链恢复静默增量升级，随附 Web 扩展 v1.7.0。"
+  ],
+  "en": {
+    "title": "What’s new in Catstella 0.9.0",
+    "items": [
+      "Native /theme support brings eight light and dark palettes with matching syntax colors, without CDP. Try Starlight Violet, Sakura Mist, Sky Ocean, Obsidian Onyx, Arctic Nord, Warm Gruvbox, Tokyo Neon or Forest Moss. Enjoy lighter overlays, three wallpaper slots and ZIP sharing.",
+      "Switch to Mini Dock for a compact display. Hover for quota details. Dragging is smoother, stamina bars fade as you move, and setup takes just three steps.",
+      "Preview a .catstella-pack.zip and choose wallpapers, characters and palettes individually. Catstella checks for conflicts, keeps existing files by default and lets you undo an import.",
+      "Five-hour and weekly readings expire independently and preserve genuine 0% readings. Claude/GPT never borrows Gemini data. The bridge prevents duplicate alerts across the pet, Mini Dock and Web.",
+      "Native themes and wallpaper plugins work better together. The unofficial translation switch is gone. Silent incremental updates now verify Ed25519 signatures. Includes Catstella Web 1.7.0."
+    ]
+  }
 }

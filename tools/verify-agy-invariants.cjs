@@ -9,13 +9,25 @@ async function main(){
  try{
   const page=await browser.newPage({viewport:{width:1100,height:800}}),errors=[];
   page.on('pageerror',e=>errors.push(e.message));
-  await page.setContent('<body style="margin:0;background:#16121c"><main id="root"><section class="agy-sheet" style="width:1000px;height:760px"><div data-testid="user-message-bubble"><div data-markdown-root>user</div></div><div class="scroll-mt-4" style="background:#333"><div id="first" class="answer prose" style="background:#333"><p>answer</p><pre><code>const x = 1;</code></pre></div></div><div class="scroll-mt-4"><div class="answer markdown-body"><p>answer</p></div></div><div class="scroll-mt-4"><div class="answer" data-markdown-root><p>answer</p><div class="prose" id="nested"><p>nested</p></div></div></div></section></main></body>');
+  const pixel='data:image/svg+xml,'+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><rect width="16" height="16" fill="#665588"/></svg>');
+  await page.setContent('<body style="margin:0;background:#16121c"><main id="root"><section class="agy-sheet" style="position:relative;width:1000px;height:760px"><div id="agy-titlebar-spacer" style="height:46px;width:104px;background:rgb(15,19,32)"></div><div id="agy-native-wall-layer" style="position:absolute;inset:0;pointer-events:none;z-index:0"><img id="agy-native-wall-img" class="object-cover" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover" src="'+pixel+'"></div><div data-testid="user-message-bubble"><div data-markdown-root data-quotable="true">user</div></div><div class="scroll-mt-4" style="background:#333"><div id="first" class="answer prose" style="background:#333"><p>answer <img id="agy-chat-inline-img" width="24" height="24" src="'+pixel+'"></p><pre><code>const x = 1;</code></pre></div></div><div class="scroll-mt-4"><div class="answer markdown-body"><p>answer</p></div></div><div class="scroll-mt-4"><div class="answer" data-markdown-root><p>answer</p><div class="prose" id="nested"><p>nested</p></div></div></div></section><div style="position:absolute;left:900px;top:0;width:100px;height:46px"><div id="agy-outside-reserve" style="height:46px;width:100px;background:rgb(24,28,44)"></div></div></main></body>');
   await page.evaluate(()=>{document.hasFocus=()=>true;});
   const config={owner:'invariant-test',image:svg,wallpaperId:'first',opacity:1,scrim:0,outputMode:'glass',transition:'fade'};
   await page.evaluate(installTheme,config);
+  await page.waitForTimeout(40);
+  const nativeWall=await page.locator('#agy-native-wall-img').evaluate(n=>{const s=getComputedStyle(n);return{marked:n.hasAttribute('data-agy-native-wall-hidden'),opacity:s.opacity,visibility:s.visibility};});
+  assert.deepEqual(nativeWall,{marked:true,opacity:'0',visibility:'hidden'},'native /theme background <img> layer must be hidden while CDP skin is active');
+  const chatImage=await page.locator('#agy-chat-inline-img').evaluate(n=>{const s=getComputedStyle(n);return{marked:n.hasAttribute('data-agy-native-wall-hidden'),opacity:s.opacity,visibility:s.visibility};});
+  assert.deepEqual(chatImage,{marked:false,opacity:'1',visibility:'visible'},'inline AI reply images must stay untouched and visible');
+  const titlebar=await page.locator('#agy-titlebar-spacer').evaluate(n=>{const s=getComputedStyle(n);return{marked:n.hasAttribute('data-agy-dream-clear'),bg:s.backgroundColor};});
+  assert.deepEqual(titlebar,{marked:true,bg:'rgba(0, 0, 0, 0)'},'opaque title-bar spacer must be cleared so the wallpaper reaches the title bar');
+  const reserve=await page.locator('#agy-outside-reserve').evaluate(n=>{const s=getComputedStyle(n);return{marked:n.hasAttribute('data-agy-dream-clear'),bg:s.backgroundColor};});
+  assert.deepEqual(reserve,{marked:true,bg:'rgba(0, 0, 0, 0)'},'window-controls reserve outside .agy-sheet must also be cleared');
   const alpha=async()=>page.locator('.answer').evaluateAll(nodes=>nodes.map(n=>getComputedStyle(n).backgroundColor));
   assert.deepEqual(await alpha(),Array(3).fill('rgba(24, 18, 36, 0.22)'));
   assert.equal(await page.locator('[data-testid=user-message-bubble]').evaluate(n=>getComputedStyle(n).backgroundColor),'rgb(24, 18, 36)');
+  assert.equal(await page.locator('[data-quotable=true]').evaluate(n=>getComputedStyle(n).textShadow),'none');
+  assert.match(await page.locator('[data-testid=user-message-bubble]').evaluate(n=>getComputedStyle(n).boxShadow),/0px 2px 10px/);
   assert.equal(await page.locator('#nested').evaluate(n=>getComputedStyle(n).backgroundColor),'rgba(0, 0, 0, 0)');
   const frames=await page.locator('.answer').evaluateAll(nodes=>nodes.map(n=>{const s=getComputedStyle(n);return{radius:s.borderTopLeftRadius,border:s.borderTopWidth,padding:s.padding,shadow:s.boxShadow!=='none'};}));
   assert.deepEqual(frames,Array(3).fill({radius:'18px',border:'1px',padding:'16px 22px',shadow:true}),'restore the old rounded reading card without restoring its opaque gradient');
@@ -62,6 +74,12 @@ async function main(){
   await page.locator('#first').evaluate(n=>n.removeAttribute('data-agy-ai-shell'));
   await page.evaluate(()=>__agyDreamSkinV2.destroy());
   assert.equal(await page.locator('[data-agy-ai-shell]').count(),0);
+  const restoredWall=await page.locator('#agy-native-wall-img').evaluate(n=>{const s=getComputedStyle(n);return{marked:n.hasAttribute('data-agy-native-wall-hidden'),opacity:s.opacity,visibility:s.visibility};});
+  assert.deepEqual(restoredWall,{marked:false,opacity:'1',visibility:'visible'},'destroy() must fully restore the native /theme background <img> layer');
+  const restoredBar=await page.locator('#agy-titlebar-spacer').evaluate(n=>({marked:n.hasAttribute('data-agy-dream-clear'),bg:getComputedStyle(n).backgroundColor}));
+  assert.deepEqual(restoredBar,{marked:false,bg:'rgb(15, 19, 32)'},'destroy() must restore the opaque title-bar spacer');
+  const restoredReserve=await page.locator('#agy-outside-reserve').evaluate(n=>({marked:n.hasAttribute('data-agy-dream-clear'),bg:getComputedStyle(n).backgroundColor}));
+  assert.deepEqual(restoredReserve,{marked:false,bg:'rgb(24, 28, 44)'},'destroy() must restore the window-controls reserve');
 
   // Concurrent first installs used to leave unreachable observers competing for
   // the same style/layer IDs. Exercise the actual async image-decode boundary.
@@ -111,8 +129,28 @@ async function main(){
    return ['#m1','#m2','#m3'].map(s=>getComputedStyle(document.querySelector(s)).backgroundColor);
   });
   for(const bg of menuBgs)assert(bg!=='transparent'&&bg!=='rgba(0, 0, 0, 0)','nested model & thinking submenus must remain opaque-frosted, got '+bg);
+  // Light-mode CDP: titlebar must keep a frosted light surface (not raw wallpaper clash) and user message text must have no muddy dark drop-shadow.
+  await page.evaluate(async () => { await window.__agyDreamSkinV2?.destroy(); });
+  await page.setContent('<body style="margin:0;background:#ffffff"><main id="root"><div class="h-full w-full"><div class="agy-shell"><section class="agy-sheet" style="position:relative;width:1000px;height:760px"><div id="tb-wrap" class="shrink-0" style="height:46px"><div class="flex @container/titlebar" style="height:42px">Title</div></div><div data-testid="user-message-bubble"><span id="u-text" data-quotable="true">Hello light mode</span></div></section></div></div></main></body>');
+  await page.evaluate(installTheme, { ...config, themePreset: 'violet' });
+  await page.waitForTimeout(40);
+  const lightCheck = await page.evaluate(() => {
+    const tb = getComputedStyle(document.getElementById('tb-wrap'));
+    const ut = getComputedStyle(document.getElementById('u-text'));
+    return {
+      scheme: document.getElementById('root').getAttribute('data-agy-color-scheme'),
+      tbBg: tb.backgroundColor,
+      tbBlur: tb.backdropFilter || tb.webkitBackdropFilter,
+      userShadow: ut.textShadow
+    };
+  });
+  assert.equal(lightCheck.scheme, 'light');
+  assert(lightCheck.tbBg !== 'transparent' && lightCheck.tbBg !== 'rgba(0, 0, 0, 0)', 'light-mode titlebar must have frosted chrome surface, got ' + lightCheck.tbBg);
+  assert(String(lightCheck.tbBlur || '').includes('blur'), 'light-mode titlebar must apply backdrop blur, got ' + lightCheck.tbBlur);
+  assert.equal(lightCheck.userShadow, 'none', 'light-mode user bubble text must not carry dark drop-shadow');
+  assert.match(await page.locator('#u-text').evaluate(n=>getComputedStyle(n.parentElement).boxShadow),/0px 1px 3px/);
   assert.deepEqual(errors,[]);
-  console.log('PASS: AGY rounded role surfaces, nested menus, alpha-only updates without layout/decode, streaming/reuse, rotation order and final rendered wallpaper.');
+  console.log('PASS: AGY rounded role surfaces, nested menus, light-mode titlebar/text-shadow, alpha-only updates without layout/decode, streaming/reuse, rotation order and final rendered wallpaper.');
  }finally{await browser.close();}
 }
 main().catch(e=>{console.error(e);process.exitCode=1;});

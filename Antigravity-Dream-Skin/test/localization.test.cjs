@@ -176,3 +176,96 @@ test("LocalizationController registers preload document scripts, covers plugin i
   assert.equal(swarm.preloads.size, 0);
   await controller.stop();
 });
+
+test("localize.cjs yields cleanly when host already runs official Chinese (lang=zh-CN)", async () => {
+  const { installLocalization } = require("../src/host/localize.cjs");
+  const prevWindow = globalThis.window;
+  const prevDocument = globalThis.document;
+  const prevNode = globalThis.Node;
+  const prevNodeFilter = globalThis.NodeFilter;
+  const prevObserver = globalThis.MutationObserver;
+  let subtreeObserved = false;
+  try {
+    globalThis.window = {};
+    globalThis.Node = { ELEMENT_NODE: 1, TEXT_NODE: 3, DOCUMENT_NODE: 9, DOCUMENT_FRAGMENT_NODE: 11 };
+    globalThis.NodeFilter = { SHOW_TEXT: 4, FILTER_ACCEPT: 1, FILTER_REJECT: 2 };
+    globalThis.MutationObserver = class {
+      observe(_t, opts) { if (opts?.subtree || opts?.childList) subtreeObserved = true; }
+      disconnect() {}
+    };
+    globalThis.document = {
+      readyState: "complete",
+      documentElement: { getAttribute: (k) => (k === "lang" ? "zh-CN" : null) },
+      body: { getAttribute: () => null },
+      querySelector: () => null,
+    };
+    const res = await installLocalization({ owner: "test-zh", dict: { Settings: "设置" } });
+    assert.equal(res.applied, false);
+    assert.equal(res.reason, "native-zh");
+    assert.equal(res.translated, 0);
+    assert.equal(subtreeObserved, false, "Must not attach subtree MutationObserver when yielding to official Chinese");
+    globalThis.window.__agyZhV1.destroy();
+  } finally {
+    globalThis.window = prevWindow;
+    globalThis.document = prevDocument;
+    globalThis.Node = prevNode;
+    globalThis.NodeFilter = prevNodeFilter;
+    globalThis.MutationObserver = prevObserver;
+  }
+});
+
+test("localize.cjs handles delayed official Chinese hydration and switching back to English", async () => {
+  const { installLocalization } = require("../src/host/localize.cjs");
+  const prevWindow = globalThis.window;
+  const prevDocument = globalThis.document;
+  const prevNode = globalThis.Node;
+  const prevNodeFilter = globalThis.NodeFilter;
+  const prevObserver = globalThis.MutationObserver;
+  let lang = "en";
+  const observers = [];
+  try {
+    globalThis.window = {};
+    globalThis.Node = { ELEMENT_NODE: 1, TEXT_NODE: 3, DOCUMENT_NODE: 9, DOCUMENT_FRAGMENT_NODE: 11 };
+    globalThis.NodeFilter = { SHOW_TEXT: 4, FILTER_ACCEPT: 1, FILTER_REJECT: 2 };
+    globalThis.MutationObserver = class {
+      constructor(cb) { this.cb = cb; this.disconnected = false; observers.push(this); }
+      observe() {}
+      disconnect() { this.disconnected = true; }
+    };
+    const fakeText = { nodeType: 3, nodeValue: "Settings", parentElement: { closest: () => null } };
+    globalThis.document = {
+      readyState: "complete",
+      documentElement: { nodeType: 1, getAttribute: (k) => (k === "lang" ? lang : null), closest: () => null, hasAttribute: () => false },
+      body: { nodeType: 1, getAttribute: () => null, closest: () => null, hasAttribute: () => false, querySelectorAll: () => [] },
+      querySelector: () => null,
+      createTreeWalker: () => {
+        let i = 0;
+        return { nextNode: () => (i++ === 0 ? fakeText : null) };
+      }
+    };
+    const res1 = await installLocalization({ owner: "test-dyn", dict: { Settings: "设置" } });
+    assert.equal(res1.applied, true);
+    assert.equal(fakeText.nodeValue, "设置");
+
+    // Delayed official Chinese switches html[lang] -> zh-CN: must restore original text & yield
+    lang = "zh-CN";
+    observers[0].cb([]);
+    assert.equal(fakeText.nodeValue, "Settings");
+    assert.equal(globalThis.window.__agyZhV1.status().reason, "native-zh");
+    assert.equal(globalThis.window.__agyZhV1.status().applied, false);
+
+    // Switch back to English: must resume cleanly (observedRoots cleared!)
+    lang = "en";
+    observers[0].cb([]);
+    assert.equal(fakeText.nodeValue, "设置");
+    assert.equal(globalThis.window.__agyZhV1.status().applied, true);
+    assert.equal(globalThis.window.__agyZhV1.status().reason, null);
+    globalThis.window.__agyZhV1.destroy();
+  } finally {
+    globalThis.window = prevWindow;
+    globalThis.document = prevDocument;
+    globalThis.Node = prevNode;
+    globalThis.NodeFilter = prevNodeFilter;
+    globalThis.MutationObserver = prevObserver;
+  }
+});

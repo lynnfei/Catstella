@@ -39,7 +39,7 @@ pub struct Theme {
     images: BTreeMap<String, String>,
 }
 
-fn filename(name: &str) -> bool {
+pub(crate) fn filename(name: &str) -> bool {
     !name.is_empty()
         && name.len() <= 96
         && name.as_bytes()[0].is_ascii_alphanumeric()
@@ -95,7 +95,7 @@ fn redirected(meta: &fs::Metadata) -> bool {
     meta.file_type().is_symlink()
 }
 
-fn plain_dir(path: &Path) -> bool {
+pub(crate) fn plain_dir(path: &Path) -> bool {
     fs::symlink_metadata(path).is_ok_and(|m| m.is_dir() && !redirected(&m))
 }
 
@@ -350,6 +350,21 @@ impl Theme {
         }
         json!({"id":self.id,"name":self.manifest.name,"digest":self.digest,"scripted":self.scripted,"tags":tags,
             "sourceRepo":self.manifest.source_repo,"version":self.manifest.version,"sha256":self.manifest.sha256})
+    }
+
+    /// Never inject third-party CSS, script or SVG in the settings window.
+    pub fn preview(&self) -> Option<&str> {
+        self.images.values().filter_map(|src| {
+            let (header, data) = src.split_once(',')?;
+            if !matches!(header, "data:image/jpeg;base64" | "data:image/png;base64" | "data:image/webp;base64") {
+                return None;
+            }
+            let bytes = STANDARD.decode(data).ok()?;
+            let image = crate::assets::probe_image(&bytes)?;
+            let area = u64::from(image.width) * u64::from(image.height);
+            (area <= 16_777_216 && header.starts_with(&format!("data:{};", image.mime)))
+                .then_some((area, src.as_str()))
+        }).max_by_key(|(area, _)| *area).map(|(_, url)| url)
     }
 
     pub fn expression(&self) -> String {

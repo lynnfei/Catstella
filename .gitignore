@@ -20,7 +20,11 @@ catstella.upstream-crawl.json
 start-workbench.bat
 prototypes/settings-hud/
 prototypes/settings-prism-y2k/
+prototypes/usage-detail-popup-study/
+prototypes/web-agent-avatar-mock/
+prototypes/web-popup-refactor-study/
 # Temporarily archived pink-hair art assets (kept local, delisted from GitHub)
+archive/pink-kimino-vault/
 Antigravity-Cat-Widget/assets/character-packs/genai-pink/
 Antigravity-Dream-Skin/assets/wallpapers/aica-clouds/
 Antigravity-Dream-Skin/assets/wallpapers/aica-starship/

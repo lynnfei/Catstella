@@ -9,7 +9,9 @@ const { createHash } = require('node:crypto');
 const sharp = require('sharp');
 
 const exe = path.resolve(__dirname,'../target/release/catstella-tauri.exe');
-const archive = path.resolve(__dirname,'../../Antigravity-Cat-Widget/assets/character-packs/genai-pink/frames');
+const vaultFrames = path.resolve(__dirname,'../../archive/pink-kimino-vault/desktop/character-packs/genai-pink/frames');
+const legacyFrames = path.resolve(__dirname,'../../Antigravity-Cat-Widget/assets/character-packs/genai-pink/frames');
+const archive = fs.existsSync(vaultFrames) ? vaultFrames : legacyFrames;
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');
 async function verify() {
   assert.equal(process.platform,'win32');

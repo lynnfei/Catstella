@@ -1,7 +1,7 @@
 // Serialized into the host by its existing local CDP endpoint. No app files are modified.
 async function installTheme(config){
  const key="__agyDreamSkinV2";
- const engineRevision="2026-12-20-agy-wall-v13",mountKey="__agyDreamSkinMountV2";
+ const engineRevision="2026-12-27-agy-wall-v20",mountKey="__agyDreamSkinMountV2";
  if(window[key]){if(window[key].owner!==config.owner)throw new Error("皮肤由另一个运行实例管理");if(window[key].engineRevision===engineRevision&&window[key].status().applied){await window[key].update(config);return window[key].status();}window[key].destroy();}
  // Initial image decoding yields to other callers. Keep one initializer and let
  // later calls replace its desired config instead of leaving orphan observers.
@@ -23,6 +23,7 @@ async function installTheme(config){
  document.querySelectorAll('#agy-dream-wallpaper-v2').forEach(el => el.remove());
  const saved=[],seen=new WeakSet(),trackedVars=new Set();
  const protect=".monaco-editor,.cm-editor,.xterm,.integrated-terminal,pre";
+ const externalPlugin='[data-agy-management-page],[data-agy-powertools-root],[data-testid="agy-powertools-page"],[id^="agy-monitor-"]';
  const PALETTES={
   violet:{
    dark:{
@@ -42,7 +43,7 @@ async function installTheme(config){
     userBubble:"linear-gradient(145deg,rgba(255,255,255,0.97),rgba(240,232,252,0.94))",userBorder:"rgba(174,142,218,0.48)",userColor:"#1c1828",
     pillBg:"rgba(255,255,255,0.68)",pillBorder:"rgba(174,142,218,0.35)",pillHover:"rgba(255,255,255,0.88)",
     codeBg:"rgba(250,246,255,0.92)",cardBg:"rgba(255,255,255,0.95)",chromeBg:"rgba(249,244,255,0.82)",
-    closeBg:"rgba(246,240,255,0.96)",closeHover:"rgba(232,220,250,0.98)",scrimRgb:"25,18,40",adaptiveBg:"#ede4f7",
+    closeBg:"rgba(246,240,255,0.96)",closeHover:"rgba(232,220,250,0.98)",scrimRgb:"248,244,255",adaptiveBg:"#ede4f7",
     vars:{"--background":"#faf7ff","--card":"#fffaff","--popover":"#fffaff","--muted":"#eee4f7","--secondary":"#eadff6","--sidebar":"#f3edfc","--sidebar-muted":"#e5d8f6","--border":"#a98bd63b","--ring":"#9d7bd1"}
    }
   },
@@ -64,7 +65,7 @@ async function installTheme(config){
     userBubble:"linear-gradient(145deg,rgba(255,255,255,0.97),rgba(252,235,244,0.94))",userBorder:"rgba(224,140,181,0.48)",userColor:"#2b1622",
     pillBg:"rgba(255,255,255,0.68)",pillBorder:"rgba(224,140,181,0.35)",pillHover:"rgba(255,255,255,0.88)",
     codeBg:"rgba(255,246,251,0.92)",cardBg:"rgba(255,252,254,0.95)",chromeBg:"rgba(254,242,248,0.82)",
-    closeBg:"rgba(254,240,247,0.96)",closeHover:"rgba(248,220,235,0.98)",scrimRgb:"38,16,28",adaptiveBg:"#f7e4ee",
+    closeBg:"rgba(254,240,247,0.96)",closeHover:"rgba(248,220,235,0.98)",scrimRgb:"255,244,250",adaptiveBg:"#f7e4ee",
     vars:{"--background":"#fff7fb","--card":"#fffbfd","--popover":"#fffbfd","--muted":"#f9e5ef","--secondary":"#f6ddeb","--sidebar":"#fdf0f6","--sidebar-muted":"#f7dce9","--border":"#e08cb53b","--ring":"#d66098"}
    }
   },
@@ -86,7 +87,7 @@ async function installTheme(config){
     userBubble:"linear-gradient(145deg,rgba(255,255,255,0.97),rgba(232,243,254,0.94))",userBorder:"rgba(111,165,227,0.48)",userColor:"#122033",
     pillBg:"rgba(255,255,255,0.68)",pillBorder:"rgba(111,165,227,0.35)",pillHover:"rgba(255,255,255,0.88)",
     codeBg:"rgba(244,249,255,0.92)",cardBg:"rgba(252,254,255,0.95)",chromeBg:"rgba(240,247,254,0.82)",
-    closeBg:"rgba(238,246,255,0.96)",closeHover:"rgba(218,234,252,0.98)",scrimRgb:"12,24,42",adaptiveBg:"#e2eefb",
+    closeBg:"rgba(238,246,255,0.96)",closeHover:"rgba(218,234,252,0.98)",scrimRgb:"240,247,255",adaptiveBg:"#e2eefb",
     vars:{"--background":"#f5f9ff","--card":"#fbfdff","--popover":"#fbfdff","--muted":"#e3effc","--secondary":"#dceafb","--sidebar":"#eef5fd","--sidebar-muted":"#d9e9fb","--border":"#6fa5e33b","--ring":"#3b7dd8"}
    }
   },
@@ -108,8 +109,96 @@ async function installTheme(config){
     userBubble:"linear-gradient(145deg,rgba(255,255,255,0.98),rgba(242,244,248,0.95))",userBorder:"rgba(139,146,162,0.44)",userColor:"#181a20",
     pillBg:"rgba(255,255,255,0.72)",pillBorder:"rgba(139,146,162,0.32)",pillHover:"rgba(255,255,255,0.90)",
     codeBg:"rgba(247,248,250,0.93)",cardBg:"rgba(255,255,255,0.95)",chromeBg:"rgba(244,245,248,0.84)",
-    closeBg:"rgba(242,244,248,0.96)",closeHover:"rgba(226,230,238,0.98)",scrimRgb:"16,18,24",adaptiveBg:"#eaecf1",
+    closeBg:"rgba(242,244,248,0.96)",closeHover:"rgba(226,230,238,0.98)",scrimRgb:"246,247,250",adaptiveBg:"#eaecf1",
     vars:{"--background":"#f8f9fb","--card":"#ffffff","--popover":"#ffffff","--muted":"#eceef2","--secondary":"#e5e8ee","--sidebar":"#f3f4f7","--sidebar-muted":"#e4e6ec","--border":"#8b92a233","--ring":"#525866"}
+   }
+  },
+  nord:{
+   dark:{
+    surface:"#2e3440",selected:"#434c5e",reading:"#2e3440f5",hover:"#88c0d01f",
+    accent:"#88c0d0",accentRgb:"136,192,208",highlightRgb:"216,222,233",line:"#81a1c136",
+    glass:"linear-gradient(165deg,rgba(46,52,64,0.93),rgba(36,41,51,0.96))",glassBorder:"rgba(136,192,208,0.34)",
+    userBubble:"linear-gradient(145deg,rgba(59,66,82,0.95),rgba(42,48,60,0.97))",userBorder:"rgba(136,192,208,0.46)",userColor:"#eceff4",
+    pillBg:"rgba(136,192,208,0.16)",pillBorder:"rgba(136,192,208,0.30)",pillHover:"rgba(136,192,208,0.28)",
+    codeBg:"rgba(35,40,49,0.93)",cardBg:"rgba(46,52,64,0.95)",chromeBg:"rgba(40,46,57,0.80)",
+    closeBg:"rgba(46,52,64,0.95)",closeHover:"rgba(67,76,94,0.98)",scrimRgb:"24,29,38",adaptiveBg:"#2e3440",
+    vars:{"--background":"#272c36","--card":"#2e3440","--popover":"#3b4252","--muted":"#434c5e","--secondary":"#4c566a","--sidebar":"#2e3440","--sidebar-muted":"#434c5e","--border":"#81a1c132","--ring":"#88c0d0"}
+   },
+   light:{
+    surface:"#eceff4",selected:"#d8dee9",reading:"#f8fafcf5",hover:"#5e81ac24",
+    accent:"#2e6f95",accentRgb:"46,111,149",highlightRgb:"255,255,255",line:"#5e81ac38",
+    glass:"linear-gradient(165deg,rgba(248,250,252,0.95),rgba(229,233,240,0.92))",glassBorder:"rgba(94,129,172,0.36)",
+    userBubble:"linear-gradient(145deg,rgba(255,255,255,0.97),rgba(229,233,240,0.94))",userBorder:"rgba(94,129,172,0.46)",userColor:"#2e3440",
+    pillBg:"rgba(255,255,255,0.72)",pillBorder:"rgba(94,129,172,0.34)",pillHover:"rgba(255,255,255,0.90)",
+    codeBg:"rgba(242,245,249,0.93)",cardBg:"rgba(252,253,255,0.95)",chromeBg:"rgba(236,239,244,0.84)",
+    closeBg:"rgba(236,239,244,0.96)",closeHover:"rgba(216,222,233,0.98)",scrimRgb:"236,239,244",adaptiveBg:"#e5e9f0",
+    vars:{"--background":"#f4f6fa","--card":"#fcfdff","--popover":"#fcfdff","--muted":"#e5e9f0","--secondary":"#d8dee9","--sidebar":"#eceff4","--sidebar-muted":"#d8dee9","--border":"#5e81ac34","--ring":"#2e6f95"}
+   }
+  },
+  gruvbox:{
+   dark:{
+    surface:"#282828",selected:"#3c3836",reading:"#282828f5",hover:"#fabd2f1e",
+    accent:"#fabd2f",accentRgb:"250,189,47",highlightRgb:"235,219,178",line:"#d7992138",
+    glass:"linear-gradient(165deg,rgba(50,48,47,0.94),rgba(29,32,33,0.97))",glassBorder:"rgba(250,189,47,0.32)",
+    userBubble:"linear-gradient(145deg,rgba(60,56,54,0.95),rgba(36,35,34,0.97))",userBorder:"rgba(250,189,47,0.46)",userColor:"#fbf1c7",
+    pillBg:"rgba(250,189,47,0.15)",pillBorder:"rgba(250,189,47,0.30)",pillHover:"rgba(250,189,47,0.26)",
+    codeBg:"rgba(29,32,33,0.94)",cardBg:"rgba(44,42,41,0.95)",chromeBg:"rgba(36,34,33,0.80)",
+    closeBg:"rgba(44,42,41,0.95)",closeHover:"rgba(80,73,69,0.98)",scrimRgb:"22,20,18",adaptiveBg:"#282828",
+    vars:{"--background":"#1d2021","--card":"#282828","--popover":"#32302f","--muted":"#3c3836","--secondary":"#504945","--sidebar":"#282828","--sidebar-muted":"#3c3836","--border":"#d7992132","--ring":"#fabd2f"}
+   },
+   light:{
+    surface:"#fbf1c7",selected:"#ebdbb2",reading:"#fdf6d8f5",hover:"#b5761422",
+    accent:"#b57614",accentRgb:"181,118,20",highlightRgb:"255,252,240",line:"#b5761438",
+    glass:"linear-gradient(165deg,rgba(254,249,226,0.95),rgba(242,229,188,0.92))",glassBorder:"rgba(181,118,20,0.36)",
+    userBubble:"linear-gradient(145deg,rgba(255,252,238,0.97),rgba(242,229,188,0.94))",userBorder:"rgba(181,118,20,0.46)",userColor:"#3c3836",
+    pillBg:"rgba(255,252,238,0.72)",pillBorder:"rgba(181,118,20,0.34)",pillHover:"rgba(255,252,238,0.92)",
+    codeBg:"rgba(250,242,208,0.93)",cardBg:"rgba(255,251,234,0.95)",chromeBg:"rgba(249,240,204,0.84)",
+    closeBg:"rgba(249,240,204,0.96)",closeHover:"rgba(235,219,178,0.98)",scrimRgb:"251,241,199",adaptiveBg:"#f2e5bc",
+    vars:{"--background":"#f9f5d7","--card":"#fffbeb","--popover":"#fffbeb","--muted":"#ebdbb2","--secondary":"#d5c4a1","--sidebar":"#fbf1c7","--sidebar-muted":"#ebdbb2","--border":"#b5761434","--ring":"#b57614"}
+   }
+  },
+  tokyo:{
+   dark:{
+    surface:"#1a1b26",selected:"#292e42",reading:"#1a1b26f5",hover:"#7aa2f722",
+    accent:"#7aa2f7",accentRgb:"122,162,247",highlightRgb:"192,202,245",line:"#7aa2f738",
+    glass:"linear-gradient(165deg,rgba(31,35,53,0.93),rgba(17,19,29,0.97))",glassBorder:"rgba(122,162,247,0.34)",
+    userBubble:"linear-gradient(145deg,rgba(36,42,68,0.95),rgba(20,22,34,0.97))",userBorder:"rgba(122,162,247,0.48)",userColor:"#c0caf5",
+    pillBg:"rgba(122,162,247,0.16)",pillBorder:"rgba(122,162,247,0.30)",pillHover:"rgba(122,162,247,0.28)",
+    codeBg:"rgba(19,20,29,0.94)",cardBg:"rgba(26,27,38,0.95)",chromeBg:"rgba(22,24,35,0.80)",
+    closeBg:"rgba(26,28,42,0.95)",closeHover:"rgba(45,53,82,0.98)",scrimRgb:"14,15,24",adaptiveBg:"#1a1b26",
+    vars:{"--background":"#16161e","--card":"#1a1b26","--popover":"#24283b","--muted":"#292e42","--secondary":"#343b58","--sidebar":"#1a1b26","--sidebar-muted":"#292e42","--border":"#7aa2f732","--ring":"#7aa2f7"}
+   },
+   light:{
+    surface:"#e1e2e7",selected:"#cfd2df",reading:"#f4f5f8f5",hover:"#2e7de922",
+    accent:"#2e7de9",accentRgb:"46,125,233",highlightRgb:"255,255,255",line:"#2e7de938",
+    glass:"linear-gradient(165deg,rgba(246,247,251,0.95),rgba(225,226,235,0.92))",glassBorder:"rgba(46,125,233,0.36)",
+    userBubble:"linear-gradient(145deg,rgba(255,255,255,0.97),rgba(228,231,244,0.94))",userBorder:"rgba(46,125,233,0.46)",userColor:"#24283b",
+    pillBg:"rgba(255,255,255,0.72)",pillBorder:"rgba(46,125,233,0.34)",pillHover:"rgba(255,255,255,0.90)",
+    codeBg:"rgba(238,240,247,0.93)",cardBg:"rgba(250,251,254,0.95)",chromeBg:"rgba(233,235,243,0.84)",
+    closeBg:"rgba(233,235,243,0.96)",closeHover:"rgba(212,216,232,0.98)",scrimRgb:"233,235,243",adaptiveBg:"#d5d6db",
+    vars:{"--background":"#e9eaf0","--card":"#f8f9fc","--popover":"#f8f9fc","--muted":"#d5d6db","--secondary":"#c4c8da","--sidebar":"#e1e2e7","--sidebar-muted":"#cfd2df","--border":"#2e7de934","--ring":"#2e7de9"}
+   }
+  },
+  forest:{
+   dark:{
+    surface:"#232a2e",selected:"#343f44",reading:"#232a2ef5",hover:"#a7c0801e",
+    accent:"#a7c080",accentRgb:"167,192,128",highlightRgb:"211,198,170",line:"#83c09236",
+    glass:"linear-gradient(165deg,rgba(45,53,59,0.93),rgba(29,35,38,0.97))",glassBorder:"rgba(167,192,128,0.34)",
+    userBubble:"linear-gradient(145deg,rgba(52,63,68,0.95),rgba(30,37,40,0.97))",userBorder:"rgba(167,192,128,0.46)",userColor:"#e6dec8",
+    pillBg:"rgba(167,192,128,0.16)",pillBorder:"rgba(167,192,128,0.30)",pillHover:"rgba(167,192,128,0.28)",
+    codeBg:"rgba(27,33,36,0.94)",cardBg:"rgba(39,46,51,0.95)",chromeBg:"rgba(32,39,43,0.80)",
+    closeBg:"rgba(39,46,51,0.95)",closeHover:"rgba(61,72,77,0.98)",scrimRgb:"18,24,26",adaptiveBg:"#232a2e",
+    vars:{"--background":"#1e2326","--card":"#272e33","--popover":"#2e383c","--muted":"#374145","--secondary":"#414b50","--sidebar":"#232a2e","--sidebar-muted":"#343f44","--border":"#83c09232","--ring":"#a7c080"}
+   },
+   light:{
+    surface:"#f4f0d9",selected:"#e6e2cc",reading:"#fdf6e3f5",hover:"#3f784822",
+    accent:"#3f7848",accentRgb:"63,120,72",highlightRgb:"255,253,245",line:"#5c8a5e38",
+    glass:"linear-gradient(165deg,rgba(253,249,235,0.95),rgba(240,235,213,0.92))",glassBorder:"rgba(63,120,72,0.36)",
+    userBubble:"linear-gradient(145deg,rgba(255,253,246,0.97),rgba(239,234,212,0.94))",userBorder:"rgba(63,120,72,0.46)",userColor:"#3a464c",
+    pillBg:"rgba(255,253,246,0.72)",pillBorder:"rgba(63,120,72,0.34)",pillHover:"rgba(255,253,246,0.90)",
+    codeBg:"rgba(247,242,223,0.93)",cardBg:"rgba(254,251,240,0.95)",chromeBg:"rgba(244,240,217,0.84)",
+    closeBg:"rgba(244,240,217,0.96)",closeHover:"rgba(230,226,204,0.98)",scrimRgb:"244,240,217",adaptiveBg:"#efebd4",
+    vars:{"--background":"#fdf6e3","--card":"#fffdf4","--popover":"#fffdf4","--muted":"#efebd4","--secondary":"#e6e2cc","--sidebar":"#f4f0d9","--sidebar-muted":"#e6e2cc","--border":"#5c8a5e34","--ring":"#3f7848"}
    }
   }
  };
@@ -213,15 +302,34 @@ async function installTheme(config){
  const userRole='.agy-user-bubble,[data-testid="user-message-bubble"],[data-testid="user-input-step"],user-query,.user-query';
  const aiRole='[data-markdown-root],.markdown-body,.prose,.leading-relaxed.select-text';
  const roleExcluded=`${userRole},:is(${userRole}) *,pre,pre *,.monaco-editor,.monaco-editor *,.cm-editor,.cm-editor *,.xterm,.xterm *,[data-testid="tool-group-collapsible"],[data-testid="tool-group-collapsible"] *`;
+ const nativeWallExcluded=`#agy-dream-wallpaper-v2,${externalPlugin},${userRole},:is(${userRole}) *,${aiRole},:is(${aiRole}) *,pre,pre *,.monaco-editor,.monaco-editor *,.cm-editor,.cm-editor *,.xterm,.xterm *,.integrated-terminal,.integrated-terminal *,.surface-composer,form,.surface-composer *,[data-testid="input-attachment"],.group\\/attachment,[contenteditable="true"],textarea,button,a,[role="button"],[role="dialog"],[role="menu"],[role="listbox"],[data-radix-popper-content-wrapper],[data-agy-dream-surface],[data-agy-dream-reading],.md-sticky-message-bleed,.scroll-mt-4,[role="article"],article`;
+ function nativeWallpaperImage(img,scope){
+  if(!img||!scope.contains(img)||img.closest(nativeWallExcluded))return false;
+  let pointerNone=false;
+  for(let node=img;node&&node!==scope.parentElement;node=node.parentElement){if(getComputedStyle(node).pointerEvents==="none"){pointerNone=true;break;}}
+  if(!pointerNone)return false;
+  const cs=getComputedStyle(img),cls=typeof img.className==="string"?img.className:"";
+  if(/\bobject-(?:cover|fill)\b/.test(cls)||cs.objectFit==="cover")return true;
+  const parent=img.parentElement,pr=parent?.getBoundingClientRect(),ir=img.getBoundingClientRect();
+  return !!(pr&&ir.width>0&&ir.height>0&&ir.width>=pr.width*.95&&ir.height>=pr.height*.95);
+ }
  const style=document.createElement("style");style.id="agy-dream-style-v2";style.textContent=`
  html.agy-dream-active-v2 body { background:var(--agy-dream-base-bg)!important; }
  html.agy-dream-active-v2 [data-agy-dream-root] { position:relative;z-index:1; }
  html.agy-dream-active-v2 :is(#root,#app,.agy-shell,.agy-sheet,[data-agy-dream-clear]) { background-color:transparent!important;background-image:none!important; }
  html.agy-dream-active-v2 [data-agy-dream-protect] { background-color:var(--agy-dream-old-bg)!important;backdrop-filter:none!important; }
+ html.agy-dream-active-v2 img[data-agy-native-wall-hidden] { opacity:0!important;visibility:hidden!important; }
  html.agy-dream-active-v2 [data-agy-dream-card] { background-color:var(--agy-dream-card-bg)!important;backdrop-filter:blur(12px);border-radius:12px; }
  html.agy-dream-active-v2 [data-agy-dream-chrome] { background-color:var(--agy-dream-chrome-bg)!important;backdrop-filter:blur(12px); }
  html.agy-dream-active-v2 :is(.bg-sidebar,aside,[role=navigation]) {background-color:var(--agy-ui-surface)!important;background-image:none!important;border-color:var(--agy-ui-line)!important;}
  html.agy-dream-active-v2 :is(header,[role=tablist],[role=status],.titlebar) {background-color:var(--agy-ui-surface)!important;border-color:var(--agy-ui-line)!important;}
+ /* In light mode, keep the top pane titlebar frosted so dark title text and window controls stay crisp instead of clashing with raw wallpaper */
+ html.agy-dream-active-v2 :is(#root,#app)[data-agy-color-scheme="light"] .agy-sheet .shrink-0:has(> [class*="titlebar"]) {
+   background-color:var(--agy-dream-chrome-bg)!important;
+   backdrop-filter:blur(16px) saturate(130%)!important;
+   -webkit-backdrop-filter:blur(16px) saturate(130%)!important;
+   border-bottom:1px solid var(--agy-ui-line)!important;
+ }
  html.agy-dream-active-v2 :is(.bg-sidebar,[role=navigation],aside) :is([aria-selected=true],[aria-current=true],[data-state=active],[class~="bg-sidebar-muted"],[class~="bg-sidebar-secondary"]) {background-color:var(--agy-ui-selected)!important;background-image:none!important;box-shadow:inset 3px 0 var(--agy-ui-accent),inset 0 0 0 1px rgba(var(--agy-ui-accent-rgb),0.22);border-radius:9px;}
  html.agy-dream-active-v2 :is(button,a,[role=tab]):hover:not(:disabled) {outline-color:var(--agy-ui-accent);background-color:var(--agy-ui-hover);}
  html.agy-dream-active-v2 :is([role=tab][aria-selected=true],[role=tab][data-state=active]) {background:var(--agy-ui-selected)!important;box-shadow:inset 0 -2px var(--agy-ui-accent);}
@@ -259,13 +367,13 @@ async function installTheme(config){
    -webkit-backdrop-filter:blur(28px) saturate(140%)!important;
    border:1px solid var(--agy-ui-user-border)!important;
    border-radius:16px!important;
-   box-shadow:0 6px 24px rgba(10,8,20,0.48),inset 0 1px 0 rgba(var(--agy-ui-highlight-rgb),0.32)!important;
+   box-shadow:var(--agy-ui-user-shadow,0 2px 10px rgba(10,8,20,0.24),inset 0 1px 0 rgba(var(--agy-ui-highlight-rgb),0.22))!important;
    padding:10px 16px!important;
    color:var(--agy-ui-user-color)!important;
  }
  html.agy-dream-active-v2 :is(.agy-user-bubble,[data-testid="user-message-bubble"],user-query,.user-query) [data-quotable="true"] {
    color:var(--agy-ui-user-color)!important;
-   text-shadow:0 1px 2px rgba(0,0,0,0.55)!important;
+   text-shadow:none!important;
    font-weight:450!important;
  }
  html.agy-dream-active-v2 :is(.agy-user-bubble,[data-testid="user-message-bubble"]) .user-input-buttons-container {
@@ -453,11 +561,12 @@ async function installTheme(config){
   background-color:rgba(var(--agy-chat-rgb,24,18,36),var(--agy-chat-alpha,1))!important;background-image:none!important;
  }
  html.agy-dream-active-v2 :is(#root,#app,[data-agy-dream-root]) :is(${aiRole}):not(:where(${roleExcluded})) {
-  background-color:rgba(var(--agy-chat-rgb,24,18,36),var(--agy-reply-alpha,0))!important;background-image:none!important;
+  background-color:rgba(var(--agy-chat-rgb,24,18,36),0)!important;background-image:none!important;
   opacity:1!important;border:0!important;box-shadow:none!important;
   backdrop-filter:none!important;-webkit-backdrop-filter:none!important;
  }
  html.agy-dream-active-v2 :is(#root,#app,[data-agy-dream-root])[data-agy-output-mode="glass"] :is(${aiRole}):not(:where(${roleExcluded})) {
+  background-color:rgba(var(--agy-chat-rgb,24,18,36),var(--agy-reply-alpha,0))!important;
   backdrop-filter:blur(28px) saturate(135%)!important;-webkit-backdrop-filter:blur(28px) saturate(135%)!important;
   border-radius:18px!important;border:1px solid var(--agy-ui-glass-border)!important;
   box-shadow:0 8px 32px rgba(10,8,20,0.4),inset 0 1px 0 rgba(var(--agy-ui-highlight-rgb),0.22)!important;
@@ -594,17 +703,26 @@ async function installTheme(config){
   el.style.setProperty(key,value);
  }
  function restore([el,attr,value,priority]){if(attr.startsWith("style:")){const k=attr.slice(6);value?el.style.setProperty(k,value,priority):el.style.removeProperty(k);}else value===null?el.removeAttribute(attr):el.setAttribute(attr,value);}
- mark(root,"data-agy-output-mode");mark(root,"data-agy-theme-preset");mark(root,"data-agy-dream-root");mark(root,"data-agy-dream-clear");mark(root,"data-agy-chat-custom");
+ mark(root,"data-agy-output-mode");mark(root,"data-agy-theme-preset");mark(root,"data-agy-color-scheme");mark(root,"data-agy-dream-root");mark(root,"data-agy-dream-clear");mark(root,"data-agy-chat-custom");
  const nativeBackgrounds=new WeakMap([[root,getComputedStyle(root).backgroundColor]]);
  function surfaceBackground(el){
   for(let node=el;node;node=node.parentElement){const bg=nativeBackgrounds.get(node)||getComputedStyle(node).backgroundColor;if(bg!=="transparent"&&bg!=="rgba(0, 0, 0, 0)")return bg;}
   return "#fff";
  }
  const bodyColor=surfaceBackground(root);
- const rgb=bodyColor.match(/[\d.]+/g)?.slice(0,3).map(Number)||[255,255,255],dark=rgb.reduce((a,b)=>a+b,0)<360;
+ const rgb=bodyColor.match(/[\d.]+/g)?.slice(0,3).map(Number)||[255,255,255],initialDark=rgb.reduce((a,b)=>a+b,0)<360;
+ function detectDark(){
+  if(document.documentElement.classList.contains("dark")||document.body.matches(".dark,.dark-theme,.theme-dark"))return true;
+  if(root.querySelector(":scope > .dark,.h-full.w-full.dark"))return true;
+  if(root.querySelector(".agy-shell"))return false;
+  return initialDark;
+ }
+ let dark=detectDark();
  function applyPalette(presetName){
+  dark=detectDark();
   const preset=PALETTES[presetName]?presetName:"violet",p=PALETTES[preset][dark?"dark":"light"];
   root.setAttribute("data-agy-theme-preset",preset);
+  root.setAttribute("data-agy-color-scheme",dark?"dark":"light");
   variable(document.body,"--agy-ui-surface",p.surface);
   variable(document.body,"--agy-ui-selected",p.selected);
   variable(document.body,"--agy-ui-reading",p.reading);
@@ -618,6 +736,7 @@ async function installTheme(config){
   variable(document.body,"--agy-ui-user-bubble",p.userBubble);
   variable(document.body,"--agy-ui-user-border",p.userBorder);
   variable(document.body,"--agy-ui-user-color",p.userColor);
+  variable(document.body,"--agy-ui-user-shadow",dark?"0 2px 10px rgba(10,8,20,0.24),inset 0 1px 0 rgba(var(--agy-ui-highlight-rgb),0.22)":"0 1px 3px rgba(10,8,20,0.08),inset 0 1px 0 rgba(255,255,255,0.75)");
   variable(document.body,"--agy-ui-pill-bg",p.pillBg);
   variable(document.body,"--agy-ui-pill-border",p.pillBorder);
   variable(document.body,"--agy-ui-pill-hover",p.pillHover);
@@ -645,7 +764,14 @@ async function installTheme(config){
    if(!root.hasAttribute("data-agy-dream-root"))root.setAttribute("data-agy-dream-root","");
    if(!root.hasAttribute("data-agy-dream-clear"))root.setAttribute("data-agy-dream-clear","");
    const wantPreset=PALETTES[config.themePreset]?config.themePreset:"violet";
-   if(root.getAttribute("data-agy-theme-preset")!==wantPreset||!document.body.style.getPropertyValue("--agy-ui-surface"))applyPalette(wantPreset);
+   const wantScheme=detectDark()?"dark":"light";
+   if(root.getAttribute("data-agy-theme-preset")!==wantPreset||root.getAttribute("data-agy-color-scheme")!==wantScheme||!document.body.style.getPropertyValue("--agy-ui-surface")){
+    const p=applyPalette(wantPreset);
+    if(currentSrc){
+     layer.style.backgroundImage='linear-gradient(rgba('+p.scrimRgb+','+config.scrim+'),rgba('+p.scrimRgb+','+config.scrim+')),url("'+currentSrc+'")';
+     layer.style.backgroundColor=config.fit==="adaptive"?p.adaptiveBg:"transparent";
+    }
+   }
    const wantMode=config.outputMode==="glass"?"glass":"transparent";
    if(root.getAttribute("data-agy-output-mode")!==wantMode)root.setAttribute("data-agy-output-mode",wantMode);
    syncConversationAppearance();
@@ -676,13 +802,37 @@ async function installTheme(config){
   // Release removed page nodes; restore them first so reattachment can be themed again.
   for(let i=saved.length-1;i>=0;i--)if(!saved[i][0].isConnected){restore(saved[i]);seen.delete(saved[i][0]);saved.splice(i,1);}
   const area=geometry();
+  const nativeWalls=[];
+  for(const img of root.querySelectorAll("img")){
+   if(nativeWallpaperImage(img,root)){nativeWalls.push(img);mark(img,"data-agy-native-wall-hidden");}
+  }
+  for(const img of root.querySelectorAll("img[data-agy-native-wall-hidden]")){
+   if(nativeWalls.includes(img))continue;
+   img.removeAttribute("data-agy-native-wall-hidden");
+   for(let i=saved.length-1;i>=0;i--)if(saved[i][0]===img&&saved[i][1]==="data-agy-native-wall-hidden"){saved.splice(i,1);break;}
+  }
   for(const p of area.scope.querySelectorAll(".surface-composer [data-agy-dream-protect],.surface-composer [data-agy-dream-card]")){p.removeAttribute("data-agy-dream-protect");p.removeAttribute("data-agy-dream-card");p.style.removeProperty("--agy-dream-old-bg");p.style.removeProperty("--agy-dream-card-bg");}
   for(const fade of area.scope.querySelectorAll(".absolute.bottom-0.pointer-events-none")){
    const rect=fade.getBoundingClientRect();
    if(rect.height<=80&&rect.width>area.width*.3&&getComputedStyle(fade).backgroundImage.includes("linear-gradient"))mark(fade,"data-agy-dream-fade");
   }
+  const paneRect=area.scope.getBoundingClientRect();
+  for(const bar of root.querySelectorAll("div,header")){
+   if(bar===layer||bar===style||bar.closest("#agy-dream-wallpaper-v2,"+externalPlugin))continue;
+   if(!dark&&bar.matches('.shrink-0:has(> [class*="titlebar"]),[class*="titlebar"]'))continue;
+   const rect=bar.getBoundingClientRect();
+   if(rect.top>8||rect.height<14||rect.height>60)continue;
+   if(rect.left<paneRect.left-2||rect.right>paneRect.right+2)continue;
+   const barCss=getComputedStyle(bar);
+   if(barCss.backgroundColor==="rgba(0, 0, 0, 0)"||barCss.backgroundColor==="transparent")continue;
+   if(barCss.position!=="static")continue;
+   if(bar.closest("button,a,[role=button],[role=menu],[role=listbox],[role=dialog],[data-radix-popper-content-wrapper]"))continue;
+   if(bar.querySelector("button,input,textarea,[contenteditable=true],form,.surface-composer"))continue;
+   mark(bar,"data-agy-dream-clear");
+  }
   for(let parent=area.scope;parent&&root.contains(parent);parent=parent.parentElement){if(!nativeBackgrounds.has(parent))nativeBackgrounds.set(parent,getComputedStyle(parent).backgroundColor);mark(parent,"data-agy-dream-clear");if(parent===root)break;}
   for(const article of area.scope.querySelectorAll(".scroll-mt-4,[role=article],.prose,.markdown-body,[data-markdown-root],.leading-relaxed.select-text")){
+   if(article.closest(externalPlugin))continue;
    if(article.matches(aiRole)&&!article.parentElement?.closest(aiRole)&&!article.closest(roleExcluded)){
     for(let shell=article.parentElement,depth=0;shell&&shell!==area.scope&&depth<4;shell=shell.parentElement,depth++){
      if(shell.querySelector(userRole+',form,.surface-composer')||shell.matches('button,[role=button],aside,nav'))break;
@@ -699,6 +849,7 @@ async function installTheme(config){
    }
   }
   for(const tbl of area.scope.querySelectorAll("table")){
+   if(tbl.closest(externalPlugin))continue;
    const article=tbl.closest(".scroll-mt-4,[role=article],.prose,.markdown-body,[data-markdown-root],.leading-relaxed.select-text");
    if(!article||tbl.closest("pre,.monaco-editor,.cm-editor,.xterm,.integrated-terminal,form,[data-testid='tool-group-collapsible'],[data-testid='worked-for-collapsible'],"+userRole))continue;
    const mdScroll=tbl.closest(".md-table-scroll");
@@ -742,7 +893,7 @@ async function installTheme(config){
   }
   for(const el of root.querySelectorAll("div,main,section,aside,nav,header,form,textarea,pre,code,[contenteditable=true],[role=dialog],[role=menu],[role=listbox]")){
    if(!area.scope.contains(el))continue;
-   if(el===layer||el===style||el.closest("#agy-dream-wallpaper-v2"))continue;
+   if(el===layer||el===style||el.closest("#agy-dream-wallpaper-v2")||el.closest(externalPlugin))continue;
    const alreadyMarked=el.hasAttribute("data-agy-dream-protect")||el.hasAttribute("data-agy-dream-chrome")||el.hasAttribute("data-agy-dream-card")||el.hasAttribute("data-agy-dream-clear")||el.hasAttribute("data-agy-dream-surface");
    if(seen.has(el)&&alreadyMarked)continue;
    if(el.closest(".agy-user-bubble,[data-testid='user-message-bubble'],.agy-user-bubble-frame,[data-testid='user-input-step']"))continue;
@@ -796,9 +947,11 @@ async function installTheme(config){
   const chatCustom=/^#[0-9a-f]{6}$/i.test(config.chatTint||"")||Number.isFinite(config.chatOpacity);
   if(root.hasAttribute("data-agy-chat-custom")!==chatCustom)root.toggleAttribute("data-agy-chat-custom",chatCustom);
   const chatHex=/^#[0-9a-f]{6}$/i.test(config.chatTint||"")?config.chatTint.slice(1):(dark?"181224":"fffaff");
+  const isGlass=config.outputMode==="glass";
+  const replyAlpha=Number.isFinite(config.replyOpacity)?Math.max(0,Math.min(100,config.replyOpacity)):(isGlass?22:0);
   const values={"--agy-chat-rgb":[0,2,4].map(i=>parseInt(chatHex.slice(i,i+2),16)).join(","),
    "--agy-chat-alpha":String((Number.isFinite(config.chatOpacity)?Math.max(0,Math.min(100,config.chatOpacity)):100)/100),
-   "--agy-reply-alpha":String((Number.isFinite(config.replyOpacity)?Math.max(0,Math.min(100,config.replyOpacity)):(config.outputMode==="glass"?22:0))/100)};
+   "--agy-reply-alpha":String(replyAlpha/100)};
   for(const [name,value] of Object.entries(values))if(root.style.getPropertyValue(name)!==value)variable(root,name,value);
  }
  function applyAppearance(next){
@@ -898,6 +1051,8 @@ async function installTheme(config){
  attrObserver.observe(document.documentElement,{attributes:true,attributeFilter:["class","style"]});
  if(document.body)attrObserver.observe(document.body,{attributes:true,attributeFilter:["class","style"]});
  attrObserver.observe(root,{attributes:true,attributeFilter:["class","style"]});
+ const schemeWrap=root.querySelector(".agy-shell")?.closest(".h-full.w-full");
+ if(schemeWrap&&schemeWrap!==root)attrObserver.observe(schemeWrap,{attributes:true,attributeFilter:["class"]});
  motion?.addEventListener?.("change",syncMovie);
  window.addEventListener("focus",onWindowLifecycle,{passive:true});
  window.addEventListener("blur",onWindowLifecycle,{passive:true});

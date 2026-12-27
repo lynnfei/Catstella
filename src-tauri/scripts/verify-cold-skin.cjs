@@ -10,7 +10,7 @@ async function main() {
   const rust = fs.readFileSync(path.join(tauriRoot, "src/host_orchestrator.rs"), "utf8");
   const inspect = rust.match(/const INSPECT_SKIN_JS: &str = r#"([\s\S]*?)"#;/)?.[1];
   assert(inspect, "Test the exact production readiness expression");
-  const browser = await chromium.launch({channel:"msedge", headless:true});
+  const browser = await chromium.launch({channel:process.env.SKIN_BROWSER_CHANNEL || "msedge", headless:true});
   try {
     const page = await browser.newPage();
     await page.setContent('<style>body{background:white}</style><main id="root"></main>');
@@ -27,11 +27,30 @@ async function main() {
     await page.addStyleTag({content:"body{background:rgb(24,18,36)}"});
     assert.equal((await page.evaluate(inspect)).hydrated, true);
     const image = "data:image/svg+xml," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><rect width="10" height="10" fill="purple"/></svg>');
-    await page.evaluate(installTheme, {owner:"cold-test",image,outputMode:"glass",opacity:.5,scrim:.1});
+    await page.evaluate(installTheme, {owner:"catstella-tauri-host",image,outputMode:"glass",opacity:.5,scrim:.1});
     const surface = await page.evaluate(() => getComputedStyle(document.body).getPropertyValue("--agy-ui-surface"));
     assert.equal(surface, "#211e2d", "Cold startup must select the dark palette");
     assert.equal((await page.evaluate(inspect)).hydrated, true);
-    await page.evaluate(() => __agyDreamSkinV2.destroy());
+    const cleanup = rust.match(/const REMOVE_OWN_SKIN: &str = r#"([\s\S]*?)"#;/)?.[1];
+    assert(cleanup);
+    await page.evaluate(cleanup);
+    // Simulate a visual plugin taking over between inspection and teardown.
+    await page.evaluate(() => {
+      const layer = document.createElement('div');
+      layer.id = 'external-wallpaper';
+      layer.innerHTML = '<button>Plugin settings</button><input value="draft">';
+      document.body.append(layer);
+      window.__agyDreamSkinV2 = {
+        owner: 'external-sample',
+        status() { throw new Error('foreign API invoked'); },
+        destroy() { layer.remove(); }
+      };
+    });
+    assert.equal((await page.evaluate(inspect)).owner, 'external-sample');
+    await page.evaluate(cleanup);
+    assert.equal(await page.locator('#external-wallpaper input').inputValue(), 'draft');
+    await page.evaluate(() => { delete window.__agyDreamSkinV2; });
+
     await page.locator(".agy-sheet").evaluate(node => node.remove());
     assert.equal((await page.evaluate(inspect)).hydrated, false, "Navigation must wait for a new workbench");
     await page.evaluate(() => {

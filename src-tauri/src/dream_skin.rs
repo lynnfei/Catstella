@@ -4,7 +4,9 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 pub const DEFAULT_WALLPAPER_ID: &str = "gemini-character-sheet-v1";
-pub const THEME_PRESETS: &[&str] = &["violet", "pink", "ocean", "onyx"];
+pub const THEME_PRESETS: &[&str] = &[
+    "violet", "pink", "ocean", "onyx", "nord", "gruvbox", "tokyo", "forest",
+];
 const FIT_MODES: &[&str] = &["cover", "contain", "adaptive"];
 const UI_LANGUAGES: &[&str] = &["en", "zh-CN"];
 
@@ -50,6 +52,7 @@ pub fn default_dream_skin() -> Map<String, Value> {
     let v: Value = serde_json::from_str(
         r#"{
         "enabled": false,
+        "followNativePreset": true,
         "themePreset": "violet",
         "outputMode": "transparent",
         "chatTint": "",
@@ -59,8 +62,10 @@ pub fn default_dream_skin() -> Map<String, Value> {
         "positionY": 50,
         "zoom": 1,
         "fit": "adaptive",
-        "scrim": 12,
-        "opacity": 55,
+        "scrim": 6,
+        "smartLight": false,
+        "liveThemeLight": false,
+        "opacity": 72,
         "wallpaperId": "gemini-character-sheet-v1",
         "wallpaperFile": "",
         "slideshow": true,
@@ -100,6 +105,12 @@ pub fn sanitize_dream_skin(input: &Map<String, Value>) -> Map<String, Value> {
         .unwrap_or(false);
     s.insert("enabled".into(), json!(enabled));
 
+    let follow_native_preset = input
+        .get("followNativePreset")
+        .and_then(|v| v.as_bool())
+        .unwrap_or(true);
+    s.insert("followNativePreset".into(), json!(follow_native_preset));
+
     s.insert("positionX".into(), finite_number(input.get("positionX"), 50.0, 0.0, 100.0));
     s.insert("positionY".into(), finite_number(input.get("positionY"), 50.0, 0.0, 100.0));
     s.insert("zoom".into(), finite_number(input.get("zoom"), 1.0, 1.0, 2.0));
@@ -110,8 +121,10 @@ pub fn sanitize_dream_skin(input: &Map<String, Value>) -> Map<String, Value> {
     };
     s.insert("fit".into(), json!(fit));
 
-    s.insert("scrim".into(), finite_number(input.get("scrim"), 12.0, 0.0, 60.0));
-    s.insert("opacity".into(), finite_number(input.get("opacity"), 55.0, 0.0, 100.0));
+    s.insert("scrim".into(), finite_number(input.get("scrim"), 6.0, 0.0, 60.0));
+    s.insert("smartLight".into(), json!(input.get("smartLight").and_then(Value::as_bool).unwrap_or(false)));
+    s.insert("liveThemeLight".into(), json!(input.get("liveThemeLight").and_then(Value::as_bool).unwrap_or(false)));
+    s.insert("opacity".into(), finite_number(input.get("opacity"), 72.0, 0.0, 100.0));
 
     let wallpaper_id = input
         .get("wallpaperId")
@@ -241,7 +254,11 @@ mod tests {
         raw.insert("uiLanguage".into(), json!("zh-CN"));
         raw.insert("customExtensionField".into(), json!("keep-me"));
 
+        raw.insert("followNativePreset".into(), json!(false));
         let s = sanitize_dream_skin(&raw);
+        assert_eq!(s.get("followNativePreset").unwrap().as_bool().unwrap(), false);
+        let bare = sanitize_dream_skin(&Map::new());
+        assert_eq!(bare.get("followNativePreset").unwrap().as_bool().unwrap(), true);
         assert_eq!(s.get("themePreset").unwrap().as_str().unwrap(), "pink");
         assert_eq!(s.get("outputMode").unwrap().as_str().unwrap(), "glass");
         assert_eq!(s.get("opacity").unwrap().as_i64().unwrap(), 100);

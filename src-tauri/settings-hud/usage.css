@@ -62,7 +62,22 @@
 .quota-tooltip[data-detail] .quota-tooltip__window { grid-area: label; }
 .quota-tooltip[data-detail] .quota-tooltip__pct { grid-area: pct; font-size: 22px; letter-spacing: -.045em; line-height: 1.15; }
 .quota-tooltip[data-detail] .quota-tooltip__reset { grid-area: reset; text-align:right; }
-.quota-tooltip[data-detail] .quota-tooltip__bar { grid-area: bar; height:100%; margin:0; border-radius:10px 10px 3px 3px; }
+.quota-tooltip[data-detail] .quota-tooltip__bar { grid-area: bar; position: relative; height:100%; margin:0; border-radius:10px 10px 3px 3px; }
+.quota-tooltip[data-detail] .quota-tooltip__bar[data-pace]::after {
+  content: "";
+  position: absolute;
+  top: -1px;
+  bottom: -1px;
+  left: var(--pace-pos, 50%);
+  width: 2px;
+  margin-left: -1px;
+  border-radius: 2px;
+  background: var(--ink);
+  box-shadow: 0 0 0 1px var(--card-2);
+  opacity: 0.78;
+  pointer-events: none;
+}
+.quota-tooltip[data-detail] .quota-tooltip__bar[data-pace="fast"]::after { background: var(--sq-tier-low-1, #e49132); opacity: 0.95; }
 .quota-tooltip[data-shape=rails] .usage-ring { display:none; }
 .quota-tooltip[data-shape=rails] #sq-tip-row-1w {
   grid-template-rows: var(--rail,11px) 29px;
@@ -101,9 +116,22 @@
 .quota-tooltip button:focus-visible { outline: 2px solid var(--accent); outline-offset: -1px; }
 .usage-detail { font-size: 11px; color: var(--soft); }
 .usage-other { margin-top: 6px; text-align: right; }
+.usage-advice {
+  margin-top: 5px;
+  padding: 4px 8px;
+  border-radius: 8px;
+  font-size: 11px;
+  line-height: 1.3;
+  color: var(--ink);
+  background: var(--chip);
+  border: 1px solid var(--line);
+}
+.usage-advice[data-level="good"] { background: color-mix(in srgb, var(--mint) 14%, var(--card)); border-color: color-mix(in srgb, var(--mint) 36%, var(--line)); }
+.usage-advice[data-level="warn"] { background: color-mix(in srgb, #e49132 14%, var(--card)); border-color: color-mix(in srgb, #e49132 42%, var(--line)); }
+.usage-advice[data-level="critical"] { background: color-mix(in srgb, #db4570 15%, var(--card)); border-color: color-mix(in srgb, #db4570 46%, var(--line)); }
 .usage-session {
-  margin: 14px -4px 10px;
-  padding: 10px 12px;
+  margin: 10px -4px 8px;
+  padding: 8px 11px;
   border-radius: 12px;
   border: 1px solid var(--line);
   background: var(--card);

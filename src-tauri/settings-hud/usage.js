@@ -2,8 +2,8 @@
 (() => {
   "use strict";
   const side = window.CatstellaSideQuota;
-  const { tokens, cacheShare, forecast, hourly } = window.CatstellaUsage;
-  const count = n => Number.isSafeInteger(n) && n >= 0 ? n.toLocaleString() : "—";
+  const { tokens, cacheShare, forecast, hourly, weeklyPace, quotaAdvice } = window.CatstellaUsage;
+  const count = n => Number.isSafeInteger(n) && n >= 0 ? n.toLocaleString(globalThis.CatstellaI18n?.getLocale() || "zh-CN") : "—";
   const parts = t => "输入 " + tokens(t?.input ?? t?.prompt) + " · 缓存 " + tokens(t?.cache) + " · 输出 " + tokens(t?.output);
   const clock = new Intl.DateTimeFormat("zh-CN", {
     month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23"
@@ -51,6 +51,7 @@
     panel.className = "usage-detail";
     panel.innerHTML = `
       <div class="usage-other" hidden></div>
+      <div class="usage-advice" hidden></div>
       <section class="usage-session">
         <div class="usage-empty">正在读取本机会话…</div>
         <div class="usage-record" hidden>
@@ -233,7 +234,8 @@
         const name = web ? "Antigravity" : "Gemini Web";
         set(".usage-other", name + " 剩余　5h " + side.formatPctText(other.fiveHour) + " · 7 天 " + side.formatPctText(other.weekly));
       }
-      const pool = side.resolveHostQuotaPool(snapshot.quotaWindows).pool;
+      const poolInfo = side.resolveHostQuotaPool(snapshot.quotaWindows);
+      const pool = poolInfo.pool;
       const samples = web || snapshot.settings.manualQuota ? null : snapshot.quotaForecast?.[pool];
       for (const [suffix, key] of [["5h", "fiveHour"], ["1w", "weekly"]]) {
         const label = tip.querySelector("#sq-tip-reset-" + suffix);
@@ -242,6 +244,62 @@
         label.title = result.detail;
         const rate = result.detail.split(" · ")[0];
         if (rate !== "采样中") label.textContent = rate + " · " + label.textContent;
+      }
+      const weekRow = tip.querySelector("#sq-tip-row-1w");
+      const weekBar = weekRow?.querySelector(".quota-tooltip__bar");
+      const trustedWeekReset = web || snapshot.settings.manualQuota
+        ? null
+        : (Number.isFinite(samples?.weekly?.resetAt) ? samples.weekly.resetAt : poolInfo.weeklyReset);
+      const pace = typeof weeklyPace === "function" && metrics.weekly != null
+        ? weeklyPace(metrics.weekly, trustedWeekReset)
+        : null;
+      if (weekBar) {
+        if (pace) {
+          const pos = metrics.metricMode === "used" ? 100 - pace.expectedPct : pace.expectedPct;
+          weekBar.dataset.pace = pace.status;
+          weekBar.style.setProperty("--pace-pos", `${Math.max(2, Math.min(98, pos)).toFixed(1)}%`);
+          weekBar.title = pace.detail;
+        } else {
+          delete weekBar.dataset.pace;
+          weekBar.style.removeProperty("--pace-pos");
+          weekBar.removeAttribute("title");
+        }
+      }
+      if (pace && pace.status !== "untouched" && pace.status !== "early") {
+        const wLabel = tip.querySelector("#sq-tip-reset-1w");
+        if (wLabel) {
+          wLabel.textContent = `${pace.label} · ${wLabel.textContent}`;
+          wLabel.title = wLabel.title ? `${wLabel.title}｜${pace.detail}` : pace.detail;
+        }
+      }
+      const adviceEl = $(".usage-advice");
+      if (adviceEl && typeof quotaAdvice === "function") {
+        const q = snapshot.quotaWindows || {};
+        const agyLive = !web && !snapshot.settings.manualQuota && q.online !== false && q.stale !== true && q.cached !== true;
+        const altPool = web ? "" : (pool === "claudeGpt" ? "Gemini" : "Claude/GPT");
+        const altFiveHour = agyLive && q.fiveHourStale !== true
+          ? (pool === "claudeGpt" ? q.fiveHour : q.claudeGpt?.fiveHour)
+          : null;
+        const altWeekly = agyLive && q.weeklyStale !== true
+          ? (pool === "claudeGpt" ? q.weekly : q.claudeGpt?.weekly)
+          : null;
+        const advice = quotaAdvice({
+          fiveHour: metrics.fiveHour,
+          weekly: metrics.weekly,
+          forecast5h: samples?.fiveHour,
+          pace,
+          altPool,
+          altFiveHour,
+          altWeekly,
+          manual: snapshot.settings.manualQuota === true
+        });
+        const actionable = advice && (advice.level === "warn" || advice.level === "critical") ? advice : null;
+        adviceEl.hidden = !actionable;
+        if (actionable) {
+          adviceEl.dataset.level = actionable.level;
+          adviceEl.textContent = actionable.headline;
+          adviceEl.title = actionable.detail;
+        }
       }
       set(".usage-today strong", web ? "今日 AGY" : "今日");
       set(".usage-today span", count(ledger.todaySteps) + " 步");

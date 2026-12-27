@@ -634,7 +634,7 @@ pub fn resolve_character_pack_id<'a>(packs: &'a [CharacterPack], requested: &str
 const BUILTIN_CHARACTER: &str = "gemini-star-v1";
 const CHARACTER_FRAMES: &[&str] = &["idle", "blink", "proud", "sad", "shy"];
 
-fn find_character_frame(dir: &Path, frame: &str, is_user: bool) -> Option<PathBuf> {
+pub(crate) fn find_character_frame(dir: &Path, frame: &str, is_user: bool) -> Option<PathBuf> {
     let frames = dir.join("frames");
     let base = is_user.then(|| dir.canonicalize().ok()).flatten();
     for root in [Some(frames.as_path()), is_user.then_some(dir)].into_iter().flatten() {

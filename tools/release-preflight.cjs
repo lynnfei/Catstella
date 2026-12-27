@@ -20,7 +20,7 @@ const crypto = require('node:crypto');
 const { execFileSync } = require('node:child_process');
 
 const SHA40_RE = /^[0-9a-f]{40}$/i;
-const PERSONAL_PATH_RE = /C:\\Users|C:\/Users|wangr|D:\\Catstella|D:\/Catstella|D:\\Projects\\Catstella|D:\/Projects\/Catstella/i;
+const PERSONAL_PATH_RE = /C:\\Users|C:\/Users|\/Users\/|\/home\/|D:\\Catstella|D:\/Catstella|D:\\Projects\\Catstella|D:\/Projects\/Catstella/i;
 const TEXT_EXT_RE = /\.(?:m?js|cjs|json|html?|css|txt|md|svg)$/i;
 const VALIDATION_DIR_RE = /[\\/]_Migration[\\/]|[\\/]Validation[\\/]|catstella-installer-test|catstella-web-dist/i;
 
@@ -535,21 +535,50 @@ function runPreflight(options = {}) {
         : `包内命中个人路径 (${hits.length} 处): ${hits.join(', ')}`);
   }
 
-  // 11. Archived pink-hair asset status, compatibility, and 5 historical Archive copies
+  // 11. Archived pink-hair & retired store asset consistency across Desktop, Web, and archives
   try {
+    const retiredIds = ['lin-cat', 'genai-pink', 'aica-clouds', 'aica-starship'];
+    const retiredDigests = [
+      '155257df313a86fcd8e53282781407cf80848641bcb120a36e0e674d63c2308c',
+      '007c9fd09bd952e0fc2ee9641c3d0b5aa89278ee6d6bcee868703a155f53b09d',
+      '7f8c969c652e95b50fcd81167eb073aa84fc797af80d2c83d6d52e5713bd4c5a',
+      '0ae2ebf8a30efd6b8996764a578ffdd92b0f4d8555f0c8fe5a24ffdd73101f66'
+    ];
     const catalog = JSON.parse(fs.readFileSync(path.join(repoRoot, 'online-assets/catalog.json'), 'utf8'));
-    const catIds = [...(catalog.items || []), ...(catalog.characters || [])].map(x => x.id);
-    const noLinCat = !catIds.includes('lin-cat') && !catIds.includes('genai-pink');
+    const catItems = [...(catalog.items || []), ...(catalog.characters || [])];
+    const catIds = catItems.map(x => x.id);
+    const catShas = catItems.map(x => String(x.sha256 || '').toLowerCase());
+    const noRetiredCatalog = retiredIds.every(id => !catIds.includes(id)) && retiredDigests.every(d => !catShas.includes(d));
     const noActiveLinDir = !fs.existsSync(path.join(repoRoot, 'Antigravity-Cat-Widget/assets/character-packs/lin-cat'));
     const personalitySrc = fs.readFileSync(path.join(repoRoot, 'Antigravity-Cat-Widget/src/renderer/personality.js'), 'utf8');
     const hasPinkCompat = personalitySrc.includes('"genai-pink"') && personalitySrc.includes('"lin-cat"');
+    const onlineRs = fs.readFileSync(path.join(repoRoot, 'src-tauri/src/online.rs'), 'utf8');
+    const webClientJs = fs.readFileSync(path.join(webExtRoot, 'online/client.js'), 'utf8');
+    const guardsAligned = retiredDigests.every(d => onlineRs.includes(d) && webClientJs.includes(d));
+    const webManifestAssets = fs.readFileSync(path.join(webExtRoot, 'assets/manifest.json'), 'utf8');
+    const webGalleryAssets = fs.readFileSync(path.join(webExtRoot, 'assets/gallery.json'), 'utf8');
+    const webAssetsClean = retiredIds.every(id => !webManifestAssets.includes(id) && !webGalleryAssets.includes(id));
+    let webArchivesClean = true;
+    if (zipEntries && xpiEntries) {
+      for (const entries of [zipEntries, xpiEntries]) {
+        for (const e of entries) {
+          if (e.isDir) continue;
+          if (/assets\/(?:manifest|gallery)\.json$/i.test(e.name)) {
+            const txt = e.data.toString('utf8');
+            if (retiredIds.some(id => txt.includes(id))) webArchivesClean = false;
+          } else if (e.name.startsWith('assets/') && retiredDigests.includes(crypto.createHash('sha256').update(e.data).digest('hex'))) {
+            webArchivesClean = false;
+          }
+        }
+      }
+    }
     const archiveExpected = ['idle-chatter', 'pie-menu', 'quota-visibility', 'windows-update', 'workbench'];
     const archivePresent = archiveExpected.filter(d => fs.existsSync(path.join(familyRoot, 'Archive', d)));
-    const pinkOk = noLinCat && noActiveLinDir && hasPinkCompat && archivePresent.length === 5;
-    addCheck('archived-assets-compat', '历史素材归档下架状态、旧 ID 兼容与 5 份归档副本', pinkOk ? 'PASS' : 'FAIL', true,
-      `catalog 无 lin-cat/genai-pink=${noLinCat}, 无活跃 lin-cat 目录=${noActiveLinDir}, 对白兼容保留=${hasPinkCompat}, Archive 副本=${archivePresent.length}/5`);
+    const pinkOk = noRetiredCatalog && noActiveLinDir && hasPinkCompat && guardsAligned && webAssetsClean && webArchivesClean && archivePresent.length === 5;
+    addCheck('archived-assets-compat', '退役商店资产一致性、旧 ID 兼容与 5 份归档副本', pinkOk ? 'PASS' : 'FAIL', true,
+      `catalog 无退役项=${noRetiredCatalog}, 双端 4 散列阻断对齐=${guardsAligned}, Web 资源/包体无退役项=${webAssetsClean && webArchivesClean}, 无活跃 lin-cat 目录=${noActiveLinDir}, 对白兼容保留=${hasPinkCompat}, Archive 副本=${archivePresent.length}/5`);
   } catch (e) {
-    addCheck('archived-assets-compat', '历史素材归档下架状态、旧 ID 兼容与 5 份归档副本', 'FAIL', true, `检查失败: ${e.message}`);
+    addCheck('archived-assets-compat', '退役商店资产一致性、旧 ID 兼容与 5 份归档副本', 'FAIL', true, `检查失败: ${e.message}`);
   }
 
   const blockers = checks.filter(c => c.blocking && c.status !== 'PASS');

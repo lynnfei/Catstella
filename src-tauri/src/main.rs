@@ -1313,6 +1313,24 @@ fn widget_can_chatter(
 }
 
 #[tauri::command]
+async fn widget_claim_notice(
+    window: WebviewWindow,
+    state: State<'_, Arc<SharedApp>>,
+    event_id: String,
+    surface: Option<String>,
+    muted: Option<bool>,
+) -> Result<Value, String> {
+    if !matches!(window.label(), "pet" | "settings") {
+        return Err("forbidden window".into());
+    }
+    Ok(state.claim_notice_event(
+        &event_id,
+        surface.as_deref().unwrap_or("desktop"),
+        muted.unwrap_or(false),
+    ))
+}
+
+#[tauri::command]
 async fn widget_command(
     app: AppHandle,
     window: WebviewWindow,
@@ -1460,6 +1478,10 @@ fn local_theme_action(state: &SharedApp, action: &str, payload: Option<Value>) -
     let root = state.runtime.lock().unwrap().third_party_dir.clone();
     match action {
         "themes-list" => Ok(json!({"items":third_party::list(&root)})),
+        "themes-preview" => {
+            let theme = third_party::load(&root, payload["id"].as_str().unwrap_or_default())?;
+            Ok(json!({"preview": theme.preview()}))
+        }
         "themes-open" => {
             third_party::ensure_root(&root)?;
             Ok(json!({"ok":online::open_directory(&root)}))
@@ -1498,7 +1520,66 @@ async fn widget_host(
     let allow_probe = host_mgr.allow_host_probe;
     let explicit_port = host_mgr.explicit_port;
     match action.as_str() {
+        "agy-theme-apply" => {
+            if !allow_probe {
+                return Err("请先连接反重力调试端口".into());
+            }
+            let shared = Arc::clone(state.inner());
+            let result = tauri::async_runtime::spawn_blocking(move || -> Result<Value, String> {
+                let root = agy_theme_plugin::default_plugins_root().ok_or("无法定位主题目录")?;
+                let req = payload.unwrap_or(Value::Null);
+                let target_kind = req["target"].as_str().unwrap_or("").to_string();
+                let req_plugin = req["plugin"].as_str().unwrap_or("").to_string();
+                let choice = agy_theme_plugin::native_choice(&root, &req)?;
+                let res = host_orchestrator::apply_native_preset(explicit_port, &choice)?;
+                if res["ok"] == true {
+                    if choice["builtin"] != true && choice["modeOnly"] != true {
+                        let mut patch = serde_json::Map::new();
+                        patch.insert("followNativePreset".into(), json!(true));
+                        shared.update_dream_skin_transactional(&patch)
+                            .map_err(|e| format!("已选中预设，自动避让未保存，请手动开启。{e}"))?;
+                    }
+                    // Update cached skin_status optimistically so settings HUD sees the new preset immediately.
+                    if let Ok(mut rt) = shared.runtime.lock() {
+                        let mut next = rt.skin_status.as_object().cloned().unwrap_or_default();
+                        next.insert("connected".into(), json!(true));
+                        if let Some(m) = res["mode"].as_str() {
+                            next.insert("nativeMode".into(), json!(m));
+                        }
+                        if choice["builtin"] == true {
+                            next.insert("nativePresetActive".into(), json!(false));
+                            next.insert("nativePreset".into(), Value::Null);
+                            next.insert("nativePresetId".into(), Value::Null);
+                            next.insert("nativePresetPlugin".into(), Value::Null);
+                            if next.get("reason").and_then(Value::as_str) == Some("native-preset-follow") {
+                                next.insert("reason".into(), Value::Null);
+                            }
+                        } else if choice["modeOnly"] != true {
+                            let lbl = res["label"].as_str().or_else(|| choice["label"].as_str()).unwrap_or("").to_string();
+                            if !lbl.is_empty() {
+                                next.insert("nativePresetActive".into(), json!(true));
+                                next.insert("nativePreset".into(), json!(lbl));
+                                next.insert("nativePresetId".into(), json!(lbl));
+                                let plug = if target_kind == "managed" {
+                                    "catstella-themes".to_string()
+                                } else {
+                                    req_plugin
+                                };
+                                next.insert("nativePresetPlugin".into(), if plug.is_empty() { Value::Null } else { json!(plug) });
+                                next.insert("reason".into(), json!("native-preset-follow"));
+                            }
+                        }
+                        rt.skin_status = Value::Object(next);
+                    }
+                }
+                Ok(res)
+            }).await.map_err(|e| e.to_string())??;
+            notify_host_changed(&app);
+            broadcast_snapshot(&app, &state);
+            Ok(result)
+        }
         "agy-theme-status"
+        | "agy-theme-preview"
         | "agy-theme-sync"
         | "agy-theme-delete"
         | "agy-theme-export-zip"
@@ -1516,7 +1597,7 @@ async fn widget_host(
             }
             Ok(result)
         }
-        "pack-export" | "pack-import" => {
+        "pack-export" | "pack-preview" | "pack-import" | "pack-revert-status" | "pack-revert" => {
             let arc = Arc::clone(state.inner());
             let task_action = action.clone();
             let result = tauri::async_runtime::spawn_blocking(move || {
@@ -1524,13 +1605,13 @@ async fn widget_host(
             })
             .await
             .map_err(|e| e.to_string())??;
-            if action == "pack-import" {
+            if matches!(action.as_str(), "pack-import" | "pack-revert") {
                 notify_host_changed(&app);
                 broadcast_snapshot(&app, &state);
             }
             Ok(result)
         }
-        "themes-list" | "themes-open" | "themes-import" | "themes-activate" | "themes-disable" | "themes-check" => {
+        "themes-list" | "themes-preview" | "themes-open" | "themes-import" | "themes-activate" | "themes-disable" | "themes-check" => {
             let arc = Arc::clone(state.inner());
             let task_action = action.clone();
             let result = tauri::async_runtime::spawn_blocking(move || local_theme_action(&arc, &task_action, payload))
@@ -1867,33 +1948,43 @@ fn setup_tray(app: &AppHandle, app_state: &Arc<SharedApp>, pet_win: &WebviewWind
         )
     };
 
-    let Ok(show_item) = MenuItemBuilder::with_id("recall", "显示 / 唤回挂件").build(app) else {
+    let en_ui = {
+        let rt = app_state.runtime.lock().unwrap();
+        let eff = state::resolve_effective_locale(
+            rt.settings.get("uiLocale").and_then(|v| v.as_str()),
+            state::detect_system_locale(),
+        );
+        eff == "en-US"
+    };
+    let t = |zh: &'static str, en: &'static str| if en_ui { en } else { zh };
+
+    let Ok(show_item) = MenuItemBuilder::with_id("recall", t("显示 / 唤回挂件", "Show / Recall Pet")).build(app) else {
         return;
     };
-    let Ok(settings_item) = MenuItemBuilder::with_id("settings", "统一设置中心").build(app) else {
+    let Ok(settings_item) = MenuItemBuilder::with_id("settings", t("统一设置中心", "Settings")).build(app) else {
         return;
     };
-    let Ok(restart_item) = MenuItemBuilder::with_id("restart", "重启套件").build(app) else {
+    let Ok(restart_item) = MenuItemBuilder::with_id("restart", t("重启套件", "Restart Catstella")).build(app) else {
         return;
     };
     let Ok(dream_item) = CheckMenuItem::with_id(
         app,
         "dream-enabled",
-        "应用到 Antigravity（皮肤）",
+        t("应用到 Antigravity（皮肤）", "Apply to Antigravity (CDP Skin)"),
         true,
         dream_on,
         None::<&str>,
     ) else {
         return;
     };
-    let Ok(next_wall_item) = MenuItemBuilder::with_id("next-wallpaper", "切换下一张壁纸").build(app)
+    let Ok(next_wall_item) = MenuItemBuilder::with_id("next-wallpaper", t("切换下一张壁纸", "Next Wallpaper")).build(app)
     else {
         return;
     };
     let Ok(mini_dock_item) = CheckMenuItem::with_id(
         app,
         "mini-dock",
-        "轻量浮窗模式（隐藏桌宠）",
+        t("轻量浮窗模式（隐藏桌宠）", "Mini Dock Mode (Hide Pet)"),
         true,
         mini_dock,
         None::<&str>,
@@ -1903,7 +1994,7 @@ fn setup_tray(app: &AppHandle, app_state: &Arc<SharedApp>, pet_win: &WebviewWind
     let Ok(host_item) = CheckMenuItem::with_id(
         app,
         "host-only",
-        "仅在 Antigravity 窗口内显示",
+        t("仅在 Antigravity 窗口内显示", "Show Only Inside Antigravity"),
         true,
         host_only,
         None::<&str>,
@@ -1913,7 +2004,7 @@ fn setup_tray(app: &AppHandle, app_state: &Arc<SharedApp>, pet_win: &WebviewWind
     let Ok(standalone_item) = CheckMenuItem::with_id(
         app,
         "standalone-fallback",
-        "无宿主时退守桌面显示",
+        t("无宿主时退守桌面显示", "Fall Back to Desktop When Closed"),
         host_only,
         host_only && standalone,
         None::<&str>,
@@ -1921,14 +2012,14 @@ fn setup_tray(app: &AppHandle, app_state: &Arc<SharedApp>, pet_win: &WebviewWind
         return;
     };
     let Ok(bubble_item) =
-        CheckMenuItem::with_id(app, "bubble-on", "显示气泡", true, bubble_on, None::<&str>)
+        CheckMenuItem::with_id(app, "bubble-on", t("显示气泡", "Show Bubble"), true, bubble_on, None::<&str>)
     else {
         return;
     };
     let Ok(topmost_item) = CheckMenuItem::with_id(
         app,
         "always-on-top",
-        "桌面模式始终置顶",
+        t("桌面模式始终置顶", "Always on Top (Desktop)"),
         !host_only,
         !host_only && always_on_top,
         None::<&str>,
@@ -1938,23 +2029,23 @@ fn setup_tray(app: &AppHandle, app_state: &Arc<SharedApp>, pet_win: &WebviewWind
     let Ok(ct_item) = CheckMenuItem::with_id(
         app,
         "click-through",
-        "鼠标穿透 · Ctrl+Alt+Shift+G 恢复",
+        t("鼠标穿透 · Ctrl+Alt+Shift+G 恢复", "Click-Through · Ctrl+Alt+Shift+G"),
         true,
         click_through,
         None::<&str>,
     ) else {
         return;
     };
-    let Ok(dock_l) = MenuItemBuilder::with_id("dock-left", "停靠左下角").build(app) else {
+    let Ok(dock_l) = MenuItemBuilder::with_id("dock-left", t("停靠左下角", "Dock Bottom-Left")).build(app) else {
         return;
     };
-    let Ok(dock_r) = MenuItemBuilder::with_id("dock-right", "停靠右下角").build(app) else {
+    let Ok(dock_r) = MenuItemBuilder::with_id("dock-right", t("停靠右下角", "Dock Bottom-Right")).build(app) else {
         return;
     };
-    let Ok(reset_item) = MenuItemBuilder::with_id("reset", "重置位置").build(app) else {
+    let Ok(reset_item) = MenuItemBuilder::with_id("reset", t("重置位置", "Reset Position")).build(app) else {
         return;
     };
-    let Ok(quit_item) = MenuItemBuilder::with_id("quit", "退出 Catstella").build(app) else {
+    let Ok(quit_item) = MenuItemBuilder::with_id("quit", t("退出 Catstella", "Quit Catstella")).build(app) else {
         return;
     };
     let Ok(sep1) = PredefinedMenuItem::separator(app) else {
@@ -2453,8 +2544,28 @@ fn spawn_settings_cycle_probe(app: AppHandle, app_state: Arc<SharedApp>) {
 
         if let Some(sw) = app.get_webview_window("settings") {
             let sw_clone = sw.clone();
+            let is_isolated_run = std::env::args().any(|a| a == "--isolated");
+            let isolated_pack_b64 = if is_isolated_run {
+                std::env::var("CATSTELLA_TEST_PACK_ZIP")
+                    .ok()
+                    .and_then(|p| std::fs::read(p).ok())
+                    .map(|bytes| {
+                        use base64::{engine::general_purpose::STANDARD as B64, Engine as _};
+                        B64.encode(bytes)
+                    })
+            } else {
+                None
+            };
+            let isolated_pack_revert = is_isolated_run
+                && std::env::var("CATSTELLA_TEST_PACK_REVERT").as_deref() == Ok("1");
+            let pack_cfg_json = json!({
+                "zipBase64": isolated_pack_b64,
+                "revertOnly": isolated_pack_revert
+            })
+            .to_string();
             let _ = sw.run_on_main_thread(move || {
-                let js = r#"(async () => {
+                let js = format!(r#"(async () => {{
+                  const packCfg = {pack_cfg_json};
                   const waitMs = ms => new Promise(r => setTimeout(r, ms));
                   const wallNav = document.querySelector('#side-nav [data-p="skin"]');
                   if (wallNav) wallNav.click();
@@ -2463,19 +2574,19 @@ fn spawn_settings_cycle_probe(app: AppHandle, app_state: Arc<SharedApp>) {
                   let hudPetCentered = false;
                   let hudSideQuotaReady = false;
                   let hudArcMirrored = false;
-                  for (let i = 0; i < 22; i++) {
+                  for (let i = 0; i < 22; i++) {{
                     const wImgs = Array.from(document.querySelectorAll('#walls .wall img'));
                     wallThumbsLoaded = wImgs.filter(img => img.complete && img.naturalWidth > 0).length;
                     const hudPet = document.getElementById('hud-pet-img');
                     const hudStage = document.getElementById('hudStage');
                     hudPetReady = Boolean(hudPet && hudPet.complete && hudPet.naturalWidth > 0);
-                    if (hudPetReady && hudStage) {
+                    if (hudPetReady && hudStage) {{
                       const pr = hudPet.getBoundingClientRect();
                       const sr = hudStage.getBoundingClientRect();
                       const petCx = pr.left + pr.width / 2;
                       const stageCx = sr.left + sr.width / 2;
                       hudPetCentered = pr.width > 20 && Math.abs(petCx - stageCx) <= 8;
-                    }
+                    }}
                     const hudSqSvg = document.querySelector('#hudSq svg');
                     const hudSqRect = hudSqSvg ? hudSqSvg.getBoundingClientRect() : null;
                     hudSideQuotaReady = Boolean(hudSqSvg && hudSqRect && hudSqRect.width > 0 && hudSqRect.height > 0);
@@ -2483,8 +2594,8 @@ fn spawn_settings_cycle_probe(app: AppHandle, app_state: Arc<SharedApp>) {
                     hudArcMirrored = Boolean(arcMirror && (arcMirror.getAttribute('transform') || '').includes('scale(-1 1)'));
                     if (wallThumbsLoaded >= 4 && hudPetReady && hudPetCentered && hudSideQuotaReady && hudArcMirrored) break;
                     await waitMs(100);
-                  }
-                  const report = {
+                  }}
+                  const report = {{
                     charCards: document.querySelectorAll('#hud-char-switcher .char').length,
                     wallCards: document.querySelectorAll('#walls .wall').length,
                     wallThumbsLoaded,
@@ -2496,21 +2607,62 @@ fn spawn_settings_cycle_probe(app: AppHandle, app_state: Arc<SharedApp>) {
                     savedOk: false,
                     savedScale: null,
                     savedTheme: null,
+                    packIpc: null,
                     error: null
-                  };
-                  try {
-                    const updated = await window.widgetApi.save({ scale: 240, dreamSkin: { themePreset: 'pink' } });
-                    report.savedOk = Boolean(updated && updated.settings && updated.settings.scale === 240 && updated.dreamSkin && updated.dreamSkin.themePreset === 'pink');
-                    report.savedScale = updated?.settings?.scale ?? null;
-                    report.savedTheme = updated?.dreamSkin?.themePreset ?? null;
-                  } catch (e) {
+                  }};
+                  try {{
+                    if (packCfg.zipBase64) {{
+                      const before = await window.widgetApi.get();
+                      const prev = await window.widgetApi.host('pack-preview', {{ zipBase64: packCfg.zipBase64 }});
+                      const imp = await window.widgetApi.host('pack-import', {{
+                        zipBase64: packCfg.zipBase64,
+                        apply: true,
+                        slots: {{ wallpaper: true }},
+                        copyWallpaper: Boolean(prev?.wallpaperConflict)
+                      }});
+                      const revStatus = await window.widgetApi.host('pack-revert-status');
+                      const after = await window.widgetApi.get();
+                      report.packIpc = {{
+                        mode: 'import',
+                        previewOk: Boolean(prev?.name),
+                        wallpaperConflict: Boolean(prev?.wallpaperConflict),
+                        importOk: Boolean(imp?.ok),
+                        importedWallpaperId: imp?.importedWallpaperId || null,
+                        afterWallpaperId: after?.dreamSkin?.wallpaperId || null,
+                        themeUnchanged: after?.dreamSkin?.themePreset === before?.dreamSkin?.themePreset,
+                        charUnchanged: after?.settings?.characterPack === before?.settings?.characterPack,
+                        revertHasReceipt: Boolean(revStatus?.hasReceipt)
+                      }};
+                      report.savedOk = report.packIpc.importOk;
+                    }} else if (packCfg.revertOnly) {{
+                      const before = await window.widgetApi.get();
+                      const revStatus = await window.widgetApi.host('pack-revert-status');
+                      const rev = await window.widgetApi.host('pack-revert');
+                      const after = await window.widgetApi.get();
+                      report.packIpc = {{
+                        mode: 'revert',
+                        beforeWallpaperId: before?.dreamSkin?.wallpaperId || null,
+                        hadReceipt: Boolean(revStatus?.hasReceipt),
+                        revertOk: Boolean(rev?.ok),
+                        reverted: rev?.reverted || [],
+                        conflicts: rev?.conflicts || [],
+                        afterWallpaperId: after?.dreamSkin?.wallpaperId || null
+                      }};
+                      report.savedOk = report.packIpc.revertOk;
+                    }} else {{
+                      const updated = await window.widgetApi.save({{ scale: 240, dreamSkin: {{ themePreset: 'pink' }} }});
+                      report.savedOk = Boolean(updated && updated.settings && updated.settings.scale === 240 && updated.dreamSkin && updated.dreamSkin.themePreset === 'pink');
+                      report.savedScale = updated?.settings?.scale ?? null;
+                      report.savedTheme = updated?.dreamSkin?.themePreset ?? null;
+                    }}
+                  }} catch (e) {{
                     report.error = String(e && e.message || e);
-                  }
-                  if (window.__TAURI__ && window.__TAURI__.core) {
-                    window.__TAURI__.core.invoke('widget_settings_cycle_report', { report }).catch(() => {});
-                  }
-                })()"#;
-                let _ = sw_clone.eval(js);
+                  }}
+                  if (window.__TAURI__ && window.__TAURI__.core) {{
+                    window.__TAURI__.core.invoke('widget_settings_cycle_report', {{ report }}).catch(() => {{}});
+                  }}
+                }})()"#);
+                let _ = sw_clone.eval(&js);
             });
         }
         // Keep settings open until ~8.5s so external sampler can observe peak settings-open RAM
@@ -2683,6 +2835,24 @@ fn main() {
     let _ = std::fs::create_dir_all(&wv2_dir);
     std::env::set_var("WEBVIEW2_USER_DATA_FOLDER", &wv2_dir);
 
+    if !args.isolated {
+        if let Ok(Some(installer)) = online::consume_pending_update_once(
+            &args.data_dir,
+            env!("CARGO_PKG_VERSION"),
+            online::TRUSTED_RELEASE_PUBKEY_HEX,
+        ) {
+            let mut cmd = std::process::Command::new(&installer);
+            cmd.args(["/SILENT", "/SP-", "/CLOSEAPPLICATIONS", "/NORESTARTAPPLICATIONS", "/NORESTART"]);
+            #[cfg(windows)]
+            {
+                use std::os::windows::process::CommandExt;
+                cmd.creation_flags(0x00000008);
+            }
+            if cmd.spawn().is_ok() {
+                std::process::exit(0);
+            }
+        }
+    }
     let browser_args = browser_args_for_gpu_mode(&args.gpu_mode).to_string();
     let displays = foreground::enumerate_displays();
     let shared = SharedApp::new(
@@ -2748,6 +2918,7 @@ fn main() {
             widget_settings_cycle_report,
             widget_pet_bubble_report,
             widget_can_chatter,
+            widget_claim_notice,
             widget_command,
             video::wallpaper_upload,
             widget_pointer,

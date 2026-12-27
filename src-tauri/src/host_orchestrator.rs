@@ -16,9 +16,112 @@ pub const LOC_OWNER: &str = "catstella-tauri-zh";
 
 // installTheme chooses its palette from the native background once. During
 // cold startup the document can be complete before the workbench CSS arrives.
+// Recheck ownership at execution time. A different skin may have taken over since inspection.
+const REMOVE_OWN_SKIN: &str = r#"window.__agyDreamSkinV2?.owner === "catstella-tauri-host" ? window.__agyDreamSkinV2.destroy() : null"#;
+
+const REMOVE_NATIVE_LIGHT: &str = r#"window.__catstellaNativeLight?.owner === 'catstella-native-light-1' ? window.__catstellaNativeLight.remove() : null"#;
+
+fn sync_native_light(c: &mut CdpClient, cur: &Value, active: bool) {
+    let installed = cur["nativePreset"]["lit"] == true;
+    if !active {
+        if installed { let _ = c.evaluate(REMOVE_NATIVE_LIGHT, 2000); }
+    } else if installed {
+        let _ = c.evaluate("window.__catstellaNativeLight?.renew()", 2000);
+    } else {
+        let sampler = include_str!("../settings-hud/wallpaper-light.js");
+        let body = include_str!("native-light.js");
+        let _ = c.evaluate(&format!("(()=>{{{sampler}\n{body}\nreturn installNativeLight()}})()"), 3000);
+    }
+}
+
+pub fn apply_native_preset(explicit_port: Option<u16>, choice: &Value) -> Result<Value, String> {
+    static APPLY: Mutex<()> = Mutex::new(());
+    let _guard = APPLY.try_lock().map_err(|_| "正在切换主题，请稍候")?;
+    let primary = discover_host(explicit_port, false).and_then(|host| host.target)
+        .ok_or("未连接反重力，请检查调试端口")?;
+    let mut client = CdpClient::connect(&primary.web_socket_debugger_url, 4000)?;
+    let body = include_str!("native-apply.js");
+    client.evaluate(&format!("(async()=>{{{body}\nreturn applyNativePreset({choice});}})()"), 12000)
+}
+
 const INSPECT_SKIN_JS: &str = r#"(() => {
  const skin = window.__agyDreamSkinV2;
- if (skin?.owner === 'catstella-tauri-host') skin.resumeWallpaper?.();
+ const ours = skin?.owner === 'catstella-tauri-host';
+ if (ours) skin.resumeWallpaper?.();
+ const externalVisual = {
+  agyMonitorWallpaper: Boolean(document.getElementById('agy-monitor-cdp-theme') || document.getElementById('agy-monitor-wp-backdrop')),
+  agyMonitorHud: Boolean(document.getElementById('agy-monitor-native-hud') || document.getElementById('agy-monitor-cdp-hud')),
+  powertoolsCustomCss: Boolean(document.getElementById('agy-powertools-custom-css'))
+ };
+  const mode = (document.body.matches('.dark,.dark-theme,.theme-dark') || document.documentElement.classList.contains('dark') || !!document.querySelector('#root > .dark, #root .h-full.w-full.dark')) ? 'dark' : 'light';
+  const image = !!document.querySelector('img[src]:not([src=""])[data-testid="plugin-theme-chat-wallpaper"],img[src]:not([src=""])[data-testid="plugin-theme-home-wallpaper"],img[src]:not([src=""])[data-testid="plugin-theme-chat-column-wallpaper"]');
+  const nativePreset = {active:image,mode,name:null,id:null,plugin:null,lit:window.__catstellaNativeLight?.owner === 'catstella-native-light-1'};
+  try {
+    const clean = v => {
+      const s = String(v || '').trim();
+      return s.length >= 2 && s[0] === '"' && s[s.length - 1] === '"' ? s.slice(1, -1).trim() : s;
+    };
+    const pluginFromUri = uri => {
+      const m = String(uri || '').replace(/\\/g, '/').match(/\/plugins\/([^/]+)\//i);
+      return m ? m[1] : '';
+    };
+    const readProviders = () => {
+      const c = window.__catstellaHostThemeProviders;
+      if (c && (c.themeCtx?.pluginThemeProvider?.getState || c.storageService?.get)) return c;
+      const rootEl = document.getElementById('root') || document.body;
+      const fk = rootEl && Object.keys(rootEl).find(k => k.startsWith('__reactContainer$') || k.startsWith('__reactFiber$'));
+      if (!fk || !rootEl[fk]) return null;
+      const seen = new Set(), stack = [rootEl[fk]], out = { themeCtx: null, storageService: null };
+      let steps = 0;
+      while (stack.length && steps++ < 50000) {
+        const f = stack.pop();
+        if (!f || seen.has(f)) continue;
+        seen.add(f);
+        if (f.child) stack.push(f.child);
+        if (f.sibling) stack.push(f.sibling);
+        const val = f.memoizedProps && f.memoizedProps.value;
+        if (!val || typeof val !== 'object' || Array.isArray(val)) continue;
+        if (!out.themeCtx && typeof val.pluginThemeProvider?.getState === 'function') out.themeCtx = val;
+        if (!out.storageService && typeof val.core?.storageService?.get === 'function') out.storageService = val.core.storageService;
+        if (out.themeCtx && out.storageService) break;
+      }
+      if (out.themeCtx || out.storageService) {
+        if (out.themeCtx && out.storageService) window.__catstellaHostThemeProviders = { ...(window.__catstellaHostThemeProviders || {}), ...out };
+        return out;
+      }
+      return null;
+    };
+    const host = readProviders();
+    const ptPreset = clean(host?.themeCtx?.pluginThemeProvider?.getState?.()?.[mode]?.preset);
+    const readStore = key => {
+      const fromSvc = host?.storageService?.get?.(key);
+      if (fromSvc !== undefined && fromSvc !== null && String(fromSvc).trim() !== '') return String(fromSvc);
+      return localStorage.getItem(key);
+    };
+    const stored = clean(readStore('theme-preset-' + mode));
+    const cacheRaw = readStore('jetski.pluginThemePresetCache.v1');
+    const cache = cacheRaw ? JSON.parse(cacheRaw) : null;
+    const entry = cache && cache[mode];
+    const name = ptPreset || clean(entry?.name || entry?.label);
+    const cachedId = clean(entry?.id || entry?.themeId);
+    const plugin = clean(
+      entry?.pluginDir || entry?.plugin || entry?.pluginName
+      || pluginFromUri(entry?.chat?.uri || entry?.home?.uri || entry?.chatColumn?.uri)
+    );
+    const isDefault = !stored || /^(Default(?:\s+(?:Dark|Light))?|默认(?:深色|浅色)?)$/i.test(stored);
+    if (ptPreset && !/^(Default(?:\s+(?:Dark|Light))?|默认(?:深色|浅色)?)$/i.test(ptPreset)) {
+      nativePreset.active = true;
+    } else if (!isDefault && (name && stored.toLowerCase() === name.toLowerCase() || cachedId && stored.toLowerCase() === cachedId.toLowerCase() || (stored && stored.includes(':')))) {
+      nativePreset.active = true;
+    }
+    if (nativePreset.active) {
+      nativePreset.name = name || (!isDefault ? stored : null) || null;
+      nativePreset.id = cachedId || (!isDefault ? stored : null) || ptPreset || null;
+      nativePreset.plugin = plugin || null;
+    }
+  } catch {}
+ if (skin && !ours) return {ready:document.readyState,hydrated:false,themed:true,
+  localTheme:!!window.__catstellaLocalVisualTheme,owner:skin.owner || 'external',appearance:false,externalVisual,nativePreset};
  const root = document.querySelector('#root,#app');
  const sheet = root?.querySelector('.agy-sheet');
  let hydrated = false;
@@ -38,7 +141,7 @@ const INSPECT_SKIN_JS: &str = r#"(() => {
  }
  return {ready:document.readyState,hydrated,themed:!!skin?.status?.().applied,
   localTheme:!!window.__catstellaLocalVisualTheme,
-  owner:skin?.owner,appearance:typeof skin?.updateAppearance === 'function'};
+  owner:skin?.owner,appearance:typeof skin?.updateAppearance === 'function',externalVisual,nativePreset};
 })()"#;
 
 pub const THEME_JS_RAW: &str = include_str!("../../Antigravity-Dream-Skin/src/host/theme.cjs");
@@ -66,7 +169,7 @@ function readHostQuota(){
   if(typeof desc!=='string')return "";
   const m=desc.match(/(?:resets?|refresh) in\s+([^.]+)/i);
   if(!m)return "";
-  return m[1].replace(/hours?/g,'小时').replace(/minutes?/g,'分钟').replace(/days?/g,'天').replace(/,/g,'').replace(/\s+/g,'').trim()+"后重置";
+  return m[1].replace(/\band\b/gi,'').replace(/\b(?:hours?|hrs?)\b/gi,'小时').replace(/\b(?:minutes?|mins?)\b/gi,'分钟').replace(/\b(?:seconds?|secs?)\b/gi,'秒').replace(/\bdays?\b/gi,'天').replace(/,/g,'').replace(/\s+/g,'').trim()+"后重置";
  };
  const isModelGroup=name=>typeof name==='string'&&(name.includes('Claude')||name.includes('GPT'));
  const collect=group=>{
@@ -116,6 +219,7 @@ function readHostQuota(){
  }
  if(!gemini&&!claude)return result;
  result.cacheAvailable=true;
+ result.liveQuery=false;
  if(gemini)Object.assign(result,collect(gemini));
  if(claude)result.claudeGpt=collect(claude);
  const timestamp=typeof nY!=='undefined'&&Array.isArray(nY)&&typeof mFb==='number'?mFb:typeof jFb==='number'?jFb:null;
@@ -129,7 +233,7 @@ async function queryHostQuota(readCache){
   if(typeof desc!=='string')return "";
   const m=desc.match(/(?:resets?|refresh) in\s+([^.]+)/i);
   if(!m)return "";
-  return m[1].replace(/hours?/g,'小时').replace(/minutes?/g,'分钟').replace(/days?/g,'天').replace(/,/g,'').replace(/\s+/g,'').trim()+"后重置";
+  return m[1].replace(/\band\b/gi,'').replace(/\b(?:hours?|hrs?)\b/gi,'小时').replace(/\b(?:minutes?|mins?)\b/gi,'分钟').replace(/\b(?:seconds?|secs?)\b/gi,'秒').replace(/\bdays?\b/gi,'天').replace(/,/g,'').replace(/\s+/g,'').trim()+"后重置";
  };
  const isModelGroup=name=>typeof name==='string'&&(name.includes('Claude')||name.includes('GPT'));
  const collect=group=>{
@@ -159,6 +263,7 @@ async function queryHostQuota(readCache){
    const result=collect(gemini);
    result.cacheAvailable=true;
    result.liveQuery=true;
+   result.fetchedAt=Date.now();
    result.claudeGpt=empty();
    const claude=groups.find(g=>isModelGroup(g.displayName));
    if(claude)result.claudeGpt=collect(claude);
@@ -263,7 +368,7 @@ pub fn appearance_payload_from_skin(settings: &Map<String, Value>) -> Value {
         .get("opacity")
         .and_then(|v| v.as_f64())
         .filter(|n| n.is_finite())
-        .unwrap_or(55.0)
+        .unwrap_or(72.0)
         .clamp(0.0, 100.0)
         / 100.0;
 
@@ -324,7 +429,7 @@ fn build_theme_install_expression(
     let mime = image_mime_for_file(wallpaper_path, reader.fill_buf().map_err(read_error)?);
 
     let theme_preset = match dream_skin.get("themePreset").and_then(|v| v.as_str()) {
-        Some(p @ ("violet" | "pink" | "ocean" | "onyx")) => p,
+        Some(p) if crate::dream_skin::THEME_PRESETS.contains(&p) => p,
         _ => "violet",
     };
     let app_json = appearance_payload_from_skin(dream_skin);
@@ -355,7 +460,7 @@ fn build_theme_install_expression(
     let scrim = dream_skin
         .get("scrim")
         .and_then(|v| v.as_f64())
-        .unwrap_or(12.0)
+        .unwrap_or(6.0)
         .clamp(0.0, 60.0)
         / 100.0;
 
@@ -380,7 +485,12 @@ fn build_theme_install_expression(
     // The host needs a single data URI. Append directly to the expression
     // instead of keeping the raw image, encoded URI and JSON copies together.
     let body = strip_cjs_export(THEME_JS_RAW);
-    let mut expr = format!("((()=>{{{body};return installTheme;}})())({payload}");
+    let mut expr = if dream_skin.get("smartLight") == Some(&Value::Bool(true)) {
+        let adapter = include_str!("../settings-hud/wallpaper-light.js");
+        format!("((()=>{{{adapter}\n{body};return cfg=>createWallpaperLight().install(installTheme,cfg);}})())({payload}")
+    } else {
+        format!("((()=>{{{body};return installTheme;}})())({payload}")
+    };
     if expr.pop() != Some('}') {
         return Err("主题配置格式无效".into());
     }
@@ -404,6 +514,7 @@ fn build_localization_install_expression(dict: &Map<String, Value>) -> String {
     let body = strip_cjs_export(LOCALIZE_JS_RAW);
     let cfg = json!({
         "owner": LOC_OWNER,
+        "preserveManagementPage": true,
         "dict": Value::Object(dict.clone())
     });
     format!("((()=>{{{body};return installLocalization;}})())({cfg})")
@@ -724,6 +835,8 @@ fn spawn_quota_worker<F: Fn() + Send + Sync + 'static>(
         let mut wake_seq = wake.current();
         let mut host_identity: Option<String> = None;
         let mut sample_at: Option<u64> = None;
+        let mut last_cache_sig: Option<String> = None;
+        let mut last_cache_obs: Option<u64> = None;
         let mut quota_client = None;
         let mut failures: u32 = 0;
 
@@ -744,6 +857,8 @@ fn spawn_quota_worker<F: Fn() + Send + Sync + 'static>(
                     let mut working = if reset_identity {
                         state.runtime.lock().unwrap().quota_forecast.clear();
                         sample_at = None;
+                        last_cache_sig = None;
+                        last_cache_obs = None;
                         json!({
                             "status": "querying",
                             "fiveHour": null,
@@ -805,6 +920,9 @@ fn spawn_quota_worker<F: Fn() + Send + Sync + 'static>(
                                         "online": true,
                                         "cached": true,
                                         "stale": stale,
+                                        "fiveHourStale": stale,
+                                        "weeklyStale": stale,
+                                        "liveQuery": false,
                                         "observedAt": obs,
                                         "fetchedAt": working.get("fetchedAt").cloned().unwrap_or(Value::Null)
                                     });
@@ -818,38 +936,71 @@ fn spawn_quota_worker<F: Fn() + Send + Sync + 'static>(
                                         "claudeGpt": normalize_channel(None, working.get("claudeGpt")),
                                         "modelInfo": merged_model,
                                         "fetchedAt": null,
+                                        "liveQuery": false,
+                                        "fiveHourStale": true,
+                                        "weeklyStale": true,
                                         "online": true
                                     });
                                 }
                             } else {
+                                let now = now_ms();
+                                let is_live = sample.get("liveQuery").and_then(Value::as_bool) == Some(true);
                                 let fh = clamp_percent(sample.get("fiveHour"));
                                 let wk = clamp_percent(sample.get("weekly"));
                                 let claude = normalize_channel(sample.get("claudeGpt"), None);
+                                let fh_reset = sample.get("fiveHourReset").and_then(|v| v.as_str()).unwrap_or("");
+                                let wk_reset = sample.get("weeklyReset").and_then(|v| v.as_str()).unwrap_or("");
                                 ready = fh.is_number() || wk.is_number()
                                     || claude["fiveHour"].is_number() || claude["weekly"].is_number();
-                                if ready {
-                                    sample_at = Some(now_ms());
-                                }
-                                let prev_fh_reset = working
-                                    .get("fiveHourReset")
-                                    .and_then(|v| v.as_str())
-                                    .unwrap_or("");
-                                let prev_wk_reset = working
-                                    .get("weeklyReset")
-                                    .and_then(|v| v.as_str())
-                                    .unwrap_or("");
+                                let fetched_ts = sample
+                                    .get("fetchedAt")
+                                    .and_then(Value::as_u64)
+                                    .filter(|ts| *ts > 0 && *ts <= now + 60_000);
+                                let (effective_obs, is_cached, is_stale) = if is_live {
+                                    if ready {
+                                        sample_at = Some(now);
+                                        last_cache_sig = None;
+                                        last_cache_obs = Some(now);
+                                    }
+                                    (sample_at, false, false)
+                                } else {
+                                    // Host cache read: never extend freshness on repeated identical readings!
+                                    let sig = format!("{fh}|{wk}|{fh_reset}|{wk_reset}|{claude}");
+                                    let obs = if let Some(ts) = fetched_ts {
+                                        last_cache_sig = Some(sig);
+                                        last_cache_obs = Some(ts);
+                                        Some(ts)
+                                    } else if last_cache_sig.as_deref() == Some(sig.as_str()) {
+                                        last_cache_obs
+                                    } else {
+                                        last_cache_sig = Some(sig);
+                                        let stamp = ready.then_some(now);
+                                        last_cache_obs = stamp;
+                                        stamp
+                                    };
+                                    if let Some(ts) = obs {
+                                        sample_at = Some(ts);
+                                    }
+                                    let stale = obs.is_none_or(|ts| now.saturating_sub(ts) >= 300_000);
+                                    (obs, true, stale)
+                                };
+                                let five_stale = is_stale || (!fh.is_number() && !claude["fiveHour"].is_number());
+                                let week_stale = is_stale || (!wk.is_number() && !claude["weekly"].is_number());
                                 working = json!({
                                     "status": if ready { "ready" } else { "quota-unavailable" },
                                     "fiveHour": fh,
                                     "weekly": wk,
-                                    "fiveHourReset": sample.get("fiveHourReset").and_then(|v| v.as_str()).unwrap_or(prev_fh_reset),
-                                    "weeklyReset": sample.get("weeklyReset").and_then(|v| v.as_str()).unwrap_or(prev_wk_reset),
+                                    "fiveHourReset": fh_reset,
+                                    "weeklyReset": wk_reset,
                                     "claudeGpt": claude,
                                     "modelInfo": next_model.or_else(|| working.get("modelInfo").cloned()).unwrap_or(Value::Null),
-                                    "cached": false,
-                                    "stale": false,
-                                    "observedAt": sample_at,
-                                    "fetchedAt": sample.get("fetchedAt").filter(|v| v.is_number()).cloned().unwrap_or(Value::Null),
+                                    "cached": is_cached,
+                                    "stale": is_stale,
+                                    "fiveHourStale": five_stale,
+                                    "weeklyStale": week_stale,
+                                    "liveQuery": is_live,
+                                    "observedAt": effective_obs,
+                                    "fetchedAt": fetched_ts,
                                     "online": true
                                 });
                             }
@@ -860,6 +1011,9 @@ fn spawn_quota_worker<F: Fn() + Send + Sync + 'static>(
                                 obj.insert("online".into(), json!(false));
                                 obj.insert("cached".into(), json!(true));
                                 obj.insert("stale".into(), json!(true));
+                                obj.insert("fiveHourStale".into(), json!(true));
+                                obj.insert("weeklyStale".into(), json!(true));
+                                obj.insert("liveQuery".into(), json!(false));
                             }
                         }
                     }
@@ -877,6 +1031,9 @@ fn spawn_quota_worker<F: Fn() + Send + Sync + 'static>(
                     obj.insert("online".into(), json!(false));
                     obj.insert("cached".into(), json!(true));
                     obj.insert("stale".into(), json!(true));
+                    obj.insert("fiveHourStale".into(), json!(true));
+                    obj.insert("weeklyStale".into(), json!(true));
+                    obj.insert("liveQuery".into(), json!(false));
                 }
                 set_host_quota(&state, on_update.as_ref(), offline);
             }
@@ -912,7 +1069,11 @@ fn apply_theme_to_client(
         && prev_skin.is_some_and(|prev| same_wallpaper_settings(prev, dream_skin))
     {
         let app_payload = appearance_payload_from_skin(dream_skin);
-        let expr = format!("window.__agyDreamSkinV2.updateAppearance({app_payload})");
+        let expr = if dream_skin.get("smartLight") == Some(&Value::Bool(true)) {
+            format!("(()=>{{const s=window.__agyDreamSkinV2,p={app_payload};if(typeof s.catstellaDim==='function')p.opacity=s.catstellaDim(p.opacity);return s.updateAppearance(p);}})()")
+        } else {
+            format!("window.__agyDreamSkinV2.updateAppearance({app_payload})")
+        };
         return client.evaluate(&expr, 10_000);
     }
     let expr = build_theme_install_expression(dream_skin, wallpaper_id, wallpaper_path)?;
@@ -930,7 +1091,7 @@ fn pause_builtin(client: &mut CdpClient, applied: bool, owner: &str) -> bool {
     if owner != SKIN_OWNER {
         return !applied && owner.is_empty();
     }
-    client.evaluate("window.__agyDreamSkinV2?.destroy()", 7000)
+    client.evaluate(REMOVE_OWN_SKIN, 7000)
         .is_ok_and(|result| result["removed"] == true)
 }
 
@@ -1054,13 +1215,27 @@ where
                         let cur_themed = cur.get("themed").and_then(|v| v.as_bool()).unwrap_or(false);
                         let cur_owner = cur.get("owner").and_then(|v| v.as_str()).unwrap_or("");
                         let cur_app = cur.get("appearance").and_then(|v| v.as_bool()).unwrap_or(false);
-
+                        let ext_console_wall = cur
+                            .pointer("/externalVisual/agyMonitorWallpaper")
+                            .and_then(|v| v.as_bool())
+                            .unwrap_or(false);
+                        let follow_native = dream_skin.get("followNativePreset").and_then(|v| v.as_bool()).unwrap_or(true);
+                        let native_preset_active = cur.pointer("/nativePreset/active").and_then(|v| v.as_bool()).unwrap_or(false);
+                        let native_preset_name = cur.pointer("/nativePreset/name").and_then(|v| v.as_str()).unwrap_or("").to_string();
+                        let native_preset_id = cur.pointer("/nativePreset/id").and_then(|v| v.as_str()).unwrap_or("").to_string();
+                        let native_preset_plugin = cur.pointer("/nativePreset/plugin").and_then(|v| v.as_str()).unwrap_or("").to_string();
+                        let native_mode = cur.pointer("/nativePreset/mode").cloned().unwrap_or(Value::Null);
+                        let local_theme = local_theme.as_ref().filter(|_| !(follow_native && native_preset_active));
+                        let light_enabled = dream_skin.get("liveThemeLight").and_then(Value::as_bool).unwrap_or(false)
+                            && native_preset_active && (follow_native || (!enabled && local_theme.is_none()))
+                            && cur.pointer("/externalVisual/agyMonitorWallpaper") != Some(&Value::Bool(true));
+                        sync_native_light(c, &cur, light_enabled);
                         // A fresh connection can inherit a lease from an earlier connection.
                         primary_local |= cur["localTheme"] == true;
                         if local_theme.is_none() && primary_local && remove_local_theme(c) {
                             primary_local = false;
                         }
-                        if let Some(theme) = &local_theme {
+                        if let Some(theme) = local_theme {
                             primary_applied_skin = None;
                             let foreign = (cur_themed || !cur_owner.is_empty()) && cur_owner != SKIN_OWNER;
                             let ready = pause_builtin(c, cur_themed, cur_owner);
@@ -1080,9 +1255,9 @@ where
                         } else if primary_local {
                             // Cleanup must succeed before restarting the built-in theme.
                             primary_applied_skin = None;
-                        } else if !enabled {
-                            if cur_themed && cur_owner == SKIN_OWNER {
-                                let _ = c.evaluate("window.__agyDreamSkinV2?.destroy()", 7000);
+                        } else if !enabled && !(follow_native && native_preset_active) {
+                            if cur_owner == SKIN_OWNER {
+                                let _ = c.evaluate(REMOVE_OWN_SKIN, 7000);
                             }
                             primary_applied_skin = None;
                             set_skin_status(
@@ -1092,11 +1267,58 @@ where
                                     "connected": true,
                                     "applied": false,
                                     "reason": Value::Null,
+                                    "nativePresetActive": native_preset_active,
+                                    "nativePreset": if native_preset_active && !native_preset_name.is_empty() { json!(native_preset_name) } else { Value::Null },
+                                    "nativePresetId": if native_preset_active && !native_preset_id.is_empty() { json!(native_preset_id) } else { Value::Null },
+                                    "nativePresetPlugin": if native_preset_active && !native_preset_plugin.is_empty() { json!(native_preset_plugin) } else { Value::Null },
+                                    "nativeMode": native_mode,
                                     "message": if cur_themed && !cur_owner.is_empty() && cur_owner != SKIN_OWNER {
                                         "已连接 · 当前实例未启用，另一个皮肤实例正在运行"
+                                    } else if ext_console_wall {
+                                        "已连接 · 沿用外部外观（AGY Console 壁纸运行中）"
+                                    } else if native_preset_active {
+                                        "已连接 · 原生 /theme 预设运行中"
                                     } else {
                                         "已连接 · 皮肤已关闭，宿主恢复原样"
                                     }
+                                }),
+                            );
+                        } else if ext_console_wall {
+                            // Yield built-in Dream Skin automatically when AGY Console wallpaper is live to avoid double wallpaper.
+                            if cur_owner == SKIN_OWNER {
+                                let _ = c.evaluate(REMOVE_OWN_SKIN, 7000);
+                            }
+                            primary_applied_skin = None;
+                            set_skin_status(
+                                &state,
+                                on_update.as_ref(),
+                                json!({
+                                    "connected": true,
+                                    "applied": false,
+                                    "reason": "external-visual-conflict",
+                                    "externalVisualConflict": "agy-monitor-wallpaper",
+                                    "message": "检测到 AGY Console 壁纸运行中，猫星皮肤已自动退让避免双层叠加"
+                                }),
+                            );
+                        } else if follow_native && native_preset_active {
+                            if cur_owner == SKIN_OWNER {
+                                let _ = c.evaluate(REMOVE_OWN_SKIN, 7000);
+                            }
+                            primary_applied_skin = None;
+                            let label = if native_preset_name.is_empty() { "原生主题".to_string() } else { native_preset_name.clone() };
+                            set_skin_status(
+                                &state,
+                                on_update.as_ref(),
+                                json!({
+                                    "connected": true,
+                                    "applied": false,
+                                    "reason": "native-preset-follow",
+                                    "nativePresetActive": true,
+                                    "nativePreset": native_preset_name,
+                                    "nativePresetId": if !native_preset_id.is_empty() { json!(native_preset_id) } else { Value::Null },
+                                    "nativePresetPlugin": if !native_preset_plugin.is_empty() { json!(native_preset_plugin) } else { Value::Null },
+                                    "nativeMode": native_mode,
+                                    "message": format!("检测到 Antigravity 原生 Preset「{label}」运行中，CDP 皮肤已自动避让；切回 Default 预设后自动恢复")
                                 }),
                             );
                         } else if cur_themed && !cur_owner.is_empty() && cur_owner != SKIN_OWNER {
@@ -1138,9 +1360,19 @@ where
                                         let mut status_obj = res.as_object().cloned().unwrap_or_default();
                                         status_obj.insert("connected".into(), json!(true));
                                         status_obj.insert("reason".into(), Value::Null);
+                                        status_obj.insert("nativePresetActive".into(), json!(native_preset_active));
+                                        status_obj.insert("nativePreset".into(), if native_preset_active && !native_preset_name.is_empty() { json!(native_preset_name) } else { Value::Null });
+                                        status_obj.insert("nativePresetId".into(), if native_preset_active && !native_preset_id.is_empty() { json!(native_preset_id) } else { Value::Null });
+                                        status_obj.insert("nativePresetPlugin".into(), if native_preset_active && !native_preset_plugin.is_empty() { json!(native_preset_plugin) } else { Value::Null });
+                                        status_obj.insert("nativeMode".into(), native_mode.clone());
+                                        if applied && ext_console_wall {
+                                            status_obj.insert("externalVisualConflict".into(), json!("agy-monitor-wallpaper"));
+                                        }
                                         status_obj.insert(
                                             "message".into(),
-                                            json!(if applied {
+                                            json!(if applied && ext_console_wall {
+                                                "已应用 · 检测到 AGY Console 壁纸同时生效，建议关闭其中一方避免双层壁纸"
+                                            } else if applied {
                                                 "已应用到真实 Antigravity · 可随时关闭"
                                             } else {
                                                 "宿主布局已变化，等待重新应用"
@@ -1235,6 +1467,13 @@ where
                                 let cur_themed = cur.get("themed").and_then(|v| v.as_bool()).unwrap_or(false);
                                 let cur_owner = cur.get("owner").and_then(|v| v.as_str()).unwrap_or("");
                                 let cur_app = cur.get("appearance").and_then(|v| v.as_bool()).unwrap_or(false);
+                                let follow_native = dream_skin.get("followNativePreset").and_then(|v| v.as_bool()).unwrap_or(true);
+                                let native_preset_active = cur.pointer("/nativePreset/active").and_then(|v| v.as_bool()).unwrap_or(false);
+                                let local_theme = local_theme.as_ref().filter(|_| !(follow_native && native_preset_active));
+                                let light_enabled = dream_skin.get("liveThemeLight").and_then(Value::as_bool).unwrap_or(false)
+                                    && native_preset_active && (follow_native || (!enabled && local_theme.is_none()))
+                                    && cur.pointer("/externalVisual/agyMonitorWallpaper") != Some(&Value::Bool(true));
+                                sync_native_light(ec, &cur, light_enabled);
                                 if cur["localTheme"] == true {
                                     extra_local.insert(ws_url.clone());
                                 }
@@ -1243,7 +1482,7 @@ where
                                 {
                                     extra_local.remove(ws_url);
                                 }
-                                if let Some(theme) = &local_theme {
+                                if let Some(theme) = local_theme {
                                     *sig = None;
                                     let ready = pause_builtin(ec, cur_themed, cur_owner);
                                     if ready {
@@ -1254,9 +1493,14 @@ where
                                     }
                                 } else if extra_local.contains(ws_url) {
                                     *sig = None;
+                                } else if follow_native && native_preset_active {
+                                    if cur_owner == SKIN_OWNER {
+                                        let _ = ec.evaluate(REMOVE_OWN_SKIN, 7000);
+                                    }
+                                    *sig = None;
                                 } else if !enabled {
-                                    if cur_themed && cur_owner == SKIN_OWNER {
-                                        let _ = ec.evaluate("window.__agyDreamSkinV2?.destroy()", 7000);
+                                    if cur_owner == SKIN_OWNER {
+                                        let _ = ec.evaluate(REMOVE_OWN_SKIN, 7000);
                                     }
                                     *sig = None;
                                 } else if !(cur_themed && !cur_owner.is_empty() && cur_owner != SKIN_OWNER)
@@ -1300,22 +1544,16 @@ where
             if !c.is_closed() {
                 primary_pie.sync(None, |expression| c.evaluate(expression, 3000));
                 if primary_local { let _ = c.evaluate(REMOVE_LOCAL_THEME, 3000); }
-                let expr = format!(
-                    "window.__agyDreamSkinV2?.owner==={} ? window.__agyDreamSkinV2.destroy() : null",
-                    json!(SKIN_OWNER)
-                );
-                let _ = c.evaluate(&expr, 3000);
+                let _ = c.evaluate(REMOVE_NATIVE_LIGHT, 3000);
+                let _ = c.evaluate(REMOVE_OWN_SKIN, 3000);
             }
         }
         for (url, (mut ec, _)) in extra_clients {
             if !ec.is_closed() {
                 if let Some(pie) = extra_pies.get_mut(&url) { pie.sync(None, |expression| ec.evaluate(expression, 3000)); }
                 if extra_local.contains(&url) { let _ = ec.evaluate(REMOVE_LOCAL_THEME, 3000); }
-                let expr = format!(
-                    "window.__agyDreamSkinV2?.owner==={} ? window.__agyDreamSkinV2.destroy() : null",
-                    json!(SKIN_OWNER)
-                );
-                let _ = ec.evaluate(&expr, 3000);
+                let _ = ec.evaluate(REMOVE_NATIVE_LIGHT, 3000);
+                let _ = ec.evaluate(REMOVE_OWN_SKIN, 3000);
             }
         }
     })
@@ -1481,12 +1719,14 @@ fn spawn_localization_worker<F: Fn() + Send + Sync + 'static>(
 
                 let mut connected_ok = false;
                 if let (Some(ref mut c), Some(ref p_url)) = (&mut client, &primary_url) {
-                    let inspect = "({ready:document.readyState,installed:!!window.__agyZhV1,owner:window.__agyZhV1&&window.__agyZhV1.owner})";
+                    let inspect = "({ready:document.readyState,installed:!!window.__agyZhV1,owner:window.__agyZhV1&&window.__agyZhV1.owner,reason:window.__agyZhV1&&window.__agyZhV1.status?window.__agyZhV1.status().reason:null,applied:window.__agyZhV1&&window.__agyZhV1.status?!!window.__agyZhV1.status().applied:false})";
                     match c.evaluate(inspect, 7000) {
                         Ok(cur) => {
                             connected_ok = true;
                             let installed = cur.get("installed").and_then(|v| v.as_bool()).unwrap_or(false);
                             let owner = cur.get("owner").and_then(|v| v.as_str()).unwrap_or("");
+                            let cur_reason = cur.get("reason").and_then(|v| v.as_str());
+                            let cur_applied = cur.get("applied").and_then(|v| v.as_bool()).unwrap_or(false);
                             if installed && !owner.is_empty() && owner != LOC_OWNER {
                                 set_localization_status(
                                     &state,
@@ -1497,6 +1737,28 @@ fn spawn_localization_worker<F: Fn() + Send + Sync + 'static>(
                                         "message": "翻译层由另一个运行实例管理"
                                     }),
                                 );
+                            } else if installed && applied_lang.as_deref() == Some("zh-CN") {
+                                if cur_reason == Some("native-zh") {
+                                    set_localization_status(
+                                        &state,
+                                        on_update.as_ref(),
+                                        json!({
+                                            "applied": false,
+                                            "reason": "native-zh",
+                                            "message": "宿主已启用官方中文，民间汉化已自动退让"
+                                        }),
+                                    );
+                                } else if cur_applied {
+                                    set_localization_status(
+                                        &state,
+                                        on_update.as_ref(),
+                                        json!({
+                                            "applied": true,
+                                            "reason": Value::Null,
+                                            "message": format!("汉化已注入 · 字典 {dict_count} 条")
+                                        }),
+                                    );
+                                }
                             } else if !installed || applied_lang.as_deref() != Some("zh-CN") {
                                 install_loc_preload(c, p_url, &mut doc_script_ids, install_expr);
                                 match c.evaluate(install_expr, 15_000) {
@@ -1507,18 +1769,27 @@ fn spawn_localization_worker<F: Fn() + Send + Sync + 'static>(
                                             .get("applied")
                                             .and_then(|v| v.as_bool())
                                             .unwrap_or(false);
+                                        let native_zh = res.get("reason").and_then(Value::as_str) == Some("native-zh");
                                         set_localization_status(
                                             &state,
                                             on_update.as_ref(),
-                                            json!({
-                                                "applied": true,
-                                                "reason": Value::Null,
-                                                "message": if ok {
-                                                    format!("汉化已注入 · 字典 {dict_count} 条")
-                                                } else {
-                                                    "宿主未就绪，稍后重试".to_string()
-                                                }
-                                            }),
+                                            if native_zh {
+                                                json!({
+                                                    "applied": false,
+                                                    "reason": "native-zh",
+                                                    "message": "宿主已启用官方中文，民间汉化已自动退让"
+                                                })
+                                            } else {
+                                                json!({
+                                                    "applied": true,
+                                                    "reason": Value::Null,
+                                                    "message": if ok {
+                                                        format!("汉化已注入 · 字典 {dict_count} 条")
+                                                    } else {
+                                                        "宿主未就绪，稍后重试".to_string()
+                                                    }
+                                                })
+                                            },
                                         );
                                     }
                                     Err(err) => {
@@ -1659,6 +1930,10 @@ mod tests {
             assert_eq!(config["owner"], SKIN_OWNER);
             let encoded = config["image"].as_str().unwrap().strip_prefix("data:image/webp;base64,").unwrap();
             assert!(B64.decode(encoded).unwrap() == data);
+            let smart = Map::from_iter([("smartLight".into(), json!(true))]);
+            let adapted = build_theme_install_expression(&smart, name, &path).unwrap();
+            assert!(adapted.contains("createWallpaperLight().install(installTheme,cfg)"));
+            assert!(!same_wallpaper_settings(&Map::new(), &smart));
             data.push(0x80);
         }
         fs::remove_file(&path).unwrap();
@@ -1708,6 +1983,8 @@ mod tests {
         assert!(!l_stripped.ends_with("module.exports={installLocalization};"));
 
         let dict = filter_localization_dict(ZH_CN_DICT_RAW);
+        let expr = build_localization_install_expression(&dict);
+        assert!(expr.contains(r#""preserveManagementPage":true"#));
         for empty in ["", "{}", r#"{"$metadata":{}}"#] {
             assert!(filter_localization_dict(empty).is_empty());
         }
@@ -1723,6 +2000,8 @@ mod tests {
         let port = listener.local_addr().unwrap().port();
         let events: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
         let ev_srv = Arc::clone(&events);
+        let native = Arc::new(AtomicBool::new(false));
+        let native_srv = Arc::clone(&native);
         let srv_stop = Arc::new(AtomicBool::new(false));
         let srv_stop_c = Arc::clone(&srv_stop);
 
@@ -1785,6 +2064,7 @@ mod tests {
                         let _ = conn.set_nonblocking(false);
                         let _ = conn.set_read_timeout(Some(Duration::from_millis(2000)));
                         let ev_conn = Arc::clone(&ev_srv);
+                        let native_conn = Arc::clone(&native_srv);
                         thread::spawn(move || {
                             let mut buf = Vec::new();
                             let mut tmp = [0u8; 1024];
@@ -1890,7 +2170,7 @@ mod tests {
                                     json!({ "result": { "value": { "removed": true } } })
                                 } else if expr.contains("__agyDreamSkinV2") {
                                     ev_conn.lock().unwrap().push("theme-inspect".to_string());
-                                    json!({ "result": { "value": { "ready": "complete", "hydrated": true, "themed": themed, "localTheme": local, "owner": if themed { SKIN_OWNER } else { "" }, "appearance": true } } })
+                                    json!({ "result": { "value": { "ready": "complete", "hydrated": true, "themed": themed, "localTheme": local, "owner": if themed { SKIN_OWNER } else { "" }, "appearance": true, "nativePreset":{"active":native_conn.load(Ordering::Relaxed), "name":"Aurora", "mode":"dark"} } } })
                                 } else if expr.contains("return installLocalization;})())(") {
                                     loc = true;
                                     ev_conn.lock().unwrap().push("loc-install".to_string());
@@ -1975,9 +2255,23 @@ mod tests {
         wait_for("local-install", start);
 
         let start = events.lock().unwrap().len();
-        app.set_third_party_theme(None, false).unwrap();
+        native.store(true, Ordering::Relaxed);
         orch.notify_settings_changed();
         wait_for("local-retry", start);
+        orch.notify_settings_changed();
+        wait_for("local-remove", start);
+        let deadline = Instant::now() + Duration::from_secs(4);
+        while app.build_snapshot()["skinStatus"]["reason"] != "native-preset-follow" {
+            assert!(Instant::now() < deadline, "missing native status");
+            thread::sleep(Duration::from_millis(15));
+        }
+        assert!(!events.lock().unwrap()[start..].iter().any(|s| s == "theme-install" || s == "local-install"));
+        let start = events.lock().unwrap().len();
+        native.store(false, Ordering::Relaxed);
+        orch.notify_settings_changed();
+        wait_for("local-install", start);
+        let start = events.lock().unwrap().len();
+        app.set_third_party_theme(None, false).unwrap();
         orch.notify_settings_changed();
         wait_for("local-remove", start);
         wait_for("theme-install", start);

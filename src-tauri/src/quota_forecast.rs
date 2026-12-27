@@ -57,15 +57,20 @@ impl Window {
 }
 
 fn reset_time(at: u64, text: &str) -> Option<u64> {
-    let mut rest = text.strip_suffix("后重置")?;
-    let mut minutes = 0_u64;
-    for (unit, multiplier) in [("天", 1440), ("小时", 60), ("分钟", 1)] {
+    let trimmed = text.trim().trim_start_matches('<').trim();
+    let mut rest = trimmed.strip_suffix("后重置")?.trim();
+    if rest.is_empty() {
+        return None;
+    }
+    let mut total_ms = 0_u64;
+    for (unit, multiplier_ms) in [("天", 24 * HOUR), ("小时", HOUR), ("分钟", MINUTE), ("秒", 1_000_u64)] {
         if let Some((amount, tail)) = rest.split_once(unit) {
-            minutes = minutes.checked_add(amount.parse::<u64>().ok()?.checked_mul(multiplier)?)?;
-            rest = tail;
+            let n = amount.trim().parse::<u64>().ok()?;
+            total_ms = total_ms.checked_add(n.checked_mul(multiplier_ms)?)?;
+            rest = tail.trim();
         }
     }
-    (rest.is_empty() && minutes <= 8 * 1440).then(|| at + minutes * MINUTE)
+    (rest.is_empty() && total_ms > 0 && total_ms <= 8 * 24 * HOUR).then(|| at + total_ms)
 }
 
 #[derive(Default)]
@@ -134,6 +139,10 @@ mod tests {
         assert_eq!(window.snapshot(start + 35 * MINUTE)["etaAt"], 0);
         assert!(window.snapshot(start + 42 * MINUTE).is_null());
         assert_eq!(reset_time(start, "1天2小时3分钟后重置"), Some(start + 1563 * MINUTE));
+        assert_eq!(reset_time(start, "45秒后重置"), Some(start + 45_000));
+        assert_eq!(reset_time(start, "<1分钟后重置"), Some(start + MINUTE));
+        assert_eq!(reset_time(start, "后重置"), None);
+        assert_eq!(reset_time(start, "9天后重置"), None);
         assert_eq!(reset_time(start, "满额"), None);
     }
 

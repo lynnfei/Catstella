@@ -81,7 +81,7 @@ function patchStagedIndexHtml() {
   html = replaceRequired(html, "</head>",
     '<link rel="stylesheet" href="hud-base.css"><link rel="stylesheet" href="usage.css"></head>');
   html = replaceRequired(html, '<script src="renderer.cjs"></script>',
-    '<script src="usage-metrics.js"></script><script src="usage.js"></script><script src="renderer.cjs"></script>');
+    '<script src="i18n.js"></script><script src="usage-metrics.js"></script><script src="usage.js"></script><script src="renderer.cjs"></script>');
   if (!html.includes('src="tauri-widget-api.js"')) {
     html = replaceRequired(html,
       '<script src="personality.js"></script>',
@@ -100,7 +100,7 @@ function replaceRequired(text, target, replacement, label = target) {
 
 function stageHudSettingsFiles() {
   const hudRoot = path.join(tauriRoot, "settings-hud");
-  for (const name of ["hud-base.css", "settings.html", "settings.css", "settings.js", "usage.css", "usage.js", "usage-metrics.js", "pie-presets-catalog.js"]) {
+  for (const name of ["hud-base.css", "settings.html", "settings.css", "settings.js", "i18n.js", "wallpaper-light.js", "usage.css", "usage.js", "usage-metrics.js", "pie-presets-catalog.js"]) {
     const src = path.join(hudRoot, name);
     if (!fs.existsSync(src)) {
       throw new Error(`Missing HUD settings asset: ${src}`);
@@ -165,20 +165,26 @@ function patchStagedPetScripts() {
    $("title").textContent="Claude / GPT";
    const q=snapshot.quotaWindows,cg=q?.claudeGpt||{};
    const tag=$("model-tag");if(tag)tag.hidden=true;
+   const runEl=$("run-status");if(runEl)runEl.hidden=true;
+   const oldHost=q?.online===false||q?.stale===true||q?.cached===true;
+   const fiveVal=oldHost||q?.fiveHourStale===true?null:cg.fiveHour;
+   const weekVal=oldHost||q?.weeklyStale===true?null:cg.weekly;
+   const fiveReset=oldHost||q?.fiveHourStale===true?"":(cg.fiveHourReset||"");
+   const weekReset=oldHost||q?.weeklyStale===true?"":(cg.weeklyReset||"");
    if($("label-5h"))$("label-5h").textContent="5 小时";
    if($("label-week"))$("label-week").textContent="1 周";
-   for(const [suffix,value,resetStr] of [["",cg.fiveHour,cg.fiveHourReset||""],["-week",cg.weekly,cg.weeklyReset||""]]){
-    const known=typeof value==="number";
+   for(const [suffix,value,resetStr] of [["",fiveVal,fiveReset],["-week",weekVal,weekReset]]){
+    const known=typeof value==="number"&&Number.isFinite(value);
     $("percent"+suffix).textContent=known?Math.round(value)+"%":"—";
     $("fill"+suffix).style.width=known?value+"%":"100%";
     $("track"+suffix).dataset.known=String(known);
-    $("track"+suffix).dataset.level=!known?"unknown":value<=10?"critical":value<=30?"low":"normal";
+    $("track"+suffix).dataset.level=!known?"unknown":value<=15?"critical":value<=30?"low":"normal";
     $("percent"+suffix).dataset.level=$("track"+suffix).dataset.level;
     if(known)$("track"+suffix).setAttribute("aria-valuenow",value);else $("track"+suffix).removeAttribute("aria-valuenow");
     const rEl=$(suffix===""?"reset-5h":"reset-week");
     if(rEl)rEl.textContent=resetStr;
    }
-   $("caption").textContent=q?.stale?"上次读取 · 待更新":q?.cached?"上次读取":"共享配额池 · Antigravity";
+   $("caption").textContent=q?.online===false?"宿主已断连 · 待重连":q?.stale?"读数已过期 · 待更新":q?.cached?"上次读取 · 待更新":"共享配额池 · Antigravity";
    $("meta").textContent="";
 /* @byok-dev-start */
   }else if(selected==="claudeGpt"){

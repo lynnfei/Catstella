@@ -39,6 +39,81 @@ fn dialogue_for(locale: &str) -> &'static Value {
     ZH.get_or_init(|| serde_json::from_str(DIALOGUE_JSON).unwrap_or_else(|_| json!({})))
 }
 
+pub fn normalize_locale_tag(tag: &str) -> &'static str {
+    let clean = tag.trim().to_ascii_lowercase();
+    if clean.starts_with("zh") {
+        "zh-CN"
+    } else {
+        "en-US"
+    }
+}
+
+pub fn detect_system_locale() -> &'static str {
+    #[cfg(windows)]
+    {
+        extern "system" {
+            fn GetUserDefaultUILanguage() -> u16;
+        }
+        let lang_id = unsafe { GetUserDefaultUILanguage() };
+        // Primary language ID 0x04 = LANG_CHINESE
+        if (lang_id & 0x03FF) == 0x04 {
+            return "zh-CN";
+        }
+        return "en-US";
+    }
+    #[cfg(not(windows))]
+    {
+        for key in ["LC_ALL", "LC_MESSAGES", "LANG"] {
+            if let Ok(val) = std::env::var(key) {
+                let trimmed = val.trim();
+                if !trimmed.is_empty()
+                    && !trimmed.eq_ignore_ascii_case("c")
+                    && !trimmed.eq_ignore_ascii_case("posix")
+                {
+                    return normalize_locale_tag(trimmed);
+                }
+            }
+        }
+        "en-US"
+    }
+}
+
+fn detect_installer_or_system_locale(allow_registry: bool) -> &'static str {
+    #[cfg(windows)]
+    if allow_registry {
+        use std::os::windows::process::CommandExt;
+        use std::process::Command;
+        if let Ok(out) = Command::new("reg.exe")
+            .args(["query", r"HKCU\Software\Catstella\Startup", "/v", "InstallerLanguage"])
+            .creation_flags(0x0800_0000)
+            .output()
+        {
+            if out.status.success() {
+                let text = String::from_utf8_lossy(&out.stdout);
+                for line in text.lines() {
+                    if line.to_ascii_lowercase().contains("installerlanguage") {
+                        if let Some(val) = line.split_whitespace().last() {
+                            if !val.trim().is_empty() {
+                                return normalize_locale_tag(val);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    let _ = allow_registry;
+    detect_system_locale()
+}
+
+pub fn resolve_effective_locale(ui_locale: Option<&str>, system_locale: &str) -> &'static str {
+    match ui_locale.map(str::trim) {
+        Some("zh-CN") => "zh-CN",
+        Some("en-US") => "en-US",
+        _ => normalize_locale_tag(system_locale),
+    }
+}
+
 pub const AUDIO_MANIFEST_JSON: &str =
     include_str!("../../Antigravity-Cat-Widget/assets/audio/codex-maid-widget/manifest.json");
 
@@ -101,6 +176,7 @@ pub const ALLOWED_SETTINGS_KEYS: &[&str] = &[
     "petDisplayMode",
     "desktopPresentation",
     "oobeCompleted",
+    "uiLocale",
     "dialogueLocale",
     "userHonorificMode",
     "customHonorific",
@@ -292,6 +368,7 @@ pub fn default_settings() -> Map<String, Value> {
         "manualQuota": false,
         "manualPercent": null,
         "manualWeeklyPercent": null,
+        "uiLocale": "auto",
         "dialogueLocale": "zh-CN",
         "userHonorificMode": "none",
         "customHonorific": "",
@@ -555,6 +632,10 @@ pub fn sanitize_settings(input: &Map<String, Value>) -> Map<String, Value> {
     };
     s.insert("clickCatAction".into(), click_action);
 
+    s.insert(
+        "uiLocale".into(),
+        json!(as_enum(s.get("uiLocale"), &["auto", "zh-CN", "en-US"], "auto")),
+    );
     s.insert(
         "dialogueLocale".into(),
         json!(as_enum(s.get("dialogueLocale"), &["zh-CN", "en-US"], "zh-CN")),
@@ -854,6 +935,74 @@ pub fn build_quota_windows_json(demo_quota: bool) -> Value {
     }
 }
 
+#[derive(Debug, Default)]
+pub struct NoticeClaimLedger {
+    order: std::collections::VecDeque<String>,
+    entries: std::collections::HashMap<String, String>,
+}
+
+impl NoticeClaimLedger {
+    const MAX_ENTRIES: usize = 128;
+
+    pub fn claimed_by(&self, id: &str) -> Option<&str> {
+        self.entries.get(id).map(String::as_str)
+    }
+
+    pub fn insert(&mut self, id: String, claimant: &str) -> bool {
+        if self.entries.contains_key(&id) {
+            return false;
+        }
+        if self.order.len() >= Self::MAX_ENTRIES {
+            if let Some(old) = self.order.pop_front() {
+                self.entries.remove(&old);
+            }
+        }
+        self.order.push_back(id.clone());
+        self.entries.insert(id, claimant.to_string());
+        true
+    }
+
+    pub fn ids(&self) -> Vec<String> {
+        self.order.iter().cloned().collect()
+    }
+}
+
+pub fn resolve_agy_notice_owner(rt: &RuntimeData) -> &'static str {
+    let bubble_on = rt.settings.get("bubbleOn").and_then(Value::as_bool).unwrap_or(true);
+    let mini_dock = rt.settings.get("desktopPresentation").and_then(Value::as_str) == Some("mini-dock");
+    if !bubble_on {
+        "none"
+    } else if mini_dock || !rt.window_visible || rt.companion_visibility.web_owns_display {
+        "web"
+    } else {
+        "desktop"
+    }
+}
+
+fn canonical_notice_event_id(act: &Value, now: u64) -> Option<String> {
+    let step = act.get("stepIndex").and_then(Value::as_i64)?;
+    let kind = act.get("kind").and_then(Value::as_str).unwrap_or("");
+    let waiting = act.get("waitingUser").and_then(Value::as_bool) == Some(true) || kind == "model-waiting";
+    let expired = act
+        .get("expiresAt")
+        .and_then(Value::as_u64)
+        .is_some_and(|exp| exp <= now);
+    let raw_eid = act
+        .get("eventId")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+    if waiting {
+        Some(raw_eid.map(|e| format!("wait:{e}")).unwrap_or_else(|| format!("wait:{step}")))
+    } else if kind == "model-error" && !expired {
+        Some(raw_eid.map(|e| format!("err:{e}")).unwrap_or_else(|| format!("err:{step}")))
+    } else if kind == "model-done" {
+        Some(raw_eid.map(|e| format!("done:{e}")).unwrap_or_else(|| format!("done:{step}")))
+    } else {
+        None
+    }
+}
+
 pub struct RuntimeData {
     pub wv2_dir: PathBuf,
     pub settings_path: PathBuf,
@@ -865,6 +1014,7 @@ pub struct RuntimeData {
     pub sm: StateMachine,
     pub ledger: UsageLedger,
     pub model_activity: ModelActivity,
+    pub notice_claims: NoticeClaimLedger,
     pub source_status: SourceStatus,
     pub web_companion: WebCompanionState,
     pub companion_visibility: CompanionVisibility,
@@ -1038,6 +1188,7 @@ impl SharedApp {
                 sm: StateMachine::new("offline"),
                 ledger,
                 model_activity: ModelActivity::new(),
+                notice_claims: NoticeClaimLedger::default(),
                 source_status: SourceStatus {
                     online: false,
                     files: 0,
@@ -1113,9 +1264,93 @@ impl SharedApp {
         })
     }
 
+    pub fn claim_notice_event(&self, raw_event_id: &str, raw_surface: &str, muted: bool) -> Value {
+        let event_id = raw_event_id.trim();
+        let valid_id = !event_id.is_empty()
+            && event_id.len() <= 64
+            && event_id
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b':' | b'_' | b'-'));
+        if !valid_id {
+            return json!({
+                "ok": false,
+                "granted": false,
+                "error": "invalid_event_id"
+            });
+        }
+        let surface = match raw_surface.trim() {
+            "desktop" => "desktop",
+            "mini-dock" => "mini-dock",
+            "web" => "web",
+            _ => {
+                return json!({
+                    "ok": false,
+                    "granted": false,
+                    "error": "invalid_surface"
+                });
+            }
+        };
+
+        let mut rt = self.runtime.lock().unwrap();
+        let owner = resolve_agy_notice_owner(&rt);
+        if let Some(existing) = rt.notice_claims.claimed_by(event_id).map(str::to_string) {
+            return json!({
+                "ok": true,
+                "granted": false,
+                "alreadyClaimed": true,
+                "consumed": true,
+                "claimedBy": existing,
+                "owner": owner
+            });
+        }
+        if owner == "none" {
+            rt.notice_claims.insert(event_id.to_string(), "muted");
+            return json!({
+                "ok": true,
+                "granted": false,
+                "alreadyClaimed": false,
+                "consumed": true,
+                "claimedBy": "muted",
+                "owner": owner
+            });
+        }
+        let surface_owns = (owner == "desktop" && surface == "desktop")
+            || (owner == "web" && surface == "web");
+        if !surface_owns {
+            // Wrong surface (even if muted) must NEVER consume the active owner's event.
+            return json!({
+                "ok": true,
+                "granted": false,
+                "alreadyClaimed": false,
+                "consumed": false,
+                "wrongOwner": true,
+                "owner": owner
+            });
+        }
+        if muted {
+            rt.notice_claims.insert(event_id.to_string(), "muted");
+            return json!({
+                "ok": true,
+                "granted": false,
+                "alreadyClaimed": false,
+                "consumed": true,
+                "claimedBy": "muted",
+                "owner": owner
+            });
+        }
+        rt.notice_claims.insert(event_id.to_string(), surface);
+        json!({
+            "ok": true,
+            "granted": true,
+            "alreadyClaimed": false,
+            "consumed": true,
+            "claimedBy": surface,
+            "owner": owner
+        })
+    }
+
     pub fn build_snapshot(&self) -> Value {
-        let rt = self.runtime.lock().unwrap();
-        let dialogue = dialogue_for(rt.settings.get("dialogueLocale").and_then(Value::as_str).unwrap_or_default());
+        let mut rt = self.runtime.lock().unwrap();
         let now = now_ms();
         let quota_windows = if rt.demo_quota {
             build_quota_windows_json(true)
@@ -1139,11 +1374,35 @@ impl SharedApp {
             .map(|w| wallpaper_to_snapshot_json(w, rt.bridge_port))
             .collect();
 
+        let agy_notice_owner = resolve_agy_notice_owner(&rt);
+        let model_activity_snap = rt.model_activity.snapshot(now);
+        if agy_notice_owner == "none" {
+            if let Some(eid) = canonical_notice_event_id(&model_activity_snap, now) {
+                rt.notice_claims.insert(eid, "muted");
+            }
+        }
+        let claimed_notice_ids = rt.notice_claims.ids();
+
+        let system_locale = detect_system_locale();
+        let effective_locale = resolve_effective_locale(
+            rt.settings.get("uiLocale").and_then(Value::as_str),
+            system_locale,
+        );
+        let dialogue = dialogue_for(if effective_locale == "en-US" {
+            "en-US"
+        } else {
+            rt.settings.get("dialogueLocale").and_then(Value::as_str).unwrap_or_default()
+        });
+
         json!({
+            "systemLocale": system_locale,
+            "effectiveLocale": effective_locale,
             "artShift": rt.art_shift,
             "artShiftY": rt.art_shift_y,
             "dockSide": rt.dock_side,
-            "modelActivity": rt.model_activity.snapshot(now),
+            "agyNoticeOwner": agy_notice_owner,
+            "claimedNoticeIds": claimed_notice_ids,
+            "modelActivity": model_activity_snap,
             "quotaWindows": quota_windows,
             "quotaForecast": if rt.demo_quota || manual_pct.is_some() || rt.settings["manualQuota"] == true {
                 Value::Null
@@ -1163,6 +1422,7 @@ impl SharedApp {
             "hostDiagnostic": rt.host_diagnostic.clone(),
             "characterPacks": char_packs,
             "wallpapers": wall_list,
+            "onlineInstalls": rt.settings_path.parent().map(crate::online::list_trusted_installs).unwrap_or_else(|| json!({})),
             "artVersion": rt.art_version,
             "displayScale": rt.display_scale,
             "visibility": {
@@ -1174,6 +1434,13 @@ impl SharedApp {
                 "nativeAttached": rt.native_attached,
                 "withinHost": rt.host_area.is_some()
             },
+            "runtime": {
+                "gpuMode": rt.gpu_mode,
+                "softwareCompositing": matches!(
+                    rt.gpu_mode.as_str(),
+                    "low-mem" | "low-mem-sw" | "disable-gpu" | "disable-gpu-compositing"
+                )
+            },
             "ledger": rt.ledger.get_snapshot(now as i64, manual_pct),
             "source": rt.source_status.to_json(),
             "presets": self.audio_catalog.preset_list_json()
@@ -1181,8 +1448,16 @@ impl SharedApp {
     }
 
     pub fn build_companion_state_payload(&self, include_agy_quota: bool) -> Value {
-        let rt = self.runtime.lock().unwrap();
+        let mut rt = self.runtime.lock().unwrap();
         let now = now_ms();
+        let agy_notice_owner = resolve_agy_notice_owner(&rt);
+        let model_activity_snap = rt.model_activity.snapshot(now);
+        if agy_notice_owner == "none" {
+            if let Some(eid) = canonical_notice_event_id(&model_activity_snap, now) {
+                rt.notice_claims.insert(eid, "muted");
+            }
+        }
+        let claimed_notice_ids = rt.notice_claims.ids();
         let ds = &rt.dream_skin;
         let settings = &rt.settings;
 
@@ -1259,7 +1534,11 @@ impl SharedApp {
         desktop.insert("easterEggs".into(), json!(settings.get("easterEggs").and_then(|v| v.as_bool()).unwrap_or(true)));
         desktop.insert("clickCatAction".into(), settings.get("clickCatAction").cloned().unwrap_or_else(|| json!("talk")));
         desktop.insert("honorific".into(), honorific);
-        desktop.insert("modelActivity".into(), rt.model_activity.snapshot(now));
+        // Route AGY approval/error notifications dynamically so desktop and web never double-alert
+        // and users who disable proactive bubbles stay quiet on both ends.
+        desktop.insert("agyNoticeOwner".into(), json!(agy_notice_owner));
+        desktop.insert("claimedNoticeIds".into(), json!(claimed_notice_ids));
+        desktop.insert("modelActivity".into(), model_activity_snap);
         desktop.insert("themePreset".into(), json!(ds.get("themePreset").and_then(|v| v.as_str()).unwrap_or("violet")));
         desktop.insert("chatAppearance".into(), json!({
             "tint": chat_tint,
@@ -1314,6 +1593,12 @@ impl SharedApp {
                 q.get("weekly").cloned().unwrap_or(Value::Null)
             };
             desktop.insert("agyQuota".into(), json!({
+                "manual": manual,
+                "online": q.get("online").and_then(Value::as_bool).unwrap_or(false),
+                "stale": q.get("stale").and_then(Value::as_bool).unwrap_or(false),
+                "cached": q.get("cached").and_then(Value::as_bool).unwrap_or(false),
+                "fetchedAt": q.get("fetchedAt").and_then(Value::as_u64),
+                "observedAt": q.get("observedAt").and_then(Value::as_u64),
                 "fiveHour": five_hour,
                 "weekly": weekly,
                 "fiveHourReset": if manual { json!("") } else { q.get("fiveHourReset").cloned().unwrap_or_else(|| json!("")) },
@@ -1609,7 +1894,10 @@ fn load_or_seed_settings(
             }
         }
     }
-    let defaults = sanitize_settings(&default_settings());
+    let mut seeded = default_settings();
+    let initial_locale = detect_installer_or_system_locale(!skip_home_seed);
+    seeded.insert("dialogueLocale".into(), json!(initial_locale));
+    let defaults = sanitize_settings(&seeded);
     let _ = atomic_write_json(settings_path, &defaults);
     defaults
 }
@@ -1627,6 +1915,28 @@ mod tests {
             assert_eq!(dialogue_for(requested)["locale"], expected);
         }
         assert_eq!(default_settings()["dialogueLocale"], "zh-CN");
+    }
+
+    #[test]
+    fn ui_locale_auto_detection_and_manual_override_work() {
+        assert_eq!(normalize_locale_tag("zh-CN"), "zh-CN");
+        assert_eq!(normalize_locale_tag("zh-Hans-CN"), "zh-CN");
+        assert_eq!(normalize_locale_tag("zh_TW.UTF-8"), "zh-CN");
+        assert_eq!(normalize_locale_tag("en-US"), "en-US");
+        assert_eq!(normalize_locale_tag("ja-JP"), "en-US");
+        assert_eq!(normalize_locale_tag(""), "en-US");
+
+        assert_eq!(resolve_effective_locale(Some("auto"), "zh-CN"), "zh-CN");
+        assert_eq!(resolve_effective_locale(Some("auto"), "en-US"), "en-US");
+        assert_eq!(resolve_effective_locale(Some("en-US"), "zh-CN"), "en-US");
+        assert_eq!(resolve_effective_locale(Some("zh-CN"), "en-US"), "zh-CN");
+        assert_eq!(resolve_effective_locale(None, "en-US"), "en-US");
+
+        assert_eq!(default_settings()["uiLocale"], "auto");
+        for (req, exp) in [("auto", "auto"), ("zh-CN", "zh-CN"), ("en-US", "en-US"), ("fr-FR", "auto")] {
+            let raw = json!({"uiLocale": req});
+            assert_eq!(sanitize_settings(raw.as_object().unwrap())["uiLocale"], exp);
+        }
     }
 
     #[test]
@@ -1672,6 +1982,41 @@ mod tests {
         assert_eq!(s2["sideQuotaOpacity"], 40);
         assert_eq!(s2["seenCatalogIds"], json!(["pack-1", "pack-2"]));
         assert_eq!(s2["dismissedUpdateVersion"], "0.8.0");
+    }
+
+    #[test]
+    fn companion_quota_metadata_respects_opt_out() {
+        let dir = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+        let state = SharedApp::new(dir.join("data"), dir.join("skin"), dir.join("wv2"),
+            None, false, "low-mem".into(), String::new(), false, true, None, vec![]);
+        {
+            let mut rt = state.runtime.lock().unwrap();
+            rt.window_visible = true;
+            rt.host_quota = json!({
+                "fiveHour": 0, "weekly": 47, "online": false, "stale": true, "observedAt": 12345
+            });
+        }
+        let shown = state.build_companion_state_payload(true);
+        assert_eq!(shown["desktop"]["agyNoticeOwner"], "desktop");
+        let q = &shown["desktop"]["agyQuota"];
+        assert_eq!(q["observedAt"], 12345);
+        assert_eq!(q["online"], false);
+        assert_eq!(q["stale"], true);
+        assert_eq!(q["fiveHour"], 0);
+        assert!(state.build_companion_state_payload(false)["desktop"].get("agyQuota").is_none());
+
+        state.runtime.lock().unwrap().settings.insert("desktopPresentation".into(), json!("mini-dock"));
+        assert_eq!(state.build_companion_state_payload(false)["desktop"]["agyNoticeOwner"], "web");
+
+        state.runtime.lock().unwrap().settings.insert("desktopPresentation".into(), json!("pet"));
+        state.runtime.lock().unwrap().window_visible = false;
+        assert_eq!(state.build_companion_state_payload(false)["desktop"]["agyNoticeOwner"], "web");
+
+        state.runtime.lock().unwrap().window_visible = true;
+        state.runtime.lock().unwrap().settings.insert("bubbleOn".into(), json!(false));
+        assert_eq!(state.build_companion_state_payload(false)["desktop"]["agyNoticeOwner"], "none");
+
+        fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

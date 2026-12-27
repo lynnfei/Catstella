@@ -12,9 +12,13 @@
   const SNAP_TICKS = [1, 5, 10, 15, 30, 45, 60];
   const THEME_NAMES = {
     violet: "星语紫",
-    pink: "霓音粉",
+    pink: "樱雾粉",
     ocean: "晴空蓝",
-    onyx: "夜幕黑"
+    onyx: "黑曜石墨",
+    nord: "极地 Nord",
+    gruvbox: "暖炭 Gruvbox",
+    tokyo: "东京霓虹",
+    forest: "森语苔绿"
   };
 
   let data = await api.get();
@@ -168,10 +172,13 @@
     const wq = data?.webCompanion?.quota || null;
     const manual = s.manualQuota === true;
 
-    const agy5 = manual ? s.manualPercent : gData?.fiveHour;
-    const agy1 = manual ? s.manualWeeklyPercent : gData?.weekly;
-    const web5 = wq && typeof wq.fiveHourUsedPct === "number" ? Math.max(0, 100 - wq.fiveHourUsedPct) : null;
-    const web1 = wq && typeof wq.weeklyUsedPct === "number" ? Math.max(0, 100 - wq.weeklyUsedPct) : null;
+    const oldHost = q.online === false || q.stale === true;
+    const agy5 = manual ? s.manualPercent : oldHost ? null : gData?.fiveHour;
+    const agy1 = manual ? s.manualWeeklyPercent : oldHost ? null : gData?.weekly;
+    const remaining = (value, used) => !data?.webCompanion?.online ? null :
+      Number.isFinite(value) ? value : Number.isFinite(used) ? Math.max(0, 100 - used) : null;
+    const web5 = remaining(wq?.fiveHourRemainingPct, wq?.fiveHourUsedPct);
+    const web1 = remaining(wq?.weeklyRemainingPct, wq?.weeklyUsedPct);
 
     const metrics = window.CatstellaSideQuota.resolveSideQuotaMetrics(data);
     return {
@@ -179,10 +186,10 @@
       raw5: metrics.fiveHour, raw1: metrics.weekly,
       isOrch: metrics.orchestrator,
       modelLabel: metrics.modelLabel,
-      cg5: q.claudeGpt?.fiveHour,
-      cg1: q.claudeGpt?.weekly,
-      g5Reset: gData?.fiveHourReset || "",
-      g1Reset: gData?.weeklyReset || "",
+      cg5: oldHost ? null : q.claudeGpt?.fiveHour,
+      cg1: oldHost ? null : q.claudeGpt?.weekly,
+      g5Reset: manual ? "" : gData?.fiveHourReset || "",
+      g1Reset: manual ? "" : gData?.weeklyReset || "",
       cg5Reset: q.claudeGpt?.fiveHourReset || "",
       cg1Reset: q.claudeGpt?.weeklyReset || ""
     };
@@ -258,7 +265,9 @@
     const g = $(`.pillrow[data-group="${groupName}"]`);
     if (!g) return;
     g.querySelectorAll(".pill").forEach((btn) => {
-      btn.classList.toggle("on", btn.dataset.val === String(val));
+      const selected = btn.dataset.val === String(val);
+      btn.classList.toggle("on", selected);
+      if (groupName === "lang") btn.setAttribute("aria-pressed", String(selected));
     });
   }
 
@@ -278,11 +287,12 @@
     const bgImg = $("#hudWallBg");
     if (bgImg && wall?.preview) {
       if (bgImg.getAttribute("src") !== wall.preview) bgImg.src = wall.preview;
-      const op = Number.isFinite(Number(ds.opacity)) ? Number(ds.opacity) : 22;
-      const scrim = Number.isFinite(Number(ds.scrim)) ? Number(ds.scrim) : 25;
-      bgImg.style.opacity = ds.enabled === false ? "0" : String(Math.max(0.12, Math.min(0.60, (op / 100) + 0.14)));
+      const op = Number.isFinite(Number(ds.opacity)) ? Number(ds.opacity) : 72;
+      const scrim = Number.isFinite(Number(ds.scrim)) ? Number(ds.scrim) : 6;
+      const hideBg = resolveSkinMode() === "host" || op <= 0;
+      bgImg.style.opacity = hideBg ? "0" : String(Math.max(0.10, Math.min(0.76, (op / 100) * (1 - (scrim / 100) * 0.65) + 0.08)));
       if ($("#hudWallScrim")) {
-        $("#hudWallScrim").style.opacity = String(Math.max(0.35, 0.82 - (op / 200) + (scrim / 200)));
+        $("#hudWallScrim").style.opacity = String(Math.max(0.28, 0.78 - (op / 220) + (scrim / 160)));
       }
     }
 
@@ -347,8 +357,9 @@
     if ($("#hName")) $("#hName").title = $("#hName").textContent = activePack?.name || skinShort;
     const fmtPct = (v) => (typeof v === "number" && Number.isFinite(v) ? `${Math.round(v)}<em>%</em>` : "—");
     const hostPool = window.CatstellaSideQuota.resolveHostQuotaPool(data.quotaWindows);
-    if ($("#hAgy5")) $("#hAgy5").innerHTML = fmtPct(s.manualQuota ? s.manualPercent : hostPool.fiveHour);
-    if ($("#hAgy1")) $("#hAgy1").innerHTML = fmtPct(s.manualQuota ? s.manualWeeklyPercent : hostPool.weekly);
+    const expired = data.quotaWindows?.online === false || data.quotaWindows?.stale;
+    if ($("#hAgy5")) $("#hAgy5").innerHTML = fmtPct(s.manualQuota ? s.manualPercent : expired ? null : hostPool.fiveHour);
+    if ($("#hAgy1")) $("#hAgy1").innerHTML = fmtPct(s.manualQuota ? s.manualWeeklyPercent : expired ? null : hostPool.weekly);
     if ($("#hWeb5")) $("#hWeb5").innerHTML = fmtPct(qp.web5);
     if ($("#hModel")) $("#hModel").title = $("#hModel").textContent = qp.modelLabel;
   }
@@ -368,6 +379,7 @@
     syncSwitchState($("#reducedMotion"), s.reducedMotion === true);
     syncSwitchState($("#clickThrough"), s.clickThrough === true);
 
+    setGroupActive("uiLocale", s.uiLocale || "auto");
     setGroupActive("dialogueLocale", s.dialogueLocale || "zh-CN");
     setGroupActive("hon", s.userHonorificMode || "none");
     if ($("#custom-hon-row")) $("#custom-hon-row").hidden = (s.userHonorificMode || "none") !== "custom";
@@ -432,9 +444,13 @@
   }
 
   function renderSkinPage() {
-    if (renderedThemeActive !== (data.thirdPartyActive || "")) renderLocalThemes();
-    updateAgyModeBadge();
-    if (!agyNativeLoaded) void refreshAgyNativeThemes();
+    const themeSig = (data.thirdPartyActive || "") + "|" + (data.skinStatus?.nativePreset || "") + "|" + (data.skinStatus?.nativePresetId || "") + "|" + (data.skinStatus?.reason || "") + "|" + (data.skinStatus?.nativeMode || "");
+    if (renderedThemeActive !== themeSig) {
+      renderAgyNativeThemes();
+    } else {
+      updateAgyModeBadge();
+    }
+    if (!agyNativeLoaded) void refreshLocalThemes(true);
     const s = data.settings || {};
     const ds = data.dreamSkin || {};
     const walls = data.wallpapers || [];
@@ -466,8 +482,10 @@
         $$("#walls .wall").forEach((btn) => {
           btn.onclick = () => {
             const wall = data.wallpapers.find((item) => item.id === btn.dataset.wid);
-            if (wall) void save({ dreamSkin: { wallpaperId: wall.id, wallpaperFile: wall.filePath || "" } },
-              "已切换壁纸「" + btn.title + "」");
+            if (wall) {
+              void save({ dreamSkin: { wallpaperId: wall.id, wallpaperFile: wall.filePath || "" } },
+                "已切换壁纸「" + btn.title + "」").then(() => scheduleNativeThemeAutoSync());
+            }
           };
         });
       }
@@ -491,11 +509,11 @@
       foldWalls();
     }
 
-    const op = Number.isFinite(Number(ds.opacity)) ? Number(ds.opacity) : 55;
-    const scrim = Number.isFinite(Number(ds.scrim)) ? Number(ds.scrim) : 12;
+    const op = Number.isFinite(Number(ds.opacity)) ? Number(ds.opacity) : 72;
+    const scrim = Number.isFinite(Number(ds.scrim)) ? Number(ds.scrim) : 6;
     const iv = Number.isFinite(Number(ds.slideshowIntervalMinutes)) ? Number(ds.slideshowIntervalMinutes) : 5;
 
-    if ($("#op") && document.activeElement !== $("#op")) {
+    if ($("#op") && ![$("#op"),$("#nativeWall")].includes(document.activeElement)) {
       $("#op").value = String(op);
       syncSliderVisual($("#op"), (v) => `${Math.round(v)}%`);
     }
@@ -512,8 +530,8 @@
     $$("#ivTicks button").forEach((b) => b.classList.toggle("on", Number(b.dataset.v) === Math.round(iv)));
 
     syncSwitchState($("#slideshow"), ds.slideshow !== false);
-    syncSwitchState($("#glassMode"), ds.outputMode === "glass");
-    syncSwitchState($("#dreamEnabled"), ds.enabled === true);
+    syncSwitchState($("#agyFollowNative"), ds.followNativePreset !== false);
+    syncSwitchState($("#smartLight"), ds.smartLight === true || ds.liveThemeLight === true);
 
     const palette = ds.themePreset || "violet";
     setGroupActive("theme", palette);
@@ -521,10 +539,13 @@
     if ($("#atelier-wall-img") && curWall?.preview) {
       $("#atelier-wall-img").src = curWall.preview;
     }
+
     const box = $("#atelier-preview");
+    const isGlass = ds.outputMode === "glass";
     const tint = /^#[0-9a-f]{6}$/i.test(ds.chatTint || "") ? ds.chatTint : "#181224";
     const chatOp = Number.isFinite(Number(ds.chatOpacity)) ? Number(ds.chatOpacity) : 88;
-    const replyOp = Number.isFinite(Number(ds.replyOpacity)) ? Number(ds.replyOpacity) : (ds.outputMode === "glass" ? 22 : 0);
+    const rawReplyOp = Number.isFinite(Number(ds.replyOpacity)) ? Number(ds.replyOpacity) : (isGlass ? 22 : 0);
+    const effectiveReplyOp = isGlass ? rawReplyOp : 0;
     if (box) {
       box.dataset.palette = palette;
       box.style.setProperty("--at-op", String(op / 100));
@@ -532,17 +553,24 @@
       const rgb = [1, 3, 5].map((i) => parseInt(tint.slice(i, i + 2), 16)).join(",");
       box.style.setProperty("--at-rgb", rgb);
       box.style.setProperty("--at-chat-op", String(chatOp / 100));
-      box.style.setProperty("--at-reply-op", String(replyOp / 100));
+      box.style.setProperty("--at-reply-op", String(effectiveReplyOp / 100));
     }
+    syncVeilControls();
     if ($("#chatTint") && document.activeElement !== $("#chatTint")) $("#chatTint").value = tint;
     if ($("#chatOp") && document.activeElement !== $("#chatOp")) {
       $("#chatOp").value = String(chatOp);
       syncSliderVisual($("#chatOp"), (v) => `${Math.round(v)}%`);
     }
-    if ($("#replyOp") && document.activeElement !== $("#replyOp")) {
-      $("#replyOp").value = String(replyOp);
-      syncSliderVisual($("#replyOp"), (v) => `${Math.round(v)}%`);
+    if ($("#replyOp")) {
+      const replyDisabled = resolveSkinMode() !== "cdp" || !isGlass;
+      $("#replyOp").disabled = replyDisabled;
+      $("#replyOpWrap")?.classList.toggle("is-disabled", replyDisabled);
+      if (document.activeElement !== $("#replyOp")) {
+        $("#replyOp").value = String(rawReplyOp);
+        syncSliderVisual($("#replyOp"), (v) => (!replyDisabled ? `${Math.round(v)}%` : "0% (玻璃关闭)"));
+      }
     }
+    syncSkinModeControls();
 
     const customList = $("#custom-theme-list");
     if (customList) {
@@ -562,12 +590,12 @@
               bubbleOpacity: item.bubbleOpacity ?? 98,
               dreamSkin: {
                 themePreset: item.palette || "violet",
-                opacity: item.opacity ?? 55,
+                opacity: item.opacity ?? 72,
                 chatTint: item.chatTint || "",
                 chatOpacity: item.chatOpacity ?? null,
                 replyOpacity: item.replyOpacity ?? null
               }
-            }, `已应用主题「${item.name}」`);
+            }, `已应用主题「${item.name}」`).then(() => scheduleNativeThemeAutoSync());
           };
         });
         customList.querySelectorAll("[data-del-ct]").forEach((b) => {
@@ -716,10 +744,14 @@
     renderQuotaForecast();
     const s = data.settings || {};
     const qp = resolveQuotaPair();
+    const time = ts => Number.isFinite(ts) && ts > 0 && ts <= Date.now() + 60_000
+      ? new Date(ts).toLocaleString(window.CatstellaI18n?.getLocale() || "zh-CN", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" }) : "未知";
     const fmt = (v, rst) => {
       if (typeof v !== "number" || !Number.isFinite(v)) return "—";
       const pct = `${Math.round(v)}%`;
-      return rst ? `${pct} (${rst})` : pct;
+      const resetAt = typeof rst === "string" && /^\d{4}-\d{2}-\d{2}T/.test(rst) ? Date.parse(rst) : NaN;
+      const hint = Number.isFinite(resetAt) ? time(resetAt) + " 重置" : rst;
+      return hint ? pct + " · " + hint : pct;
     };
 
     if ($("#ms-agy5")) $("#ms-agy5").textContent = typeof qp.agy5 === "number" ? `${Math.round(qp.agy5)}%` : "—";
@@ -732,15 +764,23 @@
     if ($("#q-gem-1w")) $("#q-gem-1w").textContent = fmt(qp.agy1, qp.g1Reset);
     if ($("#q-cg-5h")) $("#q-cg-5h").textContent = fmt(qp.cg5, qp.cg5Reset);
     if ($("#q-cg-1w")) $("#q-cg-1w").textContent = fmt(qp.cg1, qp.cg1Reset);
-    if ($("#q-web-meta")) {
-      const wc = data.webCompanion || {};
-      $("#q-web-meta").textContent = wc.online
-        ? (typeof qp.web5 === "number" ? `在线 · 5h 余 ${Math.round(qp.web5)}%` : "在线已连接")
-        : "未连接";
-    }
+    const q = data.quotaWindows || {};
+    const wc = data.webCompanion || {};
+    const w = wc.quota || {};
+    const agyStatus = q.online === false ? "已断连" : q.stale ? "读数已过期" :
+      q.cached ? "上次读数" : q.online ? "宿主读数" : "等待连接";
+    $("#q-agy-meta").textContent = (s.manualQuota ? "Gemini 手动记录 · " : "") +
+      agyStatus + (q.fetchedAt ? " · 更新 " + time(q.fetchedAt) : " · 采样 " + time(q.observedAt));
+    const webStatus = !wc.online ? "已断连" : w.displaySource === "estimate" ? "5 小时为会话估算" :
+      w.displaySource === "official" ? "网页读数" : "等待读数";
+    const times = time(w.fiveSampleAt) === time(w.weekSampleAt) ? "更新 " + time(w.fiveSampleAt) :
+      "5 小时更新 " + time(w.fiveSampleAt) + " · 周更新 " + time(w.weekSampleAt);
+    $("#q-web-meta").textContent = webStatus + " · " + times;
+    $("#q-web-5h").textContent = fmt(qp.web5, w.resetHint);
+    $("#q-web-1w").textContent = fmt(qp.web1, w.weeklyResetHint);
     if ($("#q-today-tokens")) {
       const total = data?.ledger?.todayTokens?.total;
-      $("#q-today-tokens").textContent = typeof total === "number" ? total.toLocaleString() : "—";
+      $("#q-today-tokens").textContent = typeof total === "number" ? total.toLocaleString(window.CatstellaI18n?.getLocale() || "zh-CN") : "—";
     }
 
     syncSwitchState($("#sqOn"), s.sideQuotaEnabled !== false);
@@ -785,7 +825,6 @@
     const ds = data.dreamSkin || {};
     const diag = data.hostDiagnostic || {};
     const skin = data.skinStatus || {};
-    const l10n = data.localizationStatus || {};
     const q = data.quotaWindows || {};
 
     const connected = Boolean(skin.connected || diag.connected || q.online);
@@ -794,9 +833,14 @@
     if ($("#host-status-txt")) {
       if (connected) {
         const portTxt = diag.port ? ` (端口 ${diag.port})` : "";
-        const skinTxt = skin.applied ? "皮肤已应用" : (ds.enabled === true ? "等待注入皮肤" : "皮肤未启用");
-        const l10nTxt = l10n.applied ? " · 中文汉化在线" : "";
-        $("#host-status-txt").textContent = `🟢 已连接${portTxt} · ${skinTxt}${l10nTxt}`;
+        const skinTxt = skin.externalVisualConflict
+          ? "已退让外部壁纸冲突（AGY Console）"
+          : skin.reason === "native-preset-follow"
+            ? "已避让原生 Preset" + (skin.nativePreset ? `「${skin.nativePreset}」` : "") + "，切回 Default 自动恢复"
+            : skin.applied
+              ? "皮肤已应用"
+              : (ds.enabled === true ? "等待注入皮肤" : "皮肤未启用");
+        $("#host-status-txt").textContent = `🟢 已连接${portTxt} · ${skinTxt}`;
       } else if (cdpDisabled) {
         $("#host-status-txt").textContent = "⚠️ 检测到 Antigravity 运行但未开调试端口 — 请点击下方“配置快捷方式”并重启 Antigravity";
       } else if (diag.running) {
@@ -809,7 +853,6 @@
     if ($("#btnCfgShortcut")) {
       $("#btnCfgShortcut").textContent = diag.shortcutsConfigured ? "✓ 快捷方式已配置" : "配置快捷方式";
     }
-    setGroupActive("lang", ds.uiLanguage === "zh-CN" ? "zh-CN" : "en");
 
     syncSwitchState($("#startupHostLink"), startup.hostLink === true);
     syncSwitchState($("#startupAutoStart"), startup.autoStart === true);
@@ -831,10 +874,15 @@
   }
 
   function isStoreItemInstalled(item) {
+    const ledger = data?.onlineInstalls;
+    const hasLedger = ledger && typeof ledger === "object";
+    const key = `${item.kind}:online-${item.id}`;
     if (item.kind === "wallpaper") {
+      if (hasLedger) return Boolean(ledger[key]) && (data.wallpapers || []).some((w) => w.id === "online-" + item.id);
       return (data.wallpapers || []).some((w) => w.id === item.id || w.id === "online-" + item.id);
     }
     if (item.kind === "character") {
+      if (hasLedger) return Boolean(ledger[key]) && (data.characterPacks || []).some((p) => p.id === "online-" + item.id);
       return (data.characterPacks || []).some((p) => p.id === item.id || p.id === "online-" + item.id);
     }
     return false;
@@ -1036,7 +1084,7 @@
     if ($("#dot-store")) $("#dot-store").hidden = newCatalogIds.size === 0;
     if (!bar) return;
 
-    const sig = JSON.stringify([showUpdate ? updateNotice.latest : "", newCount, updateAutoState, updateAutoVer, updateAutoMsg]);
+    const sig = JSON.stringify([showUpdate ? updateNotice.latest : "", showUpdate && updateNotice.autoInstallSupported === true, newCount, updateAutoState, updateAutoVer, updateAutoMsg]);
     if (bar.dataset.sig === sig) return;
     bar.dataset.sig = sig;
 
@@ -1052,12 +1100,13 @@
       const subText = updateAutoMsg
         ? esc(updateAutoMsg)
         : `当前运行 v${esc(updateNotice.current || "")}`;
+      const allowAuto = updateNotice.autoInstallSupported === true;
       pieces.push(`
         <div class="hud-notice-item">
-          <div><strong>✨ 发现新版本 v${esc(updateNotice.latest)}</strong><span>${subText}</span></div>
+          <div><strong>✨ 发现新版本 v${esc(updateNotice.latest)}</strong><span>${allowAuto ? subText : "未配置可信发布签名，请通过 Release 页面手动下载校验"}</span></div>
           <div class="pillrow">
-            <button type="button" class="pill on" data-notice-auto-update ${autoBusy ? "disabled" : ""}>${autoLabel}</button>
-            <button type="button" class="pill" data-notice-download>Release 页面 ↗</button>
+            ${allowAuto ? `<button type="button" class="pill on" data-notice-auto-update ${autoBusy ? "disabled" : ""}>${autoLabel}</button>` : ""}
+            <button type="button" class="pill ${allowAuto ? "" : "on"}" data-notice-download>Release 页面 ↗</button>
             <button type="button" class="pill" data-notice-dismiss-upd>忽略此版</button>
           </div>
         </div>`);
@@ -1094,7 +1143,7 @@
         return;
       }
       updateAutoState = "downloading";
-      updateAutoMsg = "正在从 GitHub 下载安装包并校验 SHA-256…";
+      updateAutoMsg = "正在从 GitHub 下载安装包并校验 Ed25519 签名与 SHA-256…";
       renderNoticeBar();
       const prep = await api.online("prepare-update").catch(() => null);
       if (prep?.ok && prep.status === "ready") {
@@ -1103,11 +1152,15 @@
         if (updateNotice?.latest === ver && updateAutoVer !== ver) {
           updateNotice = { ...updateNotice, latest: updateAutoVer };
         }
-        updateAutoMsg = `v${updateAutoVer} SHA-256 校验通过，点击即可静默升级`;
+        updateAutoMsg = `v${updateAutoVer} 签名与 SHA-256 校验通过，点击即可静默升级`;
       } else {
         updateAutoState = "error";
         const errMap = {
           "unsupported-platform": "当前平台请点右侧 Release 页面手动下载",
+          "unverified-publisher": "当前版本未启用受信任签名公钥，请手动下载",
+          "signature-missing": "发布清单缺少 Ed25519 签名，已拒绝自动更新",
+          "signature-invalid": "Ed25519 签名验证未通过，已自动拦截并清理",
+          "downgrade-or-invalid": "版本校验未通过（禁止降级）",
           "sha256-mismatch": "SHA-256 校验未通过，已自动丢弃缓存",
           "connection": "下载超时或网络异常，请稍后重试",
           "checksum-unavailable": "校验清单下载失败（请检查网络/代理）",
@@ -1155,7 +1208,10 @@
     const entries = groupStoreEntries(catalogItems);
     const entryById = new Map(entries.map((e) => [e.id, e]));
 
-    const featured = entries.find((x) => x.kind === "wallpaper") || entries[0];
+    const featured = entries.find((x) => x.id === "moriyama-catgirl-pack")
+      || entries.find((x) => x.kind === "wallpaper" && x.isPack)
+      || entries.find((x) => x.kind === "wallpaper")
+      || entries[0];
     const heroSignature = JSON.stringify(featured ? [featured.id, featured.title, featured.description, featured.preview, featured.capabilities, featured.frames.length] : null);
     if (featured && storeHeroSignature !== heroSignature) {
       if ($("#storeHeroTitle")) $("#storeHeroTitle").textContent = featured.title || "精选资产";
@@ -1298,7 +1354,7 @@
       say(doneMsg);
       if ($("#dlgStatus") && $("#storeDlg")?.open) $("#dlgStatus").textContent = doneMsg;
     } else {
-      const errMsg = res?.reason === "connection" ? "连接 GitHub 失败，请检查网络或代理" : "应用失败，请稍后重试";
+      const errMsg = res?.message || (res?.reason === "connection" ? "连接 GitHub 失败，请检查网络或代理" : "应用失败，请稍后重试");
       say(errMsg);
       if ($("#dlgStatus") && $("#storeDlg")?.open) $("#dlgStatus").textContent = errMsg;
     }
@@ -1317,7 +1373,7 @@
       if ($("#dlgStatus") && $("#storeDlg")?.open) $("#dlgStatus").textContent = progMsg;
       const res = await api.online("download", frame.id);
       if (!res?.ok) {
-        const errMsg = res?.reason === "connection" ? "连接 GitHub 失败，请检查网络或代理" : `安装失败（已完成 ${done}/${missing.length}）`;
+        const errMsg = res?.message || (res?.reason === "connection" ? "连接 GitHub 失败，请检查网络或代理" : `安装失败（已完成 ${done}/${missing.length}）`);
         say(errMsg);
         if ($("#dlgStatus") && $("#storeDlg")?.open) $("#dlgStatus").textContent = errMsg;
         data = await api.get() || data;
@@ -1328,7 +1384,15 @@
     }
     const st = getEntryInstallState(entry);
     if (!st.active && entry.frames[0]) {
-      await api.online("install", entry.frames[0].id);
+      const applied = await api.online("install", entry.frames[0].id);
+      if (!applied?.ok) {
+        const errMsg = applied?.message || "安装完成但应用失败，请稍后重试";
+        say(errMsg);
+        if ($("#dlgStatus") && $("#storeDlg")?.open) $("#dlgStatus").textContent = errMsg;
+        data = await api.get() || data;
+        render();
+        return;
+      }
     }
     data = await api.get() || data;
     render();
@@ -1387,7 +1451,7 @@
         const curWall = selectedWallpaper();
         const wallSrc = curWall?.preview || "";
         const curPalette = data?.dreamSkin?.themePreset || "violet";
-        const curOpacity = Number.isFinite(Number(data?.dreamSkin?.opacity)) ? Number(data.dreamSkin.opacity) : 55;
+        const curOpacity = Number.isFinite(Number(data?.dreamSkin?.opacity)) ? Number(data.dreamSkin.opacity) : 72;
         media.innerHTML = `
           <div class="dlg-theme-compare">
             <div class="dlg-compare-pane" data-palette="${esc(curPalette)}" style="--cmp-op:${(curOpacity / 100).toFixed(2)}">
@@ -1489,8 +1553,8 @@
     const isTheme = entry.kind === "theme";
     const themeSpec = isTheme ? resolveThemeSpec(item) : null;
     const curPalette = data?.dreamSkin?.themePreset || "violet";
-    const curOp = Number.isFinite(Number(data?.dreamSkin?.opacity)) ? Number(data.dreamSkin.opacity) : 55;
-    const curScrim = Number.isFinite(Number(data?.dreamSkin?.scrim)) ? Number(data.dreamSkin.scrim) : 25;
+    const curOp = Number.isFinite(Number(data?.dreamSkin?.opacity)) ? Number(data.dreamSkin.opacity) : 72;
+    const curScrim = Number.isFinite(Number(data?.dreamSkin?.scrim)) ? Number(data.dreamSkin.scrim) : 6;
 
     const activePalette = isTheme ? (immCompareCurrent ? curPalette : themeSpec.palette) : curPalette;
     const defaultOp = isTheme ? (immCompareCurrent ? curOp : themeSpec.opacity) : 100;
@@ -1577,7 +1641,25 @@
     else if (page === "store") renderStore();
   }
 
+  let lastSyncedHostMode = "";
+  let modeSyncLockUntil = 0;
+
+  function syncHudModeFromHost() {
+    const skin = data?.skinStatus || {};
+    if (!skin.connected) return;
+    const hostMode = skin.nativeMode === "dark" || skin.nativeMode === "light" ? skin.nativeMode : "";
+    if (!hostMode || hostMode === lastSyncedHostMode) return;
+    if (Date.now() < modeSyncLockUntil) return;
+    lastSyncedHostMode = hostMode;
+    if (document.documentElement.dataset.mode !== hostMode) {
+      document.documentElement.dataset.mode = hostMode;
+      try { localStorage.setItem(MODE_KEY, hostMode); } catch {}
+    }
+  }
+
   function render() {
+    window.CatstellaI18n?.applySettingsLocale(data);
+    syncHudModeFromHost();
     document.documentElement.toggleAttribute("data-reduced-motion", data.settings?.reducedMotion === true);
     if (data.settings?.volume === 0) stopPreview();
     renderHudAndHeader();
@@ -1585,23 +1667,266 @@
     renderActivePage(activePage);
   }
 
+  // Read-only preview. The backend resolves the declared asset, never a path from the DOM.
+  // Decode a single frame and discard the original so animated themes stay still in the grid.
+  const thumbnails = new Map();
+  let thumbnailQueue = Promise.resolve();
+  let gallerySig = "";
+  const themeObserver = new IntersectionObserver(entries => {
+    for (const entry of entries) {
+      if (!entry.isIntersecting) continue;
+      themeObserver.unobserve(entry.target);
+      entry.target.loadArt?.();
+    }
+  }, { root: $("#main-scroll"), rootMargin: "100px" });
+
+  async function themeThumbnail(payload) {
+    const result = await api.host(payload.plugin ? "agy-theme-preview" : "themes-preview", payload);
+    const match = /^data:(image\/(?:png|jpeg|webp));base64,/.exec(result?.preview || "");
+    if (!match) return "";
+    const encoded = result.preview.slice(match[0].length);
+    const bytes = Uint8Array.fromBase64 ? Uint8Array.fromBase64(encoded) : Uint8Array.from(atob(encoded), c => c.charCodeAt(0));
+    const frame = await createImageBitmap(new Blob([bytes], { type: match[1] }));
+    try {
+      const canvas = document.createElement("canvas");
+      canvas.width = 576;
+      canvas.height = 360;
+      const scale = Math.max(canvas.width / frame.width, canvas.height / frame.height);
+      const w = frame.width * scale, h = frame.height * scale;
+      canvas.getContext("2d").drawImage(frame, (canvas.width - w) / 2, (canvas.height - h) / 2, w, h);
+      return canvas.toDataURL("image/webp", 0.84);
+    } finally { frame.close(); }
+  }
+
+  function paintThemeArt(node, theme, immediate = false) {
+    const valid = color => /^#(?:[\da-f]{3}|[\da-f]{6})$/i.test(color || "");
+    const light = theme.mode === "light";
+    node.style.setProperty("--theme-base", valid(theme.background) ? theme.background : light ? "#efeaf8" : "#242134");
+    node.style.setProperty("--theme-key", valid(theme.primary) ? theme.primary : light ? "#7550b7" : "#bda1ff");
+    const img = document.createElement("img");
+    img.alt = "";
+    img.hidden = true;
+    node.replaceChildren(img);
+    node.dataset.source = "配色示意";
+    if (theme.request?.plugin && theme.surfaces && !immediate) {
+      scene(node,theme,!theme.surfaces.includes("chat") && theme.surfaces.includes("home"));
+      node.style.setProperty("--scene-wall", String((theme.surfaces.includes("chat") ? theme.chat : theme.home)/100));
+      node.style.setProperty("--scene-alpha",String(theme.column/100));
+    }
+    if (!theme.request) return;
+    const key = JSON.stringify(theme.request);
+    node.loadArt = () => {
+      if (!thumbnails.has(key)) {
+        const task = thumbnailQueue.then(() => img.isConnected ? themeThumbnail(theme.request) : "").catch(() => "");
+        thumbnails.set(key, task);
+        thumbnailQueue = task.then(url => {
+          if (!url && thumbnails.get(key) === task) thumbnails.delete(key);
+        });
+        if (thumbnails.size > 24) thumbnails.delete(thumbnails.keys().next().value);
+      }
+      thumbnails.get(key).then(url => {
+        if (!img.isConnected || !url) return;
+        img.src = url;
+        img.hidden = false;
+        node.dataset.source = "壁纸预览";
+      });
+    };
+    if (immediate) node.loadArt();
+    else themeObserver.observe(node);
+  }
+
+  function colorHex(s, fallback) {
+    if (/^#[a-f0-9]{6}$/i.test(s)) return s;
+    return /^#[a-f0-9]{3}$/i.test(s) ? "#" + [...s.slice(1)].map(c => c+c).join("") : fallback;
+  }
+
+  // A small workbench mock, assembled solely from filtered colours and local rasters.
+  function scene(node, theme, home) {
+    const light = theme.mode === "light";
+    node.classList.add("simulated");
+    node.classList.toggle("home-view", home);
+    node.style.setProperty("--scene-ink", colorHex(theme.foreground, light ? "#241f30" : "#f8f6ff"));
+    node.style.setProperty("--scene-card", colorHex(theme.card, light ? "#ffffff" : "#292738"));
+    node.style.setProperty("--scene-side", colorHex(theme.sidebar, colorHex(theme.background,light?"#f0eff6":"#201e2a")));
+    const work = document.createElement("div");
+    work.className = "work-sample";
+    work.setAttribute("aria-hidden", "true");
+    work.innerHTML = '<div class="work-side"><b>✦</b> 新对话<i></i><i></i><i></i></div><div class="work-main"><div class="work-column"></div><div class="work-note">帮我整理今天的计划</div><div class="work-answer"><b>✦　</b>我们先从最重要的一件事开始。</div><div class="work-hello">✦　今天想做什么？</div><div class="work-prompt">输入消息 <b>↑</b></div></div>';
+    node.append(work);
+  }
+
+  const pins = new Set();
+  try {
+    const saved = JSON.parse(localStorage.getItem("catstella.themePins") || "[]");
+    if (Array.isArray(saved)) for (const id of saved) if (typeof id === "string") pins.add(id);
+  } catch {}
+  let previewSession = 0;
+  function openThemePreview(item) {
+    const dialog = $("#themePreview"), art = $("#themePreviewArt"), variants = $("#themeVariants");
+    const result = $("#editResult"), apply = $("#applyTheme"), pin = $("#pinTheme");
+    $("#themePreviewTitle").textContent = item.name;
+    const updatePin = () => {
+      pin.textContent = pins.has(item.key) ? "取消置顶" : "置顶";
+      pin.setAttribute("aria-pressed",String(pins.has(item.key)));
+    };
+    pin.onclick = () => {
+      if (pins.has(item.key)) pins.delete(item.key); else pins.add(item.key);
+      try { localStorage.setItem("catstella.themePins", JSON.stringify([...pins])); }
+      catch { result.textContent = "置顶仅本次有效"; }
+      updatePin();
+      renderThemeGallery(resolveActiveHostPreset());
+    };
+    updatePin();
+    dialog.onclose = () => { ++previewSession; };
+    const select = theme => {
+      const session = ++previewSession;
+      for (const button of variants.children) {
+        const active = button.variant === theme;
+        button.classList.toggle("on", active);
+        button.setAttribute("aria-pressed", String(active));
+      }
+      result.textContent = "";
+      const name = theme.label || theme.id;
+      $("#themePreviewHint").textContent = item.local ? "本地 CDP 主题仅预览图片，应用时会检查权限。"
+        : "「" + name + "」将通过调试连接打开反重力外观设置，切换到" +
+          (theme.mode === "light" ? "浅色" : "深色") + "并开启自动避让。原插件保持不变。";
+      $("#themeViews").hidden = !!item.local;
+      let frame = 0;
+      function show(home) {
+        const current = ++frame;
+        const slot = home ? "home" : "chat";
+        art.style.removeProperty("--scene-column");
+        art.classList.remove("simulated", "home-view");
+        const request = theme.request && theme.surfaces?.includes(slot) ? {...theme.request,slot} : null;
+        paintThemeArt(art, item.local ? theme : {...theme, request}, true);
+        if (item.local) return;
+        scene(art,theme,home);
+        art.style.setProperty("--scene-wall",String((theme[slot] ?? 100)/100));
+        art.style.setProperty("--scene-alpha",String(home ? 0 : (theme.column || 0)/100));
+        if (!home && theme.request && theme.surfaces?.includes("chatColumn")) {
+          themeThumbnail({...theme.request,slot:"chatColumn"}).then(url => {
+            if (url && current === frame && previewSession === session) art.style.setProperty("--scene-column",'url("' + url + '")');
+          }).catch(()=>{});
+        }
+        for (const [id,on] of [["viewHome",home],["viewChat",!home]]) {
+          $("#"+id).classList.toggle("on",on);
+          $("#"+id).setAttribute("aria-pressed",String(on));
+        }
+      }
+      $("#viewHome").onclick = () => show(true);
+      $("#viewChat").onclick = () => show(false);
+      show(!theme.surfaces?.includes("chat") && !!theme.surfaces?.includes("home"));
+      apply.disabled = !item.local && (!theme.request || !theme.revision);
+      apply.textContent = item.local ? "启用本地主题" : "应用预设";
+      apply.onclick = async () => {
+        if (item.local) { dialog.close(); selectLocalTheme(item.localTheme); return; }
+        apply.disabled = true;
+        clearTimeout(agyAutoSyncTimer);
+        result.textContent = "正在等待反重力确认…";
+        try {
+          const res = await api.host("agy-theme-apply", {plugin:theme.request.plugin,file:theme.file,revision:theme.revision});
+          if (!res?.ok) throw Error(res?.message || "未确认预设，请检查反重力外观设置");
+          data = await api.get() || data;
+          render();
+          if (previewSession === session) result.textContent = "反重力已选中「" + res.label + "」，已开启自动避让。";
+        } catch (err) {
+          if (previewSession === session) result.textContent = String(err?.message || err);
+        } finally {
+          if (previewSession === session) apply.disabled = false;
+        }
+      };
+    };
+    variants.replaceChildren(...item.variants.map(theme => {
+      const b = document.createElement("button");
+      b.className = "pill";
+      b.type = "button";
+      b.variant = theme;
+      b.textContent = item.local ? "本地 CDP" : (theme.label || theme.id) + (theme.mode === "light" ? " · 浅色" : " · 深色");
+      b.onclick = () => select(theme);
+      return b;
+    }));
+    select(item.cover);
+    dialog.showModal();
+  }
+
+  function renderThemeGallery(hostPreset) {
+    const plugins = agyNativeStatus?.otherThemePlugins || [];
+    const sig = JSON.stringify([plugins, agyNativeStatus?.managedThemes, localThemes, hostPreset, [...pins], data.thirdPartyActive, document.documentElement.dataset.mode]);
+    if (sig === gallerySig) return;
+    gallerySig = sig;
+    const items = [];
+    const current = hostPreset.active && hostPreset.name.toLowerCase();
+    for (const plugin of plugins) {
+      const variants = (plugin.themes || []).map(t => ({ ...t, request: t.file && { plugin: plugin.dir, file: t.file } }));
+      if (!variants.length) continue;
+      for (const t of variants) if (t.request && t.surfaces) t.request.slot = t.surfaces.includes("chat") ? "chat" : "home";
+      const live = current && !hostPreset.managed && variants.find(t =>
+        (!hostPreset.mode || t.mode === hostPreset.mode) && [t.label,t.id].some(s => s?.trim().toLowerCase() === current));
+      const cover = live || variants.find(t => t.mode === document.documentElement.dataset.mode) || variants[0];
+      items.push({ key:"plugin/"+plugin.dir, name: plugin.name || plugin.dir, variants, cover, live: !!live });
+    }
+    for (const theme of localThemes) {
+      if (theme.error) continue;
+      const cover = { request: { id: theme.id } };
+      items.push({ key:"local/"+theme.id, localTheme:theme, name: theme.name, local: true, live: !hostPreset.following && data.thirdPartyActive === theme.id, cover, variants: [cover] });
+    }
+    items.sort((a,b) => Number(pins.has(b.key)) - Number(pins.has(a.key)) || Number(b.live) - Number(a.live));
+    $("#themeCount").textContent = items.length + " 套";
+    $("#themeGalleryHint").textContent = items.length
+      ? "点击预览、置顶或应用。切换原生预设后，猫星会暂停自己的皮肤。"
+      : "尚未识别到第三方主题。安装插件或导入本地主题后重新扫描。";
+    themeObserver.disconnect();
+    const grid = $("#themeGallery");
+    const more = $("#themeMore");
+    const draw = expanded => {
+      more.hidden = items.length <= 4;
+      more.setAttribute("aria-expanded", String(expanded));
+      more.textContent = expanded ? "收起" : "查看全部 " + items.length + " 套";
+      themeObserver.disconnect();
+      grid.replaceChildren(...items.slice(0, expanded ? items.length : 4).map(item => {
+        const card = document.createElement("button");
+        card.type = "button";
+        card.className = "wall theme-tile" + (item.live ? " on" : "");
+        card.setAttribute("aria-haspopup", "dialog");
+        card.title = "预览 " + item.name;
+        const art = document.createElement("div");
+        art.className = "theme-art";
+        paintThemeArt(art, item.cover);
+        const label = document.createElement("span");
+        label.textContent = item.name;
+        const badge = document.createElement("small");
+        badge.textContent = item.live ? "使用中" : pins.has(item.key) ? "已置顶" : item.local ? "CDP" : item.variants.length + " 个预设";
+        card.append(art, badge, label);
+        card.onclick = () => openThemePreview(item);
+        return card;
+      }));
+    };
+    more.onclick = () => draw(more.getAttribute("aria-expanded") !== "true");
+    draw(more.getAttribute("aria-expanded") === "true" && items.length > 4);
+  }
+
   let localThemes = [];
   let renderedThemeActive;
   let themeRequest = 0;
   let pendingTheme;
-  const themeStatus = (message) => { $("#themesStatus").textContent = message; };
+  const themeStatus = (message, gallery = false) => {
+    $("#themesStatus").textContent = message;
+    $("#localThemeStatus").textContent = gallery ? "" : message;
+    $("#themesStatus").hidden = !gallery;
+  };
 
   function renderLocalThemes() {
     const active = data.thirdPartyActive || "";
-    renderedThemeActive = active;
+    const hostPreset = resolveActiveHostPreset();
+    renderedThemeActive = active + "|" + (data.skinStatus?.nativePreset || "") + "|" + (data.skinStatus?.reason || "") + "|" + (data.skinStatus?.nativeMode || "");
     $("#themesDisable").hidden = !active && !data.settings?.thirdPartyTheme?.id;
     const node = $("#themesList");
-    node.replaceChildren(...localThemes.map((theme) => {
+    const cards = localThemes.map((theme) => {
       const article = document.createElement("article");
       article.className = "local-theme-row";
-      article.toggleAttribute("data-active", active === theme.id);
+      article.toggleAttribute("data-active", !hostPreset.following && active === theme.id);
       const title = document.createElement("b");
-      title.textContent = theme.name + (active === theme.id ? " · 使用中" : "");
+      title.textContent = theme.name + (active === theme.id ? (hostPreset.following ? " · 已避让" : " · 使用中") : "");
       article.append(title);
       const tags = document.createElement("div");
       tags.className = "capability-tags";
@@ -1638,22 +1963,38 @@
       if (!theme.error && theme.sourceRepo) addButton("检查更新", () => void checkLocalTheme(theme));
       if (actions.childElementCount) article.append(actions);
       return article;
-    }));
+    });
+    renderThemeGallery(hostPreset);
+    node.replaceChildren(...cards);
   }
 
-  async function refreshLocalThemes() {
+  async function refreshLocalThemes(quiet = false) {
     const request = ++themeRequest;
+    thumbnails.clear();
+    gallerySig = "";
+    if (!quiet) themeStatus("正在扫描主题…", true);
     try {
-      const result = await api.host("themes-list");
+      const [result] = await Promise.all([
+        api.host("themes-list"),
+        refreshAgyNativeThemes().catch(() => {}),
+      ]);
       if (request !== themeRequest) return;
       localThemes = Array.isArray(result?.items) ? result.items : [];
       renderLocalThemes();
-      themeStatus(localThemes.length ? "已扫描 " + localThemes.length + " 个本地主题" : "还没有本地主题");
-    } catch (err) { if (request === themeRequest) themeStatus(String(err?.message || err)); }
+      if (!quiet) {
+        const count = agyNativeStatus?.otherThemePlugins?.length || 0;
+        themeStatus(`已识别 ${count} 个 Antigravity 第三方 /theme 插件，${localThemes.length} 个本地主题`, true);
+      }
+    } catch (err) { if (request === themeRequest) themeStatus(String(err?.message || err), true); }
   }
 
   async function activateLocalTheme(theme, confirmed) {
     try {
+      const hostPreset = resolveActiveHostPreset();
+      if (hostPreset.active && data?.skinStatus?.connected) {
+        const reset = await api.host("agy-theme-apply", { target: "default" });
+        if (!reset?.ok) throw Error(reset?.message || "未确认切回 Default，已保留原选择");
+      }
       await api.host("themes-activate", {id: theme.id, digest: theme.digest, confirmed});
       themeStatus("已选择「" + theme.name + "」 · 等待宿主应用");
     } catch (err) { themeStatus(String(err?.message || err)); }
@@ -1713,40 +2054,302 @@
 
   let agyNativeStatus = null;
   let agyNativeLoaded = false;
-  let agyNativeMode = "dark";
+  let agyNativeMode = "both";
   let agyNativeSlots = "home-chat";
+  let agyReadVeil = true;
+  let veilPercent = 68;
+  let userSkinModePref = "";
+  let agyAutoSyncTimer = 0;
+  try {
+    const savedNativeMode = localStorage.getItem("catstella_agy_native_mode");
+    if (["dark", "light", "both"].includes(savedNativeMode)) agyNativeMode = savedNativeMode;
+    const savedNativeSlots = localStorage.getItem("catstella_agy_native_slots");
+    if (savedNativeSlots === "all") agyNativeSlots = "home-chat";
+    else if (["home-chat", "home", "none"].includes(savedNativeSlots)) agyNativeSlots = savedNativeSlots;
+    const savedReadVeil = localStorage.getItem("catstella_agy_read_veil");
+    if (savedReadVeil === "0" || savedReadVeil === "1") agyReadVeil = savedReadVeil === "1";
+    const savedVeil = localStorage.getItem("catstella_native_veil_pct");
+    if (savedVeil !== null && /^\d{1,3}$/.test(savedVeil)) veilPercent = Math.min(100, Number(savedVeil));
+    const savedSkinPref = localStorage.getItem("catstella_skin_mode");
+    if (["native", "cdp", "host"].includes(savedSkinPref)) userSkinModePref = savedSkinPref;
+  } catch {}
   const agyMsg = (text) => { if ($("#agyThemeStatus")) $("#agyThemeStatus").textContent = text; };
 
-  function updateAgyModeBadge() {
-    const badge = $("#agyModeBadge");
-    if (!badge) return;
-    if (data.thirdPartyActive) {
-      badge.textContent = "当前：第三方主题 (CDP)";
-    } else if (data.dreamSkin?.enabled === true) {
-      badge.textContent = "当前：CDP 进阶皮肤";
-    } else if (agyNativeStatus?.managedThemes?.length) {
-      badge.textContent = `当前：官方 /theme (${agyNativeStatus.managedThemes.length} 套)`;
-    } else {
-      badge.textContent = "零 CDP 推荐";
+  function findManagedThemeByName(presetName, presetId = "", presetPlugin = "") {
+    const managed = agyNativeStatus?.managedThemes || [];
+    if (!managed.length) return null;
+    const normalize = (v) => String(v || "").trim().replace(/^["']|["']$/g, "").toLowerCase();
+    if (presetPlugin && normalize(presetPlugin) !== "catstella-themes") return null;
+    const candidates = new Set();
+    for (const raw of [presetName, presetId]) {
+      const k = normalize(raw);
+      if (!k) continue;
+      candidates.add(k);
+      const tail = k.split(/[:/]/).pop();
+      if (tail) {
+        candidates.add(tail);
+        candidates.add(tail.replace(/\.json$/i, ""));
+        candidates.add(tail.replace(/-(dark|light)$/i, ""));
+      }
     }
+    const matched = managed.find((item) => {
+      const label = normalize(item?.label);
+      const id = normalize(item?.id);
+      const base = id.replace(/-(dark|light)$/i, "");
+      return candidates.has(label) || candidates.has(id) || (base && candidates.has(base));
+    });
+    if (matched) return matched;
+    return null;
+  }
+
+  function resolveActiveHostPreset() {
+    const skin = data?.skinStatus || {};
+    const following = skin.reason === "native-preset-follow";
+    const active = following || skin.nativePresetActive === true;
+    const name = String(skin.nativePreset || "").trim();
+    const id = String(skin.nativePresetId || "").trim();
+    const plugin = String(skin.nativePresetPlugin || "").trim();
+    const managed = active ? findManagedThemeByName(name, id, plugin) : null;
+    const looksCatstella = Boolean(
+      managed
+      || plugin.toLowerCase() === "catstella-themes"
+      || id.toLowerCase().includes("catstella-themes")
+      || (!agyNativeLoaded && name.toLowerCase().startsWith("catstella"))
+    );
+    return { active, following, name, id, plugin, mode: skin.nativeMode, managed, looksCatstella };
+  }
+
+  function resolveSkinMode() {
+    const hostPreset = resolveActiveHostPreset();
+    if (hostPreset.following) {
+      if (hostPreset.managed || hostPreset.looksCatstella) return "native";
+      if (!hostPreset.name && !hostPreset.id && !hostPreset.plugin && userSkinModePref === "native" && agyNativeStatus?.managedThemes?.length) {
+        return "native";
+      }
+      return "host";
+    }
+    if (data?.thirdPartyActive || data?.dreamSkin?.enabled === true) return "cdp";
+    if (userSkinModePref === "host") return "host";
+    return "native";
+  }
+
+  function computeNativeThemeOpacities(ds) {
+    const op = Number.isFinite(Number(ds?.opacity)) ? Math.max(0, Math.min(100, Number(ds.opacity))) : 72;
+    if (op <= 0) return { homeOpacity: 0, chatOpacity: 0 };
+    const opacity = Math.round(Math.max(0.01, Math.min(1.0, op / 100)) * 100) / 100;
+    return { homeOpacity: opacity, chatOpacity: opacity };
+  }
+
+  // Native chatColumn is independent from the CDP background scrim.
+  const lighting = createWallpaperLight();
+  let sampled = null;
+  function wallSample() {
+    const wall = selectedWallpaper();
+    const src = wall?.preview || "";
+    const key = [src,wall?.revision].join("|");
+    if (sampled?.key !== key) {
+      const current = {key, levels:null, ready:false};
+      sampled = current;
+      current.task = lighting.sample(src).then(levels => {
+        current.levels = levels;
+        current.ready = true;
+        if (current === sampled && data?.dreamSkin?.smartLight) syncVeilControls();
+        return levels;
+      });
+    }
+    return sampled;
+  }
+  function smartVeils(levels, percent) {
+    const pct = light => Math.round(100 * lighting.protection(levels,light,percent/100));
+    return {dark:pct(false),light:pct(true)};
+  }
+  function isSmartLightOn(ds = data?.dreamSkin) {
+    return ds?.smartLight === true || ds?.liveThemeLight === true;
+  }
+
+  function syncVeilControls() {
+    const range = $("#veilOpacity");
+    const mode = resolveSkinMode();
+    const native = mode === "native";
+    const smart = isSmartLightOn();
+    const reading = smart ? wallSample() : null;
+    const light = agyNativeMode === "light" || (agyNativeMode === "both" && document.documentElement.dataset.mode === "light");
+    const wallPct = Number($("#op").value);
+    const hasChat = agyNativeSlots === "home-chat" && wallPct > 0;
+    const auto = !!reading?.levels;
+    const enabled = (auto || agyReadVeil) && hasChat;
+    const values = auto ? smartVeils(reading.levels,wallPct) : null;
+    const veil = auto ? values[light ? "light" : "dark"] : veilPercent;
+    syncSwitchState($("#smartLight"), smart);
+    if ($("#manualScrim")) $("#manualScrim").hidden = smart && mode === "cdp";
+    $("#agyReadVeil").disabled = smart;
+    syncSwitchState($("#agyReadVeil"), auto ? hasChat : agyReadVeil);
+    $("#smartHint").textContent = !smart
+      ? "按壁纸明暗自动保护文字可读性，原生、CDP 与第三方原生壁纸共用。"
+      : mode === "host"
+        ? "已开启：反重力连接调试通道时，自动按第三方原生壁纸明暗柔化保护文字，关闭即还原原图。"
+        : auto
+          ? "壁纸明度 " + Math.round(100*reading.levels.mid) + "% · 拖动可见度自动联动保护文字"
+          : reading.ready ? "无法读取封面，暂用手动参数。" : "正在分析壁纸…";
+    range.disabled = !enabled || smart;
+    range.parentElement.hidden = smart;
+    range.value = String(veil);
+    syncSliderVisual(range, v => v + "%");
+    $("#veilValue").textContent = (enabled ? veil : 0) + "%";
+    $("#veilHint").textContent = !hasChat ? "选择「主页 + 聊天」并调高壁纸可见度后可用。"
+      : auto ? "自动遮罩 · 深色 " + values.dark + "%　浅色 " + values.light + "%"
+      : smart ? $("#smartHint").textContent
+      : !agyReadVeil ? "遮罩已关闭，保留上次强度。"
+      : veilPercent < 45 ? "遮罩较淡，复杂壁纸建议调至 60% 以上。"
+      : "颜色跟随主题，仅作用于聊天壁纸；壁纸可见度与智能调光请在下方统一调节。";
+    const atelier = $("#atelier-preview");
+    const cdpAlpha = !native && auto ? lighting.adaptCDP(wallPct/100, reading.levels, document.documentElement.dataset.mode === "light") : wallPct/100;
+    atelier.style.setProperty("--at-op", String(cdpAlpha));
+    atelier.style.setProperty("--at-scrim", !native && auto ? "0" : String(Number($("#scrim").value)/100));
+    const colors = { violet:["#141021","#f8f6fe"], pink:["#1d121c","#fdf6fa"], ocean:["#0e1726","#f3f8fe"],
+      onyx:["#121316","#f6f7f9"], nord:["#2e3440","#eceff4"], gruvbox:["#282828","#fbf1c7"],
+      tokyo:["#1a1b26","#e1e2e7"], forest:["#232a2e","#fdf6e3"] };
+    const palette = colors[data?.dreamSkin?.themePreset] || colors.violet;
+    const base = palette[light ? 1 : 0];
+    const tint = data?.dreamSkin?.chatTint;
+    const color = /^#[a-f0-9]{6}$/i.test(tint || "")
+      ? `color-mix(in srgb, ${base}, ${tint} ${light ? 8 : 32}%)` : base;
+    const sample = $("#veilSample");
+    const preview = selectedWallpaper()?.preview || "";
+    const image = sample.querySelector("img");
+    if (image.getAttribute("src") !== preview) {
+      if (preview) image.src = preview;
+      else image.removeAttribute("src");
+    }
+    image.hidden = !preview || agyNativeSlots === "none";
+    image.style.opacity = String(Number($("#op").value) / 100);
+    for (const node of [sample, $("#atelier-preview")]) {
+      node.style.setProperty("--veil-opacity", String(enabled ? veil / 100 : 0));
+      node.style.setProperty("--veil-color", color);
+      node.dataset.veilMode = light ? "light" : "dark";
+    }
+    $("#atelier-preview").toggleAttribute("data-native", native);
+    $("#scrim").disabled = mode !== "cdp";
+  }
+
+  function syncSkinModeControls(mode = resolveSkinMode()) {
+    const cdp = mode === "cdp";
+    const ds = data?.dreamSkin || {};
+    const glass = $("#glassMode");
+    if (glass) {
+      glass.disabled = !cdp;
+      syncSwitchState(glass, cdp && ds.outputMode === "glass");
+    }
+    $("#glassModeRow")?.classList.toggle("is-disabled", !cdp);
+    if ($("#glassModeHint")) $("#glassModeHint").hidden = !cdp;
+    if ($("#glassModeNote")) $("#glassModeNote").hidden = cdp;
+    const slideshow = $("#slideshow");
+    if (slideshow) slideshow.disabled = !cdp;
+    $("#slideshowRow")?.classList.toggle("is-disabled", !cdp);
+    const iv = $("#iv");
+    if (iv) {
+      iv.disabled = !cdp;
+      iv.closest(".slider")?.classList.toggle("is-disabled", !cdp);
+    }
+    const ivTicks = $("#ivTicks");
+    if (ivTicks) {
+      ivTicks.classList.toggle("is-disabled", !cdp);
+      ivTicks.querySelectorAll("button").forEach((btn) => { btn.disabled = !cdp; });
+    }
+    const chatOp = $("#chatOp");
+    if (chatOp) {
+      chatOp.disabled = !cdp;
+      chatOp.closest(".slider")?.classList.toggle("is-disabled", !cdp);
+    }
+    const replyOp = $("#replyOp");
+    if (replyOp) {
+      const replyDisabled = !cdp || ds.outputMode !== "glass";
+      replyOp.disabled = replyDisabled;
+      $("#replyOpWrap")?.classList.toggle("is-disabled", replyDisabled);
+    }
+  }
+
+  function updateAgyModeBadge() {
+    const mode = resolveSkinMode();
+    const hostPreset = resolveActiveHostPreset();
+    const badge = $("#agyModeBadge");
+    if (badge) {
+      if (data.thirdPartyActive && !hostPreset.following) {
+        badge.textContent = "当前：第三方主题 (CDP)";
+      } else if (hostPreset.following && hostPreset.managed) {
+        badge.textContent = `自动联动原生 /theme · ${hostPreset.managed.label || hostPreset.name}`;
+      } else if (hostPreset.following) {
+        badge.textContent = hostPreset.name ? `已自动跟随「${hostPreset.name}」` : "已自动跟随第三方主题";
+      } else if (mode === "cdp") {
+        badge.textContent = "当前：CDP 进阶皮肤";
+      } else if (mode === "host") {
+        badge.textContent = "当前：沿用宿主外观";
+      } else if (agyNativeStatus?.managedThemes?.length) {
+        badge.textContent = `原生 /theme（已同步 ${agyNativeStatus.managedThemes.length} 套）`;
+      } else {
+        badge.textContent = "零 CDP";
+      }
+    }
+    const hint = $("#skinModeHint");
+    if (hint) {
+      if (hostPreset.managed?.id?.startsWith("cat-edit-")) {
+        hint.textContent = "正在使用旧版副本。可在第三方主题中直接应用原预设。";
+      } else if (hostPreset.following && hostPreset.managed) {
+        hint.textContent = `正在同步「${hostPreset.managed.label || hostPreset.name}」。切回 Default 后恢复 CDP 皮肤。`;
+      } else if (hostPreset.following) {
+        hint.textContent = `正在沿用「${hostPreset.name || '原生主题'}」。切回 Default 后恢复先前的外观模式。`;
+      } else if (mode === "cdp") {
+        const followNative = (data?.dreamSkin?.followNativePreset ?? true) !== false;
+        hint.textContent = followNative ? "切换原生预设时自动暂停，回到 Default 后恢复。" : "请将 Antigravity 的预设保持为 Default。";
+      } else if (mode === "host") {
+        hint.textContent = "保留桌宠和用量监控，外观交给 Antigravity。";
+      } else {
+        hint.textContent = "首次同步后，壁纸、配色和阅读遮罩随设置自动更新。";
+      }
+    }
+    $$('[data-group="skinMode"] .skin-mode-card').forEach((card) => {
+      const on = card.dataset.val === mode;
+      card.classList.toggle("on", on);
+      card.setAttribute("aria-pressed", String(on));
+    });
+    if ($("#agyNativeCard")) $("#agyNativeCard").dataset.inactive = String(mode !== "native");
+    if ($("#wallGalleryCard")) $("#wallGalleryCard").dataset.inactive = String(mode === "host");
+    if ($("#wallOpacityBlock")) $("#wallOpacityBlock").dataset.inactive = String(mode === "host");
+    if ($("#cdpOptionsBlock")) $("#cdpOptionsBlock").dataset.inactive = String(mode !== "cdp");
+    if ($("#palettePreviewCard")) $("#palettePreviewCard").dataset.inactive = String(mode === "host");
+    if ($("#wallGalleryHint")) {
+      $("#wallGalleryHint").textContent = mode === "host"
+        ? "当前使用第三方 / 宿主外观，此处壁纸库仅作用于网页跟随或备用"
+        : "选择壁纸，预览当前搭配";
+    }
+    if ($("#palettePreviewDesc")) {
+      $("#palettePreviewDesc").textContent = mode === "host"
+        ? "当前使用第三方 / 宿主外观，猫星配色暂未启用"
+        : mode === "native"
+          ? "选择配色与气泡色，将实时同步到猫星原生主题（气泡透明度仅 CDP 生效）"
+          : "选择配色与气泡透明度，实时预览 CDP 进阶皮肤效果";
+    }
+    syncSkinModeControls(mode);
   }
 
   function renderAgyNativeThemes() {
     updateAgyModeBadge();
     const list = $("#agyThemeList");
-    const other = $("#agyOtherPlugins");
     if (!list) return;
+    const hostPreset = resolveActiveHostPreset();
     const managed = agyNativeStatus?.managedThemes || [];
     list.replaceChildren();
     for (const item of managed) {
       const chip = document.createElement("span");
       chip.className = "agy-native-chip";
+      const isLive = Boolean(hostPreset.active && hostPreset.managed && (hostPreset.managed.label === item.label || hostPreset.managed.id === item.id));
+      chip.classList.toggle("is-live", isLive);
       const label = document.createElement("strong");
       label.textContent = item.label || item.id;
       const meta = document.createElement("small");
       const modeTxt = item.mode === "light" ? "浅色" : "深色";
       const surf = Array.isArray(item.surfaces) && item.surfaces.length ? ` · ${item.surfaces.join("/")}` : " · 纯配色";
-      meta.textContent = modeTxt + surf;
+      meta.textContent = modeTxt + surf + (isLive ? " · 生效中" : "");
       const del = document.createElement("button");
       del.type = "button";
       del.title = `删除 ${item.label || item.id}`;
@@ -1757,23 +2360,32 @@
           const res = await api.host("agy-theme-delete", { id: item.id });
           if (res?.status) agyNativeStatus = res.status;
           renderAgyNativeThemes();
-          agyMsg(`已移除官方主题预设「${item.label || item.id}」`);
+          agyMsg(`已移除主题预设「${item.label || item.id}」`);
         } catch (err) { agyMsg(String(err?.message || err)); }
       };
       chip.append(label, meta, del);
       list.append(chip);
     }
-    if (other) {
-      const others = agyNativeStatus?.otherThemePlugins || [];
-      if (others.length) {
-        other.hidden = false;
-        const names = others.map((p) => `${p.name} (${p.themes?.length || 0})`).join("、");
-        other.textContent = `本机已检测到的其他官方 /theme 插件（只读，猫星不会修改）：${names}`;
-      } else {
-        other.hidden = true;
-        other.textContent = "";
+    const issues = agyNativeStatus?.scanIssues || [];
+    const warning = $("#themeIssues");
+    warning.hidden = !issues.length;
+    warning.textContent = issues.slice(0,5).map(i => i.plugin + "/" + i.file + " " + i.reason).join("、");
+    renderLocalThemes();
+  }
+
+  async function refreshPackRevertStatus() {
+    const btn = $("#packRevertBtn");
+    if (!btn) return;
+    try {
+      const res = await api.host("pack-revert-status");
+      const has = Boolean(res?.ok && res.hasReceipt);
+      btn.hidden = !has;
+      if (has) {
+        const diff = Array.isArray(res.conflicts) && res.conflicts.length
+          ? `（有 ${res.conflicts.length} 项已在别处修改，撤回时将保留你的新修改）` : "";
+        btn.title = `撤回上次导入「${res.packName || "内容包"}」${diff}`;
       }
-    }
+    } catch { btn.hidden = true; }
   }
 
   async function refreshAgyNativeThemes() {
@@ -1785,33 +2397,304 @@
         renderAgyNativeThemes();
       }
     } catch {}
+    await refreshPackRevertStatus();
+  }
+
+  function choosePackSlots(info) {
+    const dialog = $("#packDlg");
+    const slots = $("#packSlots");
+    const apply = $("#packApply");
+    const credit = author => [author?.name || "作者未注明", author?.license || "许可未注明"].join(" · ");
+    $("#packName").textContent = info.name;
+    $("#packCredit").textContent = credit(info.author);
+    slots.replaceChildren();
+    const boxes = {};
+    const sync = () => { apply.disabled = !Object.values(boxes).some(box => box.checked); };
+    for (const [key, title, detail] of [
+      ["wallpaper", "静态壁纸", info.wallpaperId],
+      ["character", "角色", info.characterId + " · " + info.frameCount + " 帧"],
+      ["palette", "配色与透明度", info.preset || "自定义"]
+    ]) {
+      const row = document.createElement("label");
+      const box = document.createElement("input");
+      const description = document.createElement("span");
+      const hint = document.createElement("small");
+      const copy = info[key + "Conflict"] === true;
+      box.type = "checkbox";
+      box.name = key;
+      box.disabled = !info[key];
+      box.checked = !box.disabled && !copy;
+      box.onchange = sync;
+      boxes[key] = box;
+      description.textContent = title + (copy ? " · 同名，另存副本" : "");
+      const author = info[key + "Author"];
+      hint.textContent = box.disabled ? "未包含可用内容" : detail + (author ? " · " + credit(author) : "");
+      description.append(hint);
+      row.append(box, description);
+      slots.append(row);
+    }
+    sync();
+    return new Promise(resolve => {
+      dialog.returnValue = "";
+      dialog.addEventListener("close", () => {
+        if (dialog.returnValue !== "apply" || apply.disabled) return resolve(null);
+        const selected = Object.fromEntries(Object.entries(boxes).map(([k, box]) => [k, box.checked]));
+        resolve({
+          slots: selected,
+          copyWallpaper: selected.wallpaper && !!info.wallpaperConflict,
+          copyCharacter: selected.character && !!info.characterConflict
+        });
+      }, { once: true });
+      dialog.showModal();
+    });
+  }
+
+  // Serialize native writes so a slow video transcode cannot race a newer slider change.
+  let nativeWrites = Promise.resolve();
+  function syncAgyNativeTheme(options) {
+    nativeWrites = nativeWrites.catch(() => {}).then(() => {
+      if (options.silent && resolveSkinMode() !== "native") return;
+      return writeNativeTheme(options);
+    });
+    return nativeWrites;
+  }
+
+  function nativeThemeId(label, silent) {
+    const managed = agyNativeStatus?.managedThemes || [];
+    const key = label.toLowerCase();
+    const ascii = key.replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+    const same = managed.filter(t => t.label?.toLowerCase() === key);
+    // Reserved names such as Nord are prefixed by the native writer.
+    const saved = same[0] || managed.find(t => t.label?.toLowerCase() === "catstella " + key &&
+      [ascii, ascii + "-dark", ascii + "-light"].includes(t.id));
+    let id = saved?.id;
+    if (saved) {
+      const suffix = "-" + saved.mode;
+      const other = saved.mode === "dark" ? "light" : "dark";
+      if (id?.endsWith(suffix) && managed.some(t => t.label === saved.label &&
+          t.id === id.slice(0, -suffix.length) + "-" + other)) id = id.slice(0, -suffix.length);
+    } else {
+      if (silent) return null; // An edited name needs an explicit first sync.
+      id = ascii;
+      if (!/^[a-z]/.test(id) || /[^\x00-\x7f]/.test(key)) {
+        let hash = 2166136261;
+        for (const ch of key) hash = Math.imul(hash ^ ch.codePointAt(0), 16777619);
+        id = "catstella-" + (hash >>> 0).toString(36);
+      }
+    }
+    // A mode change also retires the other filenames. Protect every sibling.
+    if (!/^[a-z][a-z0-9-]{0,47}$/.test(id || "") ||
+        managed.some(t => [id, id + "-dark", id + "-light"].includes(t.id) && t.label !== saved?.label)) {
+      agyMsg("预设编号与已有主题冲突，请换一个名称再同步。");
+      return null;
+    }
+    return id;
+  }
+
+  async function writeNativeTheme({ silent = false } = {}) {
+    const ds = data.dreamSkin || {};
+    const hostPreset = resolveActiveHostPreset();
+    const wallId = selectedWallpaper()?.id || ds.wallpaperId || "";
+    if (silent && ((hostPreset.active && !hostPreset.managed) || hostPreset.managed?.id?.startsWith("cat-edit-"))) return;
+    const activeManagedLabel = silent && hostPreset.following && hostPreset.managed?.label ? hostPreset.managed.label : "";
+    const label = activeManagedLabel || ($("#agyThemeLabel")?.value || "").trim() || "Catstella Starlight";
+    const slug = nativeThemeId(label, silent);
+    if (!slug) return;
+    const { homeOpacity, chatOpacity } = computeNativeThemeOpacities(ds);
+    const reading = isSmartLightOn(ds) ? wallSample() : null;
+    const levels = reading && await reading.task;
+    if (reading && (reading !== sampled || selectedWallpaper()?.id !== wallId || !isSmartLightOn())) return;
+    if (silent && (resolveSkinMode() !== "native" || resolveActiveHostPreset().name !== hostPreset.name)) return;
+    const strengths = levels && smartVeils(levels, chatOpacity*100);
+    const readVeilOpacity = agyReadVeil ? veilPercent / 100 : 0;
+    const payload = {
+      id: slug,
+      label,
+      mode: agyNativeMode,
+      preset: ds.themePreset || "violet",
+      chatTint: ds.chatTint || "",
+      homeWallpaper: agyNativeSlots === "none" ? "" : wallId,
+      chatWallpaper: ["home-chat", "all"].includes(agyNativeSlots) ? wallId : "",
+      chatColumnWallpaper: "",
+      homeOpacity,
+      chatOpacity,
+      readVeilEnabled: !!levels || agyReadVeil,
+      ...(strengths ? {darkVeil:strengths.dark/100, lightVeil:strengths.light/100} : {}),
+      readVeilOpacity,
+      preferAnimatedWebp: $("#agyAnimWebp")?.checked !== false,
+      disableCdpSkin: silent ? false : ($("#agyDisableCdp")?.checked !== false),
+    };
+    if (!silent) agyMsg("正在生成 Antigravity 主题文件…");
+    try {
+      const res = await api.host("agy-theme-sync", payload);
+      if (res?.status) agyNativeStatus = res.status;
+      if (payload.disableCdpSkin && data?.dreamSkin?.enabled) {
+        data = await api.get();
+      }
+      if (!silent) {
+        userSkinModePref = "native";
+        try { localStorage.setItem("catstella_skin_mode", "native"); } catch {}
+      }
+      renderAgyNativeThemes();
+      syncVeilControls();
+      const extra = Array.isArray(res?.notes) && res.notes.length ? `（${res.notes.join("；")}）` : "";
+      const pctTxt = chatOpacity <= 0 ? "隐藏壁纸" : `聊天壁纸可见度 ${Math.round(chatOpacity * 100)}%`;
+      if (silent) {
+        agyMsg(`已实时同步「${label}」（${pctTxt}）到 Antigravity 主题目录${extra}`);
+      } else {
+        agyMsg(`已同步「${label}」（${pctTxt}）到 Antigravity 主题目录！前往 Settings > Appearance > Preset 选用即可${extra}`);
+        say(`已同步原生 /theme「${label}」`);
+      }
+    } catch (err) {
+      agyMsg(String(err?.message || err));
+    }
+  }
+
+  function scheduleNativeThemeAutoSync() {
+    clearTimeout(agyAutoSyncTimer);
+    if (resolveSkinMode() !== "native" || !agyNativeStatus?.managedThemes?.length) return;
+    agyAutoSyncTimer = setTimeout(() => {
+      if (resolveSkinMode() === "native" && agyNativeStatus?.managedThemes?.length) void syncAgyNativeTheme({ silent: true });
+    }, 260);
+  }
+
+  async function applyHostAppearanceMode(triggerBtn = null) {
+    if (triggerBtn) triggerBtn.disabled = true;
+    try {
+      userSkinModePref = "host";
+      try { localStorage.setItem("catstella_skin_mode", "host"); } catch {}
+      syncSkinModeControls("host");
+      // Turn off the built-in layer first so removing a local theme cannot reveal it.
+      if (data.dreamSkin?.enabled) data = await api.save({ dreamSkin: { enabled: false } });
+      if (data.thirdPartyActive || data.settings?.thirdPartyTheme?.id) await api.host("themes-disable");
+      data = await api.get();
+      renderHudAndHeader();
+      renderSkinPage();
+      agyMsg("已停止猫星的宿主皮肤与本地主题。原生预设和其他插件保持原样。");
+    } catch (err) { agyMsg(String(err?.message || err)); }
+    finally { if (triggerBtn) triggerBtn.disabled = false; }
   }
 
   function bindAgyNativeThemes() {
+    setGroupActive("agyMode", agyNativeMode);
+    setGroupActive("agySlots", agyNativeSlots);
+    syncSwitchState($("#agyReadVeil"), agyReadVeil);
+    $("#smartLight")?.addEventListener("change", async (e) => {
+      const on = e.target.checked === true;
+      if (await save(
+        { dreamSkin: { smartLight: on, liveThemeLight: on } },
+        on ? "已开启智能壁纸调光（原生 / CDP / 第三方通用）" : "已关闭智能壁纸调光"
+      )) {
+        scheduleNativeThemeAutoSync();
+      }
+      syncVeilControls();
+    });
+    $("#veilOpacity").addEventListener("input", e => {
+      veilPercent = Number(e.target.value);
+      syncVeilControls();
+    });
+    $("#veilOpacity").addEventListener("change", e => {
+      veilPercent = Number(e.target.value);
+      try { localStorage.setItem("catstella_native_veil_pct", String(veilPercent)); } catch {}
+      syncVeilControls();
+      scheduleNativeThemeAutoSync();
+    });
+    $("#agyReadVeil")?.addEventListener("change", (e) => {
+      agyReadVeil = e.target.checked === true;
+      try { localStorage.setItem("catstella_agy_read_veil", agyReadVeil ? "1" : "0"); } catch {}
+      syncVeilControls();
+      scheduleNativeThemeAutoSync();
+    });
+    try {
+      const savedLabel = localStorage.getItem("catstella_agy_native_label");
+      if (savedLabel && $("#agyThemeLabel")) $("#agyThemeLabel").value = savedLabel;
+    } catch {}
+    $("#agyThemeLabel")?.addEventListener("change", () => {
+      try { localStorage.setItem("catstella_agy_native_label", ($("#agyThemeLabel").value || "").trim()); } catch {}
+    });
+    $$('[data-group="skinMode"] .skin-mode-card').forEach((card) => {
+      card.addEventListener("click", async () => {
+        const nextMode = card.dataset.val || "native";
+        const hostPreset = resolveActiveHostPreset();
+        const connected = data?.skinStatus?.connected === true;
+        if (nextMode === "host") {
+          await applyHostAppearanceMode(card);
+          return;
+        }
+        card.disabled = true;
+        try {
+          // Request the host change before retiring the previous local selection.
+          let appliedManaged = null;
+          if (nextMode === "cdp" && hostPreset.active && connected) {
+            const rev = await api.host("agy-theme-apply", { target: "default" });
+            if (!rev?.ok) throw Error(rev?.message || "未确认切回 Default");
+          } else if (nextMode === "native" && connected) {
+            if (!agyNativeStatus) await refreshAgyNativeThemes();
+            if (agyNativeStatus?.managedThemes?.length) {
+              const label = ($("#agyThemeLabel")?.value || "").trim();
+              const res = await api.host("agy-theme-apply", { target: "managed", label });
+              if (!res?.ok) throw Error(res?.message || "反重力未确认原生预设");
+              appliedManaged = res.label || label || "猫星原生预设";
+            }
+          }
+          if (data.thirdPartyActive || data.settings?.thirdPartyTheme?.id) await api.host("themes-disable");
+          userSkinModePref = nextMode;
+          try { localStorage.setItem("catstella_skin_mode", nextMode); } catch {}
+          if (nextMode === "cdp") {
+            await save({ dreamSkin: { enabled: true } }, "已切换为 CDP 进阶皮肤模式");
+          } else {
+            if (data.dreamSkin?.enabled) await save({ dreamSkin: { enabled: false } });
+            if (!agyNativeStatus) await refreshAgyNativeThemes().catch(() => {});
+            data = await api.get() || data;
+            renderHudAndHeader();
+            renderSkinPage();
+            if (appliedManaged) {
+              say(`已切换并应用原生主题「${appliedManaged}」`);
+              agyMsg(`反重力已选中「${appliedManaged}」，调节壁纸、配色与遮罩将实时热更新。`);
+            } else {
+              say("已切换为原生 /theme 同步模式（零 CDP）");
+              agyMsg(agyNativeStatus?.managedThemes?.length
+                  ? "已切回原生 /theme 模式，调节壁纸、配色与遮罩将自动热更新（未自动联动时请在 AGY Preset 选用）。"
+                  : "已切换为原生 /theme 模式，点击「同步当前搭配」即可生成深浅双模主题。");
+            }
+          }
+        } catch (err) {
+          const message = "切换未完成，" + String(err?.message || err);
+          say(message);
+          agyMsg(message);
+        } finally {
+          card.disabled = false;
+        }
+      });
+    });
     $$('[data-group="agyMode"] .pill').forEach((btn) => {
-      btn.onclick = () => {
-        agyNativeMode = btn.dataset.val || "dark";
+      btn.addEventListener("click", () => {
+        agyNativeMode = btn.dataset.val || "both";
+        try { localStorage.setItem("catstella_agy_native_mode", agyNativeMode); } catch {}
         setGroupActive("agyMode", agyNativeMode);
-      };
+        syncVeilControls();
+        scheduleNativeThemeAutoSync();
+      });
     });
     $$('[data-group="agySlots"] .pill').forEach((btn) => {
-      btn.onclick = () => {
+      btn.addEventListener("click", () => {
         agyNativeSlots = btn.dataset.val || "home-chat";
+        try { localStorage.setItem("catstella_agy_native_slots", agyNativeSlots); } catch {}
         setGroupActive("agySlots", agyNativeSlots);
-      };
-    });
-    $("#agyThemeRefresh")?.addEventListener("click", () => {
-      void refreshAgyNativeThemes().then(() => agyMsg("已刷新官方 /theme 插件状态"));
+        syncVeilControls();
+        scheduleNativeThemeAutoSync();
+      });
     });
     $("#agyThemeOpen")?.addEventListener("click", async () => {
       try {
-        await api.host("agy-theme-open-dir");
+        const res = await api.host("agy-theme-open-dir");
+        agyMsg(res?.path ? `已打开主题目录：${res.path}` : "已打开主题目录");
       } catch (err) { agyMsg(String(err?.message || err)); }
     });
     $("#agyThemeExport")?.addEventListener("click", async () => {
       try {
         const res = await api.host("agy-theme-export-zip");
-        agyMsg(res?.path ? `已导出可分享插件包：${res.path}` : "已导出插件包");
+        agyMsg(res?.path ? `已导出可分享主题包：${res.path}` : "已导出主题包");
       } catch (err) { agyMsg(String(err?.message || err)); }
     });
     $("#packExportBtn")?.addEventListener("click", async () => {
@@ -1827,6 +2710,8 @@
       event.target.value = "";
       if (!file) return;
       if (file.size > 24 * 1024 * 1024) { agyMsg("内容包超过 24 MiB 限制"); return; }
+      const trigger = $("#packImportBtn");
+      trigger.disabled = true;
       try {
         const zipBase64 = await new Promise((resolve, reject) => {
           const reader = new FileReader();
@@ -1837,42 +2722,42 @@
           reader.onerror = () => reject(Error("无法读取内容包文件"));
           reader.readAsDataURL(file);
         });
-        const res = await api.host("pack-import", { zipBase64, apply: true });
+        const info = await api.host("pack-preview", { zipBase64 });
+        if (!info?.name) throw Error("无法预览内容包，请检查桌面端版本");
+        const selection = await choosePackSlots(info);
+        if (!selection) return;
+        const res = await api.host("pack-import", { zipBase64, apply: true, ...selection });
+        if (!res?.ok) throw Error("应用内容包失败");
+        data = await api.get();
+        render();
+        await refreshPackRevertStatus();
         const notes = Array.isArray(res?.notes) && res.notes.length ? `（${res.notes.join("；")}）` : "";
         agyMsg(`已导入统一内容包「${res?.name || file.name}」${notes}`);
         say(`已应用内容包「${res?.name || file.name}」`);
       } catch (err) { agyMsg(String(err?.message || err)); }
+      finally { trigger.disabled = false; trigger.focus(); }
     });
-    $("#agyThemeSync")?.addEventListener("click", async () => {
-      const ds = data.dreamSkin || {};
-      const wallId = selectedWallpaper()?.id || ds.wallpaperId || "";
-      const label = ($("#agyThemeLabel")?.value || "").trim() || "Catstella Starlight";
-      const slug = label.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || `catstella-${ds.themePreset || "violet"}`;
-      const payload = {
-        id: slug,
-        label,
-        mode: agyNativeMode,
-        preset: ds.themePreset || "violet",
-        chatTint: ds.chatTint || "",
-        homeWallpaper: agyNativeSlots === "none" ? "" : wallId,
-        chatWallpaper: ["home-chat", "all"].includes(agyNativeSlots) ? wallId : "",
-        chatColumnWallpaper: agyNativeSlots === "all" ? wallId : "",
-        homeOpacity: 1.0,
-        chatOpacity: Math.max(0.15, Math.min(1.0, Number(ds.opacity ?? 55) / 100)),
-        preferAnimatedWebp: $("#agyAnimWebp")?.checked !== false,
-        disableCdpSkin: $("#agyDisableCdp")?.checked !== false,
-      };
-      agyMsg("正在生成官方 /theme 插件…");
+    $("#packRevertBtn")?.addEventListener("click", async (event) => {
+      const btn = event.currentTarget;
+      btn.disabled = true;
       try {
-        const res = await api.host("agy-theme-sync", payload);
-        if (res?.status) agyNativeStatus = res.status;
-        renderAgyNativeThemes();
-        const extra = Array.isArray(res?.notes) && res.notes.length ? `（${res.notes.join("；")}）` : "";
-        agyMsg(`已同步「${label}」到 Antigravity 官方插件！前往 Settings > Appearance > Preset 选用即可${extra}`);
-        say(`已同步官方 /theme「${label}」`);
-      } catch (err) {
-        agyMsg(String(err?.message || err));
-      }
+        const res = await api.host("pack-revert");
+        if (!res?.ok) throw Error("撤回失败");
+        data = await api.get();
+        render();
+        await refreshPackRevertStatus();
+        const parts = [];
+        if (Array.isArray(res.reverted) && res.reverted.length) parts.push(`已撤回：${res.reverted.join("、")}`);
+        if (Array.isArray(res.conflicts) && res.conflicts.length) parts.push(`未覆盖外部修改：${res.conflicts.join("；")}`);
+        const msg = parts.length ? `「${res.packName || "上次导入"}」${parts.join("；")}` : "上次导入的槽位均已在别处修改，未做覆盖。";
+        agyMsg(msg);
+        say(msg);
+      } catch (err) { agyMsg(String(err?.message || err)); }
+      finally { btn.disabled = false; }
+    });
+    $("#agyThemeSync")?.addEventListener("click", () => {
+      clearTimeout(agyAutoSyncTimer);
+      void syncAgyNativeTheme({ silent: false });
     });
   }
 
@@ -2029,7 +2914,8 @@
       renderPieSettings();
     });
     $("#piePresetSeed12")?.addEventListener("click", async () => {
-      const catalog = Array.isArray(window.CATSTELLA_PIE_PRESETS_12) ? window.CATSTELLA_PIE_PRESETS_12 : [];
+      const presets = window.CatstellaI18n?.getLocale() === "en-US" ? window.CATSTELLA_PIE_PRESETS_EN : window.CATSTELLA_PIE_PRESETS_12;
+      const catalog = Array.isArray(presets) ? presets : [];
       if (!catalog.length) { pieMessage("未找到内置精选模板"); return; }
       const { next, added, capped } = mergePiePresets(catalog);
       if (!added) {
@@ -2105,11 +2991,21 @@
       t.onclick = () => showPage(t.dataset.p);
     });
 
-    $("#mode").onclick = () => {
+    $("#mode").onclick = async () => {
       const h = document.documentElement;
       const next = h.dataset.mode === "dark" ? "light" : "dark";
       h.dataset.mode = next;
+      lastSyncedHostMode = next;
+      modeSyncLockUntil = Date.now() + 4500;
       try { localStorage.setItem(MODE_KEY, next); } catch {}
+      if (activePage === "skin") { syncVeilControls(); renderThemeGallery(resolveActiveHostPreset()); }
+      if (data?.skinStatus?.connected) {
+        const res = await api.host("agy-theme-apply", { target: "mode", mode: next }).catch(() => null);
+        if (res?.ok) {
+          say(next === "dark" ? "已同步切换猫星与反重力为深色模式" : "已同步切换猫星与反重力为浅色模式");
+          return;
+        }
+      }
       say(next === "dark" ? "已切换深色模式" : "已切换浅色模式");
     };
     $("#win-min").onclick = () => void api.command("settings-minimize");
@@ -2161,11 +3057,15 @@
       const v = Number($("#op").value);
       syncSliderVisual($("#op"), (x) => `${Math.round(x)}%`);
       if ($("#opB")) $("#opB").textContent = String(Math.round(v));
-      $("#atelier-preview")?.style.setProperty("--at-op", String(v / 100));
-      $("#hudWallBg")?.style.setProperty("opacity", String(Math.max(0.12, Math.min(0.60, (v / 100) + 0.14))));
+      syncVeilControls();
+      if (resolveSkinMode() !== "host") {
+        const sc = Number($("#scrim")?.value ?? data?.dreamSkin?.scrim ?? 6);
+        $("#hudWallBg")?.style.setProperty("opacity", v <= 0 ? "0" : String(Math.max(0.10, Math.min(0.76, (v / 100) * (1 - (sc / 100) * 0.65) + 0.08))));
+      }
     });
     $("#op")?.addEventListener("change", () => {
-      void save({ dreamSkin: { opacity: Number($("#op").value) } }, `壁纸可见度 ${$("#op").value}%`);
+      void save({ dreamSkin: { opacity: Number($("#op").value) } }, `壁纸可见度 ${$("#op").value}%`)
+        .then(() => scheduleNativeThemeAutoSync());
     });
 
     $("#scrim")?.addEventListener("input", () => {
@@ -2173,9 +3073,13 @@
       syncSliderVisual($("#scrim"), (x) => `${Math.round(x)}%`);
       if ($("#scrimB")) $("#scrimB").textContent = String(Math.round(v));
       $("#atelier-preview")?.style.setProperty("--at-scrim", String(v / 100));
+      if (resolveSkinMode() !== "host") {
+        const op = Number($("#op")?.value ?? data?.dreamSkin?.opacity ?? 72);
+        $("#hudWallBg")?.style.setProperty("opacity", op <= 0 ? "0" : String(Math.max(0.10, Math.min(0.76, (op / 100) * (1 - (v / 100) * 0.65) + 0.08))));
+      }
     });
     $("#scrim")?.addEventListener("change", () => {
-      void save({ dreamSkin: { scrim: Number($("#scrim").value) } }, `背景遮罩 ${$("#scrim").value}%`);
+      void save({ dreamSkin: { scrim: Number($("#scrim").value) } }, `CDP 背景遮罩 ${$("#scrim").value}%`);
     });
 
     $("#chatOp")?.addEventListener("input", () => {
@@ -2249,8 +3153,8 @@
     bindSwitch("#syncInteraction", (v) => ({ syncInteraction: v }));
     bindSwitch("#autoUpdateCheck", (v) => ({ autoUpdateCheck: v }));
     bindSwitch("#slideshow", (v) => ({ dreamSkin: { slideshow: v } }));
-    bindSwitch("#glassMode", (v) => ({ dreamSkin: { outputMode: v ? "glass" : "transparent" } }));
-    bindSwitch("#dreamEnabled", (v) => ({ dreamSkin: { enabled: v } }), (v) => (v ? "已启用 Antigravity 皮肤" : "已关闭 Antigravity 皮肤"));
+    bindSwitch("#glassMode", (v) => ({ dreamSkin: { outputMode: v ? "glass" : "transparent" } }), (v) => (v ? "已开启磨砂玻璃卡片" : "已关闭磨砂玻璃卡片（仅移除 AI 回复正文底色填充）"));
+    bindSwitch("#agyFollowNative", (v) => ({ dreamSkin: { followNativePreset: v } }), (v) => (v ? "检测到原生 Preset 时将自动避让" : "将保持 CDP 皮肤覆盖原生 Preset"));
     bindSwitch("#sqOn", (v) => ({ sideQuotaEnabled: v }));
     usagePreview = bindUsagePreview();
     $("#wallMore").onclick = event => {
@@ -2262,13 +3166,16 @@
     };
     bindSwitch("#manualQuota", (v) => ({ manualQuota: v }));
 
-    // Pill groups
+    // Pill groups (skip dedicated groups owned by bindAgyNativeThemes!)
     $$(".pillrow[data-group]").forEach((g) => {
       const grp = g.dataset.group;
+      if (grp === "agyMode" || grp === "agySlots" || grp === "skinMode") return;
       g.querySelectorAll(".pill").forEach((btn) => {
         btn.onclick = () => {
           const val = btn.dataset.val;
-          if (grp === "dialogueLocale") {
+          if (grp === "uiLocale") {
+            void save({ uiLocale: val });
+          } else if (grp === "dialogueLocale") {
             void save({ dialogueLocale: val });
           } else if (grp === "pres") {
             void save({ desktopPresentation: val }, val === "mini-dock" ? "已切换为轻量额度浮窗" : "已切回完整桌宠模式");
@@ -2282,7 +3189,8 @@
           } else if (grp === "snd") {
             void save({ soundSet: val }).then(updated => { if (updated) void previewAudio(); });
           } else if (grp === "theme") {
-            void save({ dreamSkin: { themePreset: val } }, `已切换主题：${btn.textContent}`);
+            void save({ dreamSkin: { themePreset: val } }, `已切换主题：${btn.textContent}`)
+              .then(() => scheduleNativeThemeAutoSync());
           } else if (grp === "sqMode") {
             void save({ sideQuotaMode: val });
           } else if (grp === "sqSrc") {
@@ -2293,8 +3201,6 @@
             void save({ sideQuotaDistance: val });
           } else if (grp === "sqStyle") {
             void save({ sideQuotaStyle: val });
-          } else if (grp === "lang") {
-            void save({ dreamSkin: { uiLanguage: val } }, `宿主语言已切换为 ${btn.textContent}`);
           } else if (grp === "dm") {
             void save({ petDisplayMode: val });
           }
@@ -2441,17 +3347,24 @@
       };
     }
     $("#open-wall-dir")?.addEventListener("click", () => void api.command("open-wallpaper-dir"));
-    $("#nextWall")?.addEventListener("click", () => void api.command("next-wallpaper"));
+    $("#nextWall")?.addEventListener("click", async () => {
+      await api.command("next-wallpaper");
+      data = await api.get() || data;
+      render();
+      scheduleNativeThemeAutoSync();
+    });
     $("#refreshQuota")?.addEventListener("click", () => {
       void api.command("quota-refresh");
       say("已请求刷新 Antigravity 配额");
     });
 
     $("#chatTint")?.addEventListener("change", () => {
-      void save({ dreamSkin: { chatTint: $("#chatTint").value } });
+      void save({ dreamSkin: { chatTint: $("#chatTint").value } })
+        .then(() => scheduleNativeThemeAutoSync());
     });
     $("#clearTint")?.addEventListener("click", () => {
-      void save({ dreamSkin: { chatTint: "" } }, "已恢复默认对话气泡色");
+      void save({ dreamSkin: { chatTint: "" } }, "已恢复默认对话气泡色")
+        .then(() => scheduleNativeThemeAutoSync());
     });
     $("#saveTheme")?.addEventListener("click", () => {
       const name = ($("#themeName")?.value || "").trim() || `星轨配置 ${(data.settings.customThemes || []).length + 1}`;
@@ -2460,7 +3373,7 @@
         id: "ct-" + Date.now(),
         name,
         palette: ds.themePreset || "violet",
-        opacity: ds.opacity ?? 55,
+        opacity: ds.opacity ?? 72,
         bubbleTint: data.settings.bubbleTint || "",
         bubbleOpacity: data.settings.bubbleOpacity ?? 98,
         chatTint: ds.chatTint || "",
@@ -2720,7 +3633,13 @@
     $("#dlgUninstall")?.addEventListener("click", async () => {
       const item = activeDlgEntry?.frames?.[activeDlgIndex] || activeDlgEntry?.lead;
       if (!item) return;
-      await api.online("uninstall", item.id);
+      const res = await api.online("uninstall", item.id);
+      if (!res?.ok) {
+        const errMsg = res?.message || (res?.reason === "not-installed" ? "未找到可卸载的商店记录" : "卸载失败，原文件已保留");
+        say(errMsg);
+        if ($("#dlgStatus") && $("#storeDlg")?.open) $("#dlgStatus").textContent = errMsg;
+        return;
+      }
       data = await api.get() || data;
       render();
       if (activeDlgEntry?.isPack) {
@@ -2856,6 +3775,9 @@
       const webSync = $("#oobeWebSync")?.checked !== false;
       const pieMenu = $("#oobePieMenu")?.checked === true;
       const autoStart = $("#oobeAutoStart")?.checked === true;
+      const nextSkinPref = oobeState.skin === "cdp" ? "cdp" : oobeState.skin === "none" ? "host" : "native";
+      userSkinModePref = nextSkinPref;
+      try { localStorage.setItem("catstella_skin_mode", nextSkinPref); } catch {}
       const patch = {
         desktopPresentation: oobeState.pres,
         oobeCompleted: true,
@@ -2884,6 +3806,9 @@
   function openReleaseNotesDialog(notes, markSeen = false) {
     const dlg = $("#releaseNotesDlg");
     if (!dlg || !notes || !Array.isArray(notes.items) || !notes.items.length) return;
+    if (window.CatstellaI18n?.getLocale() === "en-US" && notes.en?.items?.length) {
+      notes = { ...notes, ...notes.en };
+    }
     if ($("#rnVerBadge")) $("#rnVerBadge").textContent = "v" + String(notes.version || "");
     if ($("#rnTitle")) $("#rnTitle").textContent = String(notes.title || `Catstella ${notes.version || ""} 更新内容`);
     const hero = $("#rnHero");

@@ -1,4 +1,6 @@
 <!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>Catstella · Web 插件安装指引</title><style>body{max-width:760px;margin:32px auto;padding:0 20px;font:14px/1.8 "Microsoft YaHei UI","Segoe UI",sans-serif;color:#393148;background:#f8f6fb}h1{font-size:22px}h2{font-size:16px;margin-top:28px;border-left:4px solid #a58bd1;padding-left:10px}code{background:#ece5f6;border-radius:6px;padding:1px 7px;font-family:Consolas,monospace;font-size:13px}ol li{margin:6px 0}.note{background:#fff;border:1px solid #e2d8ee;border-radius:10px;padding:12px 16px;color:#7c6a90;font-size:13px}</style></head><body>
+<nav><button id="zh">中文</button> <button id="en">EN</button></nav>
+<main lang="zh-CN">
 <h1>Catstella · Web 端插件安装指引</h1>
 <p>安装包会把插件文件复制到本目录（<code>web-extension</code>）。请按浏览器对应的步骤加载扩展。</p>
 <h2>Firefox（临时加载）</h2>
@@ -9,4 +11,28 @@
 <div class="note">每次更新插件后，在扩展卡片上点「重新加载」即可。</div>
 <h2>常见问题</h2>
 <p>· 扩展在浏览器里读取额度和会话用量。桌面联动使用本机环回连接。<br>· 更新检测和在线图库会访问 Catstella 的 GitHub 仓库。<br>· 卸载：直接在浏览器扩展页移除，并删除本目录。</p>
-</body></html>
+</main>
+<main lang="en-US" hidden>
+<h1>Catstella · Web extension setup</h1>
+<p>Find the extension files in this folder (<code>web-extension</code>). Follow the steps for your browser.</p>
+<h2>Firefox · Load temporarily</h2>
+<ol><li>Open <code>about:debugging#/runtime/this-firefox</code>.</li><li>Click “Load Temporary Add-on…” and select <code>kimino-gemini-companion.xpi</code> in this folder.</li><li>Open <code>gemini.google.com</code>. Your pet appears at the bottom right.</li></ol>
+<div class="note">This test XPI is unsigned. Load it again after restarting Firefox.</div>
+<h2>Edge / Chrome · Developer mode</h2>
+<ol><li>Open <code>edge://extensions</code> or <code>chrome://extensions</code>.</li><li>Turn on Developer mode.</li><li>Extract <code>kimino-gemini-companion-edge-chrome.zip</code>. Click “Load unpacked” and select the folder containing <code>manifest.json</code>.</li></ol>
+<div class="note">After updating, click Reload on the extension card.</div>
+<h2>Privacy and removal</h2>
+<p>The extension reads quota and session usage in your browser. The desktop bridge uses a local loopback connection.<br>Update checks and the online gallery contact Catstella’s GitHub repository.<br>To uninstall, remove the extension in your browser and delete this folder.</p>
+</main>
+<script>
+function show(lang) {
+  document.documentElement.lang = lang;
+  for (const section of document.querySelectorAll('main')) {
+    section.hidden = section.lang !== lang;
+    if (!section.hidden) document.title = section.querySelector('h1').textContent;
+  }
+}
+document.getElementById('zh').onclick = () => show('zh-CN');
+document.getElementById('en').onclick = () => show('en-US');
+show(/^zh/i.test(navigator.language) ? 'zh-CN' : 'en-US');
+</script></body></html>

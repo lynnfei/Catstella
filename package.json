@@ -1,11 +1,12 @@
 {
   "name": "catstella",
-  "version": "0.8.0",
+  "version": "0.9.0",
   "private": true,
   "byokDevelopment": false,
   "description": "Catstella: All-in-one Gemini Catgirl Companion Suite (Desktop Widget, IDE Dream Skin, Web Extension)",
   "scripts": {
-    "prepare:frontend": "node src-tauri/scripts/prepare-frontend.cjs",
+    "sync:locales": "node tools/sync-locales.cjs",
+    "prepare:frontend": "node tools/sync-locales.cjs --desktop-only && node src-tauri/scripts/prepare-frontend.cjs",
     "build:tauri": "cargo build --manifest-path src-tauri/Cargo.toml --release",
     "build:installers": "node src-tauri/scripts/build-tauri-installer.cjs",
     "setup:inno": "node tools/ensure-inno.cjs",

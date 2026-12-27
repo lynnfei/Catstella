@@ -228,11 +228,26 @@
       const days = Math.floor(totalMins / 1440);
       const hours = Math.floor((totalMins % 1440) / 60);
       const mins = totalMins % 60;
-      if (days > 0) return `${days}d ${hours}h 后重置`;
-      if (hours > 0) return `${hours}h ${mins}m 后重置`;
-      return `${mins}m 后重置`;
+      const duration = days > 0 ? `${days}d ${hours}h` : hours > 0 ? `${hours}h ${mins}m` : `${mins}m`;
+      return globalThis.CatstellaI18n?.getLocale() === "en-US" ? `Resets in ${duration}` : `${duration} 后重置`;
     }
     return fallback;
+  }
+
+  function formatSampleFreshness(ts, now = Date.now()) {
+    if (typeof ts !== "number" || !Number.isFinite(ts) || ts <= 0 || ts > now + 60_000) return "";
+    const ageMs = Math.max(0, now - ts);
+    if (ageMs < 60_000) return "刚刚";
+    const mins = Math.floor(ageMs / 60_000);
+    if (mins < 60) return `${mins}分钟前`;
+    const hours = Math.floor(mins / 60);
+    if (hours < 24) return `${hours}小时前`;
+    const d = new Date(ts);
+    const mm = String(d.getMonth() + 1).padStart(2, "0");
+    const dd = String(d.getDate()).padStart(2, "0");
+    const hh = String(d.getHours()).padStart(2, "0");
+    const mi = String(d.getMinutes()).padStart(2, "0");
+    return `${mm}/${dd} ${hh}:${mi}`;
   }
 
   function resetDeadlinePassed(resetAt, now) {
@@ -247,7 +262,7 @@
   function cleanModelLabel(value) {
     return typeof value === "string" ? value.replace(/[\u200b-\u200f\u2060\u2066-\u2069\ufeff]/g, "")
       .replace(/\s+/g, " ")
-      .replace(/[\s.!。:：,，;；–—|·(\[（-]*(?:applies\s+to\s*(?:[\/／]btw\b|(?:all |new )?messages?\b)|takes effect (?:after|on)\b).*$/i, "")
+      .replace(/[\s.!。:：,，;；–—|·(\[（-]*(?:applies\s+to\s*(?:[\/／]btw\b|(?:all |new )?messages?\b)|takes effect (?:after|on)\b|(?:仅)?适用于\s*(?:[\/／]btw\b|(?:此轮次|本轮|下轮|后续|所有|新))|(?:仅)?对\s*(?:[\/／]btw\b|(?:此轮次|本轮|下轮|后续|新))|(?:将)?在\s*(?:此轮次|本轮|下轮|后续).{0,8}生效).*$/i, "")
       .trim() : "";
   }
 
@@ -259,10 +274,15 @@
     const claude = q.claudeGpt;
     const isArgon = supportArgon && /argon/i.test(name);
     const isClaudeGpt = !isArgon && /\b(?:claude|opus|sonnet|haiku|gpt|o[134])(?=\b|\d|-)/i.test(name);
-    if (isClaudeGpt && (percent(claude?.fiveHour) !== null || percent(claude?.weekly) !== null)) {
-      return { pool: "claudeGpt", fiveHour: percent(claude.fiveHour), weekly: percent(claude.weekly),
-        fiveHourReset: claude.fiveHourReset || claude.resetsAt || "",
-        weeklyReset: claude.weeklyReset || claude.weeklyResetsAt || "" };
+    // Never fall back to Gemini's quota pool when Claude/GPT is active and missing data.
+    if (isClaudeGpt) {
+      return {
+        pool: "claudeGpt",
+        fiveHour: percent(claude?.fiveHour),
+        weekly: percent(claude?.weekly),
+        fiveHourReset: claude?.fiveHourReset || claude?.resetsAt || "",
+        weeklyReset: claude?.weeklyReset || claude?.weeklyResetsAt || ""
+      };
     }
 
     const argon = supportArgon ? q.argon : null;
@@ -297,8 +317,10 @@
     const webWeek = finitePct(liveWebQuota?.weeklyRemainingPct) ?? toDisplayPercent(liveWebQuota?.weeklyUsedPct, "used");
 
     const liveAgyQuota = q.online !== false && q.stale !== true && q.cached !== true;
-    const fiveRemaining = manual || (liveAgyQuota && !resetDeadlinePassed(agyResets, now)) ? agyFive : null;
-    const weekRemaining = manual || (liveAgyQuota && !resetDeadlinePassed(agyWeekResets, now)) ? agyWeek : null;
+    const fiveWindowLive = liveAgyQuota && q.fiveHourStale !== true && !resetDeadlinePassed(agyResets, now);
+    const weekWindowLive = liveAgyQuota && q.weeklyStale !== true && !resetDeadlinePassed(agyWeekResets, now);
+    const fiveRemaining = manual || fiveWindowLive ? agyFive : null;
+    const weekRemaining = manual || weekWindowLive ? agyWeek : null;
     const hasAgy = fiveRemaining !== null || weekRemaining !== null || manual;
     const pref = ["auto", "agy", "web"].includes(s.sideQuotaSource) ? s.sideQuotaSource : "auto";
     const rawFg = snapshot.visibility?.effectiveForeground || snapshot.visibility?.foregroundKind;
@@ -312,17 +334,29 @@
 
     if (source === "web") {
       const modelLabel = cleanModelLabel(wq?.lastModel) || (wc.online ? "Gemini Web" : "Web 缓存");
+      const webSampleAt = Number.isFinite(wq?.fiveSampleAt) ? wq.fiveSampleAt
+        : Number.isFinite(wq?.weekSampleAt) ? wq.weekSampleAt
+        : Number.isFinite(wc.lastSeen) ? wc.lastSeen : null;
+      const webFresh = formatSampleFreshness(webSampleAt, now);
       const sourceBadge = wc.online
         ? (isUsedMode(mode) ? "Web · 已用" : "Web · 剩余")
-        : (wq ? (isUsedMode(mode) ? "缓存 · 已用" : "缓存 · 剩余") : "Web 未连接");
+        : (wq ? "Web · 已断连" : "Web 未连接");
+      const webSourceSuffix = wq?.displaySource === "official" ? " · 官方"
+        : wq?.displaySource === "estimate" ? " · 估算" : "";
+      const liveReset = liveWebQuota?.resetHint || (webFresh ? `实时同步 · ${webFresh}` : "实时同步");
+      const offlineReset = webFresh ? `已断连 · 上次 ${webFresh}` : "等待同步";
       return {
         source: "web",
         sourceBadge,
-        modelLabel: wq?.displaySource === "official" ? `${modelLabel} · 官方` : modelLabel,
+        freshness: wc.online ? "live" : (wq ? "offline" : "unknown"),
+        sampleAt: webSampleAt,
+        modelLabel: `${modelLabel}${webSourceSuffix}`,
         fiveHour: webFive,
         weekly: webWeek,
-        fiveHourReset: liveWebQuota?.resetHint || (wc.online ? "实时同步" : "等待同步"),
-        weeklyReset: liveWebQuota?.weeklyResetHint || (liveWebQuota?.dailyTotal != null ? `今日 ${liveWebQuota.dailyTotal} 次` : "等待同步"),
+        fiveHourReset: wc.online ? liveReset : offlineReset,
+        weeklyReset: wc.online
+          ? (liveWebQuota?.weeklyResetHint || (liveWebQuota?.dailyTotal != null ? `今日 ${liveWebQuota.dailyTotal} 次` : (webFresh ? `实时同步 · ${webFresh}` : "等待同步")))
+          : offlineReset,
         metricMode: mode,
         orchestrator: false,
         modelOrchestrator: false
@@ -342,16 +376,38 @@
     const thinking = thinkingRaw && thinkingRaw !== "默认" ? ` · ${thinkingRaw}` : "";
     const modelOrchestrator = isOrchestrator;
     const orchestrator = modelOrchestrator && (fg === "host" || fg === "unknown");
+    const agySampleAt = Number.isFinite(q.observedAt) ? q.observedAt : (Number.isFinite(q.fetchedAt) ? q.fetchedAt : null);
+    const agyFresh = formatSampleFreshness(agySampleAt, now);
+    const agyFreshness = manual ? "manual"
+      : q.status === "cdp-disabled" ? "cdp-disabled"
+      : q.online === false ? "offline"
+      : q.stale === true ? "stale"
+      : q.cached === true ? "cached"
+      : "live";
+    const agySourceBadge = manual
+      ? (isUsedMode(mode) ? "手动 · 已用" : "手动 · 剩余")
+      : agyFreshness === "cdp-disabled" ? "AGY · 未开调试"
+      : agyFreshness === "offline" ? "AGY · 已断连"
+      : agyFreshness === "stale" ? "AGY · 已过期"
+      : agyFreshness === "cached" ? "AGY · 缓存"
+      : (isUsedMode(mode) ? "AGY · 已用" : "AGY · 剩余");
+    const agyUnavailableHint = agyFreshness === "cdp-disabled"
+      ? "未开启调试通道"
+      : agyFreshness === "offline"
+        ? (agyFresh ? `宿主已断连 · 上次 ${agyFresh}` : "宿主已断连 · 等待重连")
+        : agyFreshness === "stale"
+          ? (agyFresh ? `读数已过期 · 上次 ${agyFresh}` : "读数已过期 · 等待刷新")
+          : (agyFresh ? `等待刷新 · 上次 ${agyFresh}` : "等待刷新");
     return {
       source: "agy",
-      sourceBadge: manual
-        ? (isUsedMode(mode) ? "手动 · 已用" : "手动 · 剩余")
-        : (q.stale || q.cached ? "本机缓存" : q.online ? (isUsedMode(mode) ? "AGY · 已用" : "AGY · 剩余") : "本机读取"),
+      sourceBadge: agySourceBadge,
+      freshness: agyFreshness,
+      sampleAt: manual ? null : agySampleAt,
       modelLabel: `${agyModel}${thinking}`,
       fiveHour: fiveRemaining,
       weekly: weekRemaining,
-      fiveHourReset: manual ? "手动额度兜底" : !liveAgyQuota ? "等待刷新" : formatResetLabel(agyResets, fiveRemaining === null ? "尚未读取真实额度" : "本机实时窗口"),
-      weeklyReset: manual ? "手动额度兜底" : !liveAgyQuota ? "等待刷新" : formatResetLabel(agyWeekResets, weekRemaining === null ? "尚未读取周周期" : "本机周窗口"),
+      fiveHourReset: manual ? "手动额度兜底" : !fiveWindowLive ? (liveAgyQuota ? "读数已过期 · 等待刷新" : agyUnavailableHint) : formatResetLabel(agyResets, fiveRemaining === null ? "尚未读取真实额度" : "本机实时窗口"),
+      weeklyReset: manual ? "手动额度兜底" : !weekWindowLive ? (liveAgyQuota ? "读数已过期 · 等待刷新" : agyUnavailableHint) : formatResetLabel(agyWeekResets, weekRemaining === null ? "尚未读取周周期" : "本机周窗口"),
       metricMode: mode,
       orchestrator,
       modelOrchestrator
@@ -823,10 +879,12 @@
   }
 
   class SideQuotaController {
-    constructor({ container, mascot, onOpenQuota, createView }) {
+    constructor({ container, mascot, miniDockTrigger = null, miniDockHost = null, onOpenQuota, createView }) {
       this.createView = createView;
       this.container = container;
       this.mascot = mascot;
+      this.miniDockTrigger = miniDockTrigger;
+      this.miniDockHost = miniDockHost || miniDockTrigger;
       this.onOpenQuota = onOpenQuota;
       this.prevSide = null;
       this.lastPlacement = null;
@@ -839,6 +897,7 @@
       this.tipHoverTrigger = false;
       this.tipHoverBox = false;
       this.tipFocused = false;
+      this.tipPinned = false;
       this.tipSuppressedByEsc = false;
       this.tipOpen = false;
       this.tipHideTimer = 0;
@@ -929,14 +988,19 @@
       if (!this.tipLeaveTimer) this._scheduleTooltipLeave("both");
     }
 
+    _activeTrigger() {
+      return this.lastState?.miniDock && this.miniDockTrigger ? this.miniDockTrigger : this.trigger;
+    }
+
     handleExternalHoverCheck(x, y) {
       if (!Number.isFinite(x) || !Number.isFinite(y)) return;
       const el = document.elementFromPoint(x, y);
-      const overTrigger = Boolean(el && this.trigger.contains(el));
+      const activeTrigger = this._activeTrigger();
+      const overTrigger = Boolean(el && activeTrigger && activeTrigger.contains(el));
       const overBox = Boolean(el && this.tooltip.contains(el));
       if (!overTrigger && !overBox) {
         this.tipSuppressedByEsc = false;
-        if (this.tipHoverTrigger || this.tipHoverBox || this.tipOpen) {
+        if (this.tipHoverTrigger || this.tipHoverBox || (this.tipOpen && !this.tipPinned)) {
           this.handleExternalLeave(false);
         }
         return;
@@ -948,6 +1012,23 @@
       this.tipHoverBox = overBox;
       this._syncHoverVisual();
       this.syncTooltipVisibility();
+    }
+
+    toggleMiniTooltip() {
+      const s = this.lastState;
+      if (!s || !s.miniDock || s.dragging || s.clickThrough) return;
+      clearTimeout(this.tipLeaveTimer);
+      this.tipLeaveTimer = 0;
+      this.tipSuppressedByEsc = false;
+      if (this.tipPinned) {
+        this.tipPinned = false;
+        this.tipHoverTrigger = false;
+        this.tipHoverBox = false;
+        this.syncTooltipVisibility(true);
+      } else {
+        this.tipPinned = true;
+        this.syncTooltipVisibility();
+      }
     }
 
     _bindEvents() {
@@ -1000,12 +1081,43 @@
       this.tooltip.addEventListener("pointerleave", () => {
         this._scheduleTooltipLeave("both");
       });
+      if (this.miniDockTrigger) {
+        this.miniDockTrigger.addEventListener("pointerenter", (event) => {
+          if (event.pointerType === "touch") return;
+          const s = this.lastState;
+          if (!s || !s.miniDock || s.dragging || s.clickThrough) return;
+          clearTimeout(this.tipLeaveTimer);
+          this.tipLeaveTimer = 0;
+          this.tipHoverTrigger = true;
+          this.tipHoverBox = false;
+          this.tipSuppressedByEsc = false;
+          this.syncTooltipVisibility();
+        });
+        this.miniDockTrigger.addEventListener("pointerleave", () => {
+          if (!this.lastState?.miniDock) return;
+          this.tipSuppressedByEsc = false;
+          this._scheduleTooltipLeave("trigger");
+        });
+        this.miniDockTrigger.addEventListener("focusin", () => {
+          if (!this.lastState?.miniDock || !this.miniDockTrigger.matches(":focus-visible")) return;
+          this.tipFocused = true;
+          this.tipSuppressedByEsc = false;
+          this.syncTooltipVisibility();
+        });
+        this.miniDockTrigger.addEventListener("focusout", () => {
+          if (!this.lastState?.miniDock) return;
+          this.tipFocused = false;
+          this.tipSuppressedByEsc = false;
+          this.syncTooltipVisibility();
+        });
+      }
       document.addEventListener("pointermove", (event) => {
         if (!this.tipHoverTrigger && !this.tipHoverBox) return;
         const el = Number.isFinite(event.clientX) && Number.isFinite(event.clientY)
           ? document.elementFromPoint(event.clientX, event.clientY)
           : event.target;
-        const overTrigger = Boolean(el && this.trigger.contains(el));
+        const activeTrigger = this._activeTrigger();
+        const overTrigger = Boolean(el && activeTrigger && activeTrigger.contains(el));
         const overBox = Boolean(el && this.tooltip.contains(el));
         if (!overTrigger && this.tipHoverTrigger) {
           this.trigger.dataset.hovered = "false";
@@ -1063,6 +1175,7 @@
       clearTimeout(this.tipLeaveTimer);
       this.tipLeaveTimer = 0;
       this.tipFocused = false;
+      this.tipPinned = false;
       if (suppressedByEsc) this.tipSuppressedByEsc = true;
       this.tipHoverTrigger = false;
       this.tipHoverBox = false;
@@ -1071,11 +1184,24 @@
     }
 
     _positionTooltip() {
-      if (!this.lastPlacement || this.tooltip.hidden) return;
+      if (this.tooltip.hidden) return;
+      let anchorPlacement = this.lastPlacement;
+      if (this.lastState?.miniDock && this.miniDockHost) {
+        const rect = this.miniDockHost.getBoundingClientRect();
+        if (rect.width > 0 && rect.height > 0) {
+          anchorPlacement = {
+            x: rect.left,
+            y: rect.top,
+            side: rect.left > window.innerWidth / 2 ? "right" : "left",
+            widget: { width: rect.width, height: rect.height, scale: 1 }
+          };
+        }
+      }
+      if (!anchorPlacement) return;
       const el = this.tooltip;
       const p = computeTooltipPlacement(
         { width: window.innerWidth, height: window.innerHeight },
-        this.lastPlacement, el.offsetWidth
+        anchorPlacement, el.offsetWidth
       );
       el.dataset.tipSide = p.side;
       el.style.maxHeight = Math.floor(p.room) + "px";
@@ -1088,7 +1214,7 @@
     _syncTooltipContent() {
       const state = this.lastState;
       if (!state) return;
-      const detailed = state.detailed && (this.tipHoverTrigger || this.tipHoverBox);
+      const detailed = state.detailed && (this.tipHoverTrigger || this.tipHoverBox || this.tipPinned);
       if (this.createView) {
         this.view ??= this.createView(this.tooltip);
         this.view.render(this.snapshot, state.metrics, detailed);
@@ -1104,14 +1230,17 @@
 
     syncTooltipVisibility(immediate = false) {
       const state = this.lastState;
-      const allowed = Boolean(state && !state.suppressed && !state.dragging && !state.clickThrough && !this.tipSuppressedByEsc);
-      const wantOpen = allowed && (this.tipHoverTrigger || this.tipHoverBox || this.tipFocused);
+      const tipAllowed = state
+        ? (state.miniDock ? (!state.dragging && !state.clickThrough && !this.tipSuppressedByEsc && this.snapshot?.visibility?.visible !== false)
+          : (!state.suppressed && !state.dragging && !state.clickThrough && !this.tipSuppressedByEsc))
+        : false;
+      const wantOpen = tipAllowed && (this.tipHoverTrigger || this.tipHoverBox || this.tipFocused || this.tipPinned);
 
       if (wantOpen === this.tipOpen) {
         if (wantOpen) {
           this._syncTooltipContent();
           this._positionTooltip();
-        } else if (immediate || !allowed) {
+        } else if (immediate || !tipAllowed) {
           clearTimeout(this.tipHideTimer);
           this._hideTooltip();
         }
@@ -1131,7 +1260,7 @@
       } else {
         this.tooltip.dataset.open = "false";
         this.tooltip.classList.remove("interactive");
-        const exitMs = (immediate || !allowed || state?.reducedMotion) ? 0 : 160;
+        const exitMs = (immediate || !tipAllowed || state?.reducedMotion) ? 0 : 160;
         if (exitMs === 0) {
           this._hideTooltip();
         } else {
@@ -1202,7 +1331,7 @@
       const suppressed = miniDock || !enabled || Boolean(mainBubbleVisible) || !artReady || snapshot?.visibility?.visible === false;
 
       const theme = snapshot?.dreamSkin?.themePreset;
-      if (["violet", "pink", "ocean", "onyx"].includes(theme)) {
+      if (["violet", "pink", "ocean", "onyx", "nord", "gruvbox", "tokyo", "forest"].includes(theme)) {
         document.body.dataset.theme = theme;
       } else {
         delete document.body.dataset.theme;
@@ -1260,6 +1389,7 @@
       this.slot.dataset.clickThrough = String(clickThrough);
 
       const interactiveActive = enabled && artReady && !suppressed && !dragging && !clickThrough;
+      const tooltipAllowed = miniDock ? (!dragging && !clickThrough && snapshot?.visibility?.visible !== false) : interactiveActive;
       this.trigger.inert = !interactiveActive;
       this.trigger.tabIndex = interactiveActive ? 0 : -1;
       this.trigger.classList.toggle("interactive", interactiveActive);
@@ -1274,14 +1404,16 @@
         `${orchPrefix}${metrics.sourceBadge}：5小时${metricWord} ${formatPctText(disp5)}，1周${metricWord} ${formatPctText(disp1)}`
       );
 
-      if (!interactiveActive && (this.tipOpen || !this.tooltip.hidden)) {
+      if (!tooltipAllowed && (this.tipOpen || !this.tooltip.hidden)) {
         this.tipFocused = false;
+        this.tipPinned = false;
         this.dismissTooltip(false, true);
       }
 
       this.snapshot = snapshot;
       this.lastState = {
         detailed: s.usagePopup === "detail",
+        miniDock,
         variant,
         sideDistance,
         sideSize,
@@ -1293,8 +1425,13 @@
         metrics
       };
 
-      if (this.tipOpen) this._syncTooltipContent();
-      if (enabled && artReady) this.refreshLayout();
+      if (this.tipOpen) {
+        this._syncTooltipContent();
+        this._positionTooltip();
+      }
+      // Skip live gauge repositioning during drag so the gauge fades out cleanly without jumping,
+      // then relocates invisibly once dropped before fading back in.
+      if (enabled && artReady && !dragging && !miniDock) this.refreshLayout();
     }
   }
 
