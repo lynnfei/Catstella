@@ -82,6 +82,12 @@ html.kimino-dream-active[data-kimino-style="solid"] {
   --kg-filter-override: none;
 }
 
+/* Opt-in offscreen virtualization: strictly completed messages only (never live last turn or Canvas). */
+html.kimino-dream-active[data-kg-virtualize="true"] model-response:not(:last-of-type):not(:has(canvas)) {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 240px;
+}
+
 /* 基底层：全窗基底色（z -100000，垫在壁纸 -99999 之下）
    ⚠️ body 必须保持透明——body 不透明背景会盖住负 z-index 的壁纸/基底层 */
 html.kimino-dream-active body {

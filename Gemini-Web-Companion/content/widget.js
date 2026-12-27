@@ -1372,12 +1372,15 @@
         'enabled', 'character', 'soundEnabled', 'widgetScale', 'widgetPos',
         'bubbleVisible', 'chatTint', 'chatOpacity', 'replyOpacity', 'onlineCharacterPacks', 'syncCharacter',
         'petDisplayMode', 'agyBridgeState', 'ambientChatter', 'syncAgyUsage', 'quotaView', 'quotaDisplay', 'showAgyQuotaInCompact',
-        'syncInteraction', 'dialogueLocale', 'userHonorificMode', 'customHonorific', 'headPatDay', 'headPatToday', 'headPatTotal'
+        'syncInteraction', 'uiLocale', 'dialogueLocale', 'userHonorificMode', 'customHonorific', 'headPatDay', 'headPatToday', 'headPatTotal'
       ]);
       config = { ...config, ...stored };
     } catch (e) {}
 
-    if (config.dialogueLocale === 'en-US') await loadDialogue(config.dialogueLocale);
+    const i18n = window.CatstellaI18n;
+    const uiLanguage = () => i18n?.resolve(config.uiLocale) || 'zh-CN';
+    const speechLanguage = () => uiLanguage() === 'en-US' ? 'en-US' : config.dialogueLocale;
+    if (speechLanguage() === 'en-US') await loadDialogue('en-US');
     widgetEnabled = config.enabled !== false;
     localCharacter = config.character || 'gemini-star-v1';
     onlineCharacterPacks = config.onlineCharacterPacks || {};
@@ -1634,6 +1637,10 @@
                 <small class="kg-hint" style="opacity:.7">默认跟随上面的用户气泡透明度；单独拖动后仅影响模型回答的底色。点击状态文字可恢复跟随。</small>
               </div>
               <div class="kg-row">
+                <label class="kg-row-label" for="kg-ui-locale"><span>界面语言</span></label>
+                <select class="kg-skin-style" id="kg-ui-locale"><option value="auto">自动</option><option value="zh-CN">中文</option><option value="en-US">English</option></select>
+              </div>
+              <div class="kg-row">
                 <label class="kg-row-label" for="kg-dialogue-locale"><span>台词语言</span></label>
                 <select class="kg-skin-style" id="kg-dialogue-locale">
                   <option value="zh-CN">中文</option>
@@ -1760,6 +1767,7 @@
     `);
 
     shadow.appendChild(wrapper);
+    i18n?.apply(wrapper, uiLanguage());
 
     const charBox = wrapper.querySelector('.kimino-character-box');
     const sleepShell = charBox.parentElement;
@@ -1810,6 +1818,13 @@
     const legacyQuota = wrapper.querySelector('.kg-quota-legacy');
     const usageMount = wrapper.querySelector('.kg-usage-mount');
     let usageViewer, usageSignature = '';
+    function liveAgyQuota() {
+      if (!syncAgyUsage || !bridgeState?.online) return null;
+      const q = bridgeState.desktop?.agyQuota;
+      if (!q || (!q.stale && q.online !== false)) return q;
+      return q.manual ? { ...q, claudeGpt: null } : null;
+    }
+
     function renderUsage() {
       const compact = quotaView === 'compact' && typeof window.KiminoUsageViewer === 'function';
       legacyQuota.hidden = compact;
@@ -1833,7 +1848,7 @@
             state: quota?.weeklyPending ? 'pending' : '' }
         ]
       }];
-      const desktop = showAgyQuotaInCompact && syncAgyUsage && bridgeState?.online ? bridgeState.desktop?.agyQuota : null;
+      const desktop = showAgyQuotaInCompact ? liveAgyQuota() : null;
       if (desktop) {
         const row = (label, remaining, reset) => {
           const resetAt = typeof reset === 'string' && /^\d{4}-\d{2}-\d{2}T/.test(reset) ? Date.parse(reset) : undefined;
@@ -1912,7 +1927,7 @@
 
       // 更新气泡内 AGY 额度行
       if (agyCompRow && agyCompVal) {
-        const aq = syncAgyUsage && bridgeState?.online ? bridgeState.desktop?.agyQuota : null;
+        const aq = liveAgyQuota();
         if (aq && (typeof aq.fiveHour === 'number' || typeof aq.weekly === 'number')) {
           const f5 = typeof aq.fiveHour === 'number' ? `5h ${quotaLabel()} ${quotaValue(aq.fiveHour)}%` : '5h —';
           const fw = typeof aq.weekly === 'number' ? `1w ${quotaLabel()} ${quotaValue(aq.weekly)}%` : '1w —';
@@ -2198,24 +2213,96 @@
       statusLine = statusSource = null;
     }
 
+    const claimedAgyEventIds = new Set();
+    const inFlightAgyClaims = new Set();
+    let isNoticeReceiver = false;
+    let routeGeneration = 0;
+    let lastRoutePath = window.location.pathname;
+    const syncRouteGeneration = () => {
+      if (window.location.pathname !== lastRoutePath) {
+        lastRoutePath = window.location.pathname;
+        routeGeneration++;
+        if (statusSource === 'web') clearStatusLine();
+      }
+      return routeGeneration;
+    };
+    const markAgyEventClaimed = (id) => {
+      if (!id) return;
+      claimedAgyEventIds.add(id);
+      if (claimedAgyEventIds.size > 128) {
+        const oldest = claimedAgyEventIds.values().next().value;
+        claimedAgyEventIds.delete(oldest);
+      }
+    };
+    const isAgyEventClaimed = (id) => {
+      if (!id) return true;
+      if (claimedAgyEventIds.has(id)) return true;
+      const bridgeClaimed = bridgeState?.desktop?.claimedNoticeIds;
+      if (Array.isArray(bridgeClaimed) && bridgeClaimed.includes(id)) {
+        markAgyEventClaimed(id);
+        return true;
+      }
+      return false;
+    };
+
     function syncAgyTalk() {
-      const activity = bridgeState?.online ? bridgeState.desktop?.modelActivity : null;
-      const { kind, stepIndex, expiresAt } = activity || {};
-      // Align with desktop v0.7.4+ low-noise director: suppress noisy per-step running/done chatter;
-      // only surface critical interruptions (model-waiting / model-error).
-      const ongoing = kind === 'model-waiting';
+      const gen = syncRouteGeneration();
+      if (!bridgeState?.online) {
+        if (statusSource === 'agy') clearStatusLine();
+        return;
+      }
+      const noticeOwner = bridgeState?.desktop?.agyNoticeOwner;
+      const activity = bridgeState.desktop?.modelActivity;
+      const { kind, stepIndex, expiresAt, waitingUser, eventId } = activity || {};
+      // Cover both standalone model-waiting and running+waitingUser interruptions.
+      const ongoing = kind === 'model-waiting' || (kind === 'model-running' && waitingUser === true);
       const terminal = kind === 'model-error' && Number.isFinite(expiresAt) && expiresAt > Date.now();
       if (!Number.isSafeInteger(stepIndex) || (!ongoing && !terminal)) {
         if (statusSource === 'agy') clearStatusLine();
-        lastAgyTalkKey = null;
         return;
       }
-      if (!widgetEnabled || trackerStatus !== 'idle' || !bubbleVisible || settingsOpen || document.hidden ||
-          isHiddenByDesktopPriority() || (statusLine && statusSource !== 'agy')) return;
-      const key = `${kind}:${stepIndex}:${expiresAt}`;
-      if (key === lastAgyTalkKey) return;
-      lastAgyTalkKey = key;
-      showStatusLine(kind, ongoing ? 0 : Math.max(1, expiresAt - Date.now()), { step: stepIndex }, 'agy');
+      const displayKind = ongoing ? 'model-waiting' : 'model-error';
+      const prefix = ongoing ? 'wait' : 'err';
+      // Canonical eventId shared identically with Desktop (`wait:<id>` / `err:<id>`).
+      const canonicalId = eventId ? `${prefix}:${eventId}` : `${prefix}:${stepIndex}`;
+
+      if (noticeOwner === 'desktop' || noticeOwner === 'none') {
+        // Desktop owns alerts or Bridge globally muted (`none` is consumed centrally by Bridge).
+        if (statusSource === 'agy') clearStatusLine();
+        return;
+      }
+      if (isAgyEventClaimed(canonicalId) || inFlightAgyClaims.has(canonicalId)) return;
+
+      // Hidden or non-elected background tabs never claim/consume notices so they cannot steal foreground alerts.
+      if (document.hidden || !isNoticeReceiver) return;
+
+      const locallyMuted = !bubbleVisible || !widgetEnabled;
+      if (locallyMuted) {
+        inFlightAgyClaims.add(canonicalId);
+        Promise.resolve(api.sendMessage({ type: 'KG_CLAIM_NOTICE', eventId: canonicalId, muted: true }))
+          .then(res => { if (res?.consumed || res?.alreadyClaimed) markAgyEventClaimed(canonicalId); })
+          .catch(() => {})
+          .finally(() => { inFlightAgyClaims.delete(canonicalId); });
+        return;
+      }
+      if (trackerStatus !== 'idle' || settingsOpen || isHiddenByDesktopPriority() || (statusLine && statusSource !== 'agy')) {
+        return;
+      }
+
+      // Atomically claim the eventId from Desktop Bridge BEFORE displaying; fail closed on null/offline errors.
+      inFlightAgyClaims.add(canonicalId);
+      Promise.resolve(api.sendMessage({ type: 'KG_CLAIM_NOTICE', eventId: canonicalId, muted: false }))
+        .then(res => {
+          if (res?.alreadyClaimed || res?.consumed) markAgyEventClaimed(canonicalId);
+          if (res?.granted !== true) return;
+          markAgyEventClaimed(canonicalId);
+          if (gen !== routeGeneration || !bridgeState?.online || document.hidden || !isNoticeReceiver || !bubbleVisible || !widgetEnabled) return;
+          if (bridgeState?.desktop?.agyNoticeOwner === 'desktop' || bridgeState?.desktop?.agyNoticeOwner === 'none') return;
+          lastAgyTalkKey = canonicalId;
+          showStatusLine(displayKind, ongoing ? 0 : Math.max(1, expiresAt - Date.now()), { step: stepIndex }, 'agy');
+        })
+        .catch(() => {})
+        .finally(() => { inFlightAgyClaims.delete(canonicalId); });
     }
 
     let sparkFeedback, sparkReduced, lastTalkClick = -Infinity;
@@ -2510,6 +2597,7 @@
     const wallTransition = settingsPanel.querySelector('#kg-wallpaper-transition');
     const wallpaperSettings = window.KiminoWallpaperSettings;
     const blurSlider = settingsPanel.querySelector('#kg-wallpaper-blur');
+    const uiSelect = settingsPanel.querySelector('#kg-ui-locale');
     const languageSelect = settingsPanel.querySelector('#kg-dialogue-locale');
     const honorificSelect = settingsPanel.querySelector('#kg-honorific-mode');
     const honorificInput = settingsPanel.querySelector('#kg-honorific-name');
@@ -2530,7 +2618,7 @@
       'enabled', 'skinStyle', 'skinEnabled', 'quotaView', 'quotaDisplay', 'syncAgyUsage', 'showAgyQuotaInCompact', 'bubbleVisible', 'chatTint', 'chatOpacity', 'replyOpacity', 'syncChatStyle', 'ambientChatter', 'soundEnabled', 'widgetScale',
       'wallpaperOpacity', 'wallpaperBlur', 'webSharedGlass', 'character', 'wallpaperId', 'customWallpapers',
       'webWallpaperSlideshow','webWallpaperInterval','webWallpaperCycle','webWallpaperFit','webWallpaperTransition',
-      'dialogueLocale', 'userHonorificMode', 'customHonorific',
+      'uiLocale', 'dialogueLocale', 'userHonorificMode', 'customHonorific',
       'syncCharacter', 'syncWallpaper', 'petDisplayMode', 'agyBridgeState', 'agySyncedWallpaper'
     ];
     const appearanceOf = state => JSON.stringify([state?.online, state?.desktop?.characterPack,
@@ -2585,6 +2673,7 @@
         paintQuota(latestTrackerSnapshot);updateVisibilityAndBridgeUI();
         settingsPanel.querySelector('#kg-quota-style').value = st.quotaView === 'compact' ? 'compact' : 'classic';
         settingsPanel.querySelector('.kg-compact-agy-row').hidden = st.quotaView !== 'compact';
+      uiSelect.value = st.uiLocale || 'auto';
         languageSelect.value = st.dialogueLocale === 'en-US' ? 'en-US' : 'zh-CN';
         honorificSelect.value = readHonorificMode(st.userHonorificMode);
         settingsPanel.querySelector('#kg-honorific-custom').hidden = honorificSelect.value !== 'custom';
@@ -2997,6 +3086,7 @@
       quotaSelect.addEventListener('change', () => void saveLocal({ quotaView: quotaSelect.value }));
       const quotaDisplaySelect = settingsPanel.querySelector('#kg-quota-display');
       quotaDisplaySelect.addEventListener('change', () => void saveLocal({ quotaDisplay: quotaDisplaySelect.value }));
+    uiSelect.addEventListener('change', () => void saveLocal({ uiLocale: uiSelect.value }));
       languageSelect.addEventListener('change', () => void saveLocal({ dialogueLocale: languageSelect.value }));
       honorificSelect.addEventListener('change', () => void saveLocal({ userHonorificMode: honorificSelect.value }));
       honorificInput.addEventListener('change', () => {
@@ -3166,13 +3256,20 @@
 
     // ---- 与 Background / AGY Bridge 实时心跳 ----
     let blurHeartbeatTimer = null;
-    const sendHeartbeat = () => {
+    let heartbeatTimer = null;
+    let lastHeartbeatScope = window.__KIMINO_TRACKER__?.currentScope;
+    let heartbeatSequence = 0;
+    const sendHeartbeat = (forceHidden = false) => {
+      if (document.hidden && !forceHidden) return;
       if (blurHeartbeatTimer !== null && !document.hidden && !document.hasFocus()) return;
       const isFocused = !document.hidden && document.hasFocus();
-      api.sendMessage({
+      const sentScope = window.__KIMINO_TRACKER__?.currentScope;
+      const sequence = ++heartbeatSequence;
+      lastHeartbeatScope = sentScope;
+      Promise.resolve(api.sendMessage({
         type: 'KG_TAB_HEARTBEAT',
         sentAt: Date.now(),
-        scope: window.__KIMINO_TRACKER__?.currentScope,
+        scope: sentScope,
         quotaAt: latestTrackerSnapshot?.realQuota?.fiveFetchedAt,
         weekQuotaAt: latestTrackerSnapshot?.realQuota?.weeklyFetchedAt,
         resetAt: latestTrackerSnapshot?.realQuota?.fiveResetEpoch,
@@ -3180,21 +3277,41 @@
         active: isFocused,
         visible: !document.hidden,
         webQuota: buildWebQuotaPayload(latestTrackerSnapshot)
-      });
+      })).then(res => {
+        if (sequence !== heartbeatSequence || window.__KIMINO_TRACKER__?.currentScope !== sentScope) return;
+        window.__KIMINO_TRACKER__?.setQuotaReader?.(!document.hidden && res?.quotaReader === true);
+        if (typeof res?.noticeReceiver === 'boolean') {
+          const promoted = res.noticeReceiver && !isNoticeReceiver;
+          isNoticeReceiver = !document.hidden && res.noticeReceiver;
+          if (promoted && !document.hidden) syncAgyTalk();
+        }
+      }).catch(() => {});
+    };
+
+    const syncHeartbeatLoop = () => {
+      if (document.hidden) {
+        isNoticeReceiver = false;
+        window.__KIMINO_TRACKER__?.setQuotaReader?.(false);
+        if (heartbeatTimer !== null) { clearInterval(heartbeatTimer); heartbeatTimer = null; }
+        sendHeartbeat(true);
+      } else {
+        if (heartbeatTimer === null) heartbeatTimer = setInterval(() => sendHeartbeat(false), 4500);
+        sendHeartbeat(false);
+      }
     };
 
     const sendFocusHeartbeat = () => {
       if (blurHeartbeatTimer !== null) clearTimeout(blurHeartbeatTimer);
       blurHeartbeatTimer = null;
       if (!document.hidden && !document.hasFocus()) {
-        blurHeartbeatTimer = setTimeout(() => { blurHeartbeatTimer = null; sendHeartbeat(); }, 300);
-      } else sendHeartbeat();
+        blurHeartbeatTimer = setTimeout(() => { blurHeartbeatTimer = null; sendHeartbeat(false); }, 300);
+      } else syncHeartbeatLoop();
     };
     window.addEventListener('focus', sendFocusHeartbeat);
     window.addEventListener('blur', sendFocusHeartbeat);
-    document.addEventListener('visibilitychange', sendFocusHeartbeat);
-    setInterval(sendHeartbeat, 4500);
-    setTimeout(sendHeartbeat, 400);
+    document.addEventListener('visibilitychange', syncHeartbeatLoop);
+    if (!document.hidden) heartbeatTimer = setInterval(() => sendHeartbeat(false), 4500);
+    setTimeout(() => sendHeartbeat(false), 400);
 
     // 订阅追踪器数据
     function paintQuota(data) {
@@ -3303,6 +3420,9 @@
           } else if (activityChanged && statusSource === 'web') clearStatusLine();
         }
         renderUsage();
+        if (window.__KIMINO_TRACKER__ && window.__KIMINO_TRACKER__.currentScope !== lastHeartbeatScope && !document.hidden) {
+          sendHeartbeat(false);
+        }
         // Size changes are handled by the bubble observer.
         syncPet();
         paintFrame();
@@ -3330,8 +3450,14 @@
           bridgeState = changes.agyBridgeState.newValue || null;
         }
         if (changes.syncInteraction) syncInteraction = changes.syncInteraction.newValue !== false;
-        if (changes.dialogueLocale) {
-          const locale = changes.dialogueLocale.newValue;
+      if (changes.dialogueLocale || changes.uiLocale) {
+        if (changes.uiLocale) {
+          config.uiLocale = changes.uiLocale.newValue || 'auto';
+          uiSelect.value = config.uiLocale;
+          i18n?.apply(wrapper, uiLanguage());
+        }
+        if (changes.dialogueLocale) config.dialogueLocale = changes.dialogueLocale.newValue;
+        const locale = speechLanguage();
           void loadDialogue(locale).then(applied => {
             if (!applied) return;
             quietAmbient();

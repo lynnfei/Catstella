@@ -63,6 +63,8 @@
       this._scrapeTimer = null;
       this._lastLedgerAt = 0;   // 用量账本刷新节流
       this._ledgerInFlight = false;
+      this._accountGeneration = 0;
+      this._isQuotaReader = false; // Fail-closed until elected as the single visible reader for this account scope
       this._lastStreamId = 0;
       this._activeStreamId = null;
       this._lastNetworkCompletionAt = -Infinity;
@@ -84,8 +86,8 @@
       this.initUrlListener();
       this.startCountdownTimer();
       this.startQuotaRefreshLoop();
-      // 页面载入即刻强制拉取一次最新官方账本（零延迟，杜绝旧缓存）
-      if (!document.hidden) this.refreshUsageLedger('page-load', true);
+      // Cold-start fetch runs only after background elects this visible tab as the account quota reader.
+      if (!document.hidden && this._isQuotaReader === true) this.refreshUsageLedger('page-load', true);
       this.startUsagePageScraper();
       // Fallback results go only to the requesting tab, never to shared storage.
       api.raw?.runtime?.onMessage?.addListener(message => {
@@ -254,6 +256,20 @@
     }
 
     async fetchUsageLedger(reason, force) {
+      const isManual = reason === 'widget';
+      // A SPA URL may change before the next route check. Never spend the previous account's lease.
+      if (this.currentScope !== this.accountScope()) {
+        this.checkRoute();
+        if (!isManual) return;
+      }
+      const generation = this._accountGeneration;
+      if (!isManual && (document.hidden || this._isQuotaReader !== true)) {
+        if (this._ledgerPendingTimer) {
+          clearTimeout(this._ledgerPendingTimer);
+          this._ledgerPendingTimer = null;
+        }
+        return;
+      }
       const now = Date.now();
       // Keep one deferred refresh, retaining the original trigger priority.
       const minGap = reason.startsWith('after-turn') ? 3500 : (reason === 'boot' || reason === 'page-load' ? 0 : 30000);
@@ -262,7 +278,9 @@
           const wait = Math.max(3000, minGap - (now - (this._lastLedgerAt || 0)));
           this._ledgerPendingTimer = setTimeout(() => {
             this._ledgerPendingTimer = null;
-            this.refreshUsageLedger(reason, false);
+            if (!document.hidden && this._isQuotaReader === true) {
+              this.refreshUsageLedger(reason, false);
+            }
           }, wait);
         }
         return;
@@ -281,13 +299,16 @@
         // v1.3.10：瞬时网络失败（VPN 抖动等）必须重试，否则进度条会一直停在旧值
         for (let attempt = 0; attempt < 3; attempt++) {
           if (attempt > 0) await new Promise((r) => setTimeout(r, attempt === 1 ? 800 : 2000));
+          // Re-verify visibility, reader lease, and account scope right before every actual fetch attempt.
+          if (!isManual && (document.hidden || this._isQuotaReader !== true)) return;
+          if (generation !== this._accountGeneration || scope !== this.accountScope()) return;
           try {
             const res = await fetch(scope ? '/usage?authuser=' + scope : '/usage', { credentials: 'include', cache: 'no-store' });
             if (!res.ok) throw new Error('HTTP ' + res.status);
             const html = await res.text();
             const info = this.parseUsageLedgerHtml(html);
             if (!info) throw new Error('parse-failed');
-            if (scope !== this.accountScope()) return;
+            if (generation !== this._accountGeneration || scope !== this.accountScope()) return;
             const confirmed = this.applyUsageLedger(info, reason);
             this._lastLedgerAt = Date.now(); // 成功才计入节流
             this._ledgerFailCount = 0;
@@ -298,6 +319,10 @@
           } catch (e) {
             lastErr = e;
           }
+        }
+        // Abort failure accounting / fallback if demoted, hidden, or switched account mid-retry.
+        if (generation !== this._accountGeneration || scope !== this.accountScope() || (!isManual && (document.hidden || this._isQuotaReader !== true))) {
+          return;
         }
         // 全部失败：30s 后允许重试（不按 60s 节流惩罚）
         this._lastLedgerAt = Date.now() - 30000;
@@ -313,8 +338,7 @@
           } catch (e) {}
         }
       } finally {
-        this._ledgerInFlight = false;
-        if (scope !== this.accountScope() && !document.hidden) this.refreshUsageLedger('page-load', true);
+        if (generation === this._accountGeneration) this._ledgerInFlight = false;
       }
     }
 
@@ -384,7 +408,10 @@
     formatWeekLocal(ms) {
       try {
         const d = new Date(ms);
-        return (d.getMonth() + 1) + '月' + d.getDate() + '日 ' +
+        if (globalThis.CatstellaI18n?.getLocale() === 'en-US') {
+        return d.toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+      }
+      return (d.getMonth() + 1) + '月' + d.getDate() + '日 ' +
           String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
       } catch (e) { return ''; }
     }
@@ -453,10 +480,28 @@
       return { currentPct, currentReset, weeklyPct, weeklyReset };
     }
 
+    setQuotaReader(allowed) {
+      const next = allowed === true;
+      const promoted = next && this._isQuotaReader !== true;
+      this._isQuotaReader = next;
+      if (!next && this._ledgerPendingTimer) {
+        clearTimeout(this._ledgerPendingTimer);
+        this._ledgerPendingTimer = null;
+      }
+      if (promoted && !document.hidden) {
+        const q = this.sessionData.realQuota;
+        const neverFetched = !Number.isFinite(q.fetchedAt);
+        const stale = neverFetched || Date.now() - q.fetchedAt >= 5 * 60 * 1000;
+        if (stale || q.fivePending || q.weeklyPending) {
+          this.refreshUsageLedger('reader-handoff', neverFetched);
+        }
+      }
+    }
+
     startQuotaRefreshLoop() {
-      // The page-load refresh is already issued by init(); keep one periodic source.
+      // Single periodic visible reader per account scope; hidden tabs never poll /usage.
       setInterval(() => {
-        if (!document.hidden) this.refreshUsageLedger('periodic');
+        if (!document.hidden && this._isQuotaReader === true) this.refreshUsageLedger('periodic');
       }, 5 * 60 * 1000);
     }
 
@@ -1077,11 +1122,26 @@
           if (key === 'five') next.currentResetRaw = previous.currentResetRaw;
         } else {
           if (!hasAfter || after > now) confirmed = true;
-          next[key + 'FetchedAt'] = data[key + 'FetchedAt'] ?? data.fetchedAt ?? now;
+          const sameStaticDialogReading = data.resetSource === 'native-dialog'
+            && Number.isFinite(previous[key + 'FetchedAt'])
+            && previous[pct] === data[pct]
+            && ((hasAfter && hasBefore && after === before) || (!hasAfter && (data[label] || previous[label]) === previous[label]));
+          next[key + 'FetchedAt'] = sameStaticDialogReading
+            ? previous[key + 'FetchedAt']
+            : (data[key + 'FetchedAt'] ?? data.fetchedAt ?? now);
           if (expired && hasAfter && after > now) this.sessionData.quotaReset = { cycle: key, at: now };
           next[epoch] = hasAfter ? after : before;
           next[label] = data[label] || previous[label];
           if (key === 'five' && (expired || data.resetSource === 'usage-ledger')) this.sessionData.rateLimited = data[pct] >= 100;
+        }
+      }
+      if (data.resetSource === 'native-dialog' && Number.isFinite(previous.fetchedAt)) {
+        const maxCycleAt = Math.max(
+          Number.isFinite(next.fiveFetchedAt) ? next.fiveFetchedAt : 0,
+          Number.isFinite(next.weeklyFetchedAt) ? next.weeklyFetchedAt : 0
+        );
+        if (maxCycleAt > 0 && maxCycleAt <= previous.fetchedAt) {
+          next.fetchedAt = previous.fetchedAt;
         }
       }
       this.sessionData.realQuota = next;
@@ -1268,12 +1328,24 @@
       if (newChatId === this.currentChatId && scope === this.currentScope) return;
       if (scope !== this.currentScope) {
         this.currentScope = scope;
+        // Revoke old account's reader lease immediately; wait for background election on the new scope.
+        this._isQuotaReader = false;
+        this._accountGeneration++;
+        this._ledgerInFlight = false;
+        this._ledgerRequest = null;
+        this._ledgerFailCount = 0;
+        delete this.sessionData.quotaReset;
+        if (this._ledgerPendingTimer) {
+          clearTimeout(this._ledgerPendingTimer);
+          this._ledgerPendingTimer = null;
+        }
         this.sessionData.realQuota = {};
         this.sessionData.rateLimited = false;
         this.sessionData.resetTimestamp = null;
         this.sessionData.resetCountdownText = '';
         this._lastLedgerAt = 0;
-        this.refreshUsageLedger('page-load', true);
+        this._resetRefreshSignature = null;
+        this._resetRefreshAt = -Infinity;
       }
       this.currentChatId = newChatId;
       this._metrics = null;

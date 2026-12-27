@@ -335,3 +335,10 @@ input:checked + .slider:before {
   color: #8b5cf6;
   opacity: 0.8;
 }
+
+.quota-panel summary { cursor: pointer; color: var(--pop-accent); font-weight: 600; }
+.quota-panel details { margin-top: 9px; padding-top: 9px; border-top: 1px solid var(--pop-line); }
+.quota-panel [hidden] { display: none; }
+.quota-panel p { display: flex; justify-content: space-between; gap: 8px; margin: 6px 0; }
+.quota-panel b { text-align: right; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.quota-panel small { display: block; line-height: 1.5; color: var(--pop-soft); }

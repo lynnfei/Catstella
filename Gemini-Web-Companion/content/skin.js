@@ -56,18 +56,26 @@
     if (root.hasAttribute('data-kg-home') !== isHome) root.toggleAttribute('data-kg-home', isHome);
   };
   const getWallpaperUrl = () => wallpaperSrc || api.getURL('assets/wallpapers/gemini-sheet.webp');
+  let lastAppliedOpacity = '';
   const setWallpaperOpacity = opacity => {
     if (usingDesktopWallpaper) return;
     ++opacityRevision;
     currentSkinOpacity = typeof opacity === 'number' ? opacity : 0.88;
     if (!wallpaperEl || !skinCurrentlyEnabled) return;
-    wallpaperEl.style.opacity = String(currentSkinOpacity);
-    fixedFade?.syncWallpaper(wallpaperEl, currentSkinOpacity);
+    const next = String(currentSkinOpacity);
+    if (lastAppliedOpacity !== next || wallpaperEl.style.opacity !== next) {
+      lastAppliedOpacity = next;
+      wallpaperEl.style.opacity = next;
+      fixedFade?.syncWallpaper(wallpaperEl, currentSkinOpacity);
+    }
   };
   window.KiminoPreviewWallpaperOpacity = setWallpaperOpacity;
+  let lastAppliedBlur = null;
   const setWallpaperBlur = blur => {
     ++blurRevision;
     const radius = Number.isFinite(blur) ? Math.max(0, Math.min(24, blur)) : 0;
+    if (radius === lastAppliedBlur) return;
+    lastAppliedBlur = radius;
     const root = document.documentElement;
     if (radius > 0) {
       root.style.setProperty('--kg-wallpaper-filter', `blur(${radius}px)`);
@@ -173,21 +181,25 @@
     const {tint,opacity,reply} = readChatStyle(chatConfig);
     paintChatStyle(tint,opacity,reply);
   };
+  let lastChatStyleSig = '';
   const paintChatStyle = (tint, opacity, reply) => {
     if (typeof opacity === 'string' && opacity.trim()) opacity = Number(opacity);
     if (typeof reply === 'string' && reply.trim()) reply = Number(reply);
-    const root = document.documentElement;
     const replyCustom = Number.isFinite(reply);
     const custom = /^#[0-9a-f]{6}$/i.test(tint || '') || Number.isFinite(opacity) || replyCustom;
-    root.toggleAttribute('data-kg-chat-custom', custom);
     const hex = /^#[0-9a-f]{6}$/i.test(tint || '') ? tint.slice(1) : '181224';
-    root.style.setProperty('--kg-chat-rgb',[0,2,4].map(i=>parseInt(hex.slice(i,i+2),16)).join(','));
+    const rgb = [0,2,4].map(i=>parseInt(hex.slice(i,i+2),16)).join(',');
     const chatAlpha = (Number.isFinite(opacity) ? Math.max(0,Math.min(100,opacity)) : window.KiminoDefaultChatOpacity)/100;
-    root.style.setProperty('--kg-chat-alpha',String(chatAlpha));
-    // 回答透明度：未设置时与用户气泡同值（保持既有视觉）；0=全透、1=不透。
-    // 记住最后已知值：跨标签页只广播一个键的变更时，另一维度不回退。
     const chatReply = replyCustom ? Math.max(0,Math.min(100,reply)) : null;
-    root.style.setProperty('--kg-reply-alpha',String(chatReply === null ? chatAlpha : chatReply/100));
+    const replyVal = String(chatReply === null ? chatAlpha : chatReply/100);
+    const sig = `${custom}|${rgb}|${chatAlpha}|${replyVal}`;
+    if (sig === lastChatStyleSig) return;
+    lastChatStyleSig = sig;
+    const root = document.documentElement;
+    root.toggleAttribute('data-kg-chat-custom', custom);
+    root.style.setProperty('--kg-chat-rgb', rgb);
+    root.style.setProperty('--kg-chat-alpha', String(chatAlpha));
+    root.style.setProperty('--kg-reply-alpha', replyVal);
   };
   window.KiminoPreviewChatStyle = (...values) => {
     ++chatRevision;
@@ -199,7 +211,7 @@
     const previousBlurRevision = blurRevision;
     const previousChatRevision = chatRevision;
     const res = await api.storageGet([
-      'skinStyle', 'skinEnabled', 'webSharedGlass', 'wallpaperOpacity', 'wallpaperBlur', 'wallpaperId', 'customWallpapers', 'customWallpaper',
+      'skinStyle', 'skinEnabled', 'webSharedGlass', 'webContentVisibility', 'wallpaperOpacity', 'wallpaperBlur', 'wallpaperId', 'customWallpapers', 'customWallpaper',
       'syncWallpaper', 'agyBridgeState', 'agySyncedWallpaper', 'onlinePalette',
       'webWallpaperSlideshow','webWallpaperInterval','webWallpaperCycle','webWallpaperFit','webWallpaperTransition',...chatKeys.filter(key=>key!=='agyBridgeState')
     ]);
@@ -248,7 +260,12 @@
     usingDesktopWallpaper = usingDesktop;
     wallpaperTransition = (usingDesktop ? desktop?.wallpaperTransition : res?.webWallpaperTransition) === 'none' ? 'none' : 'fade';
     const fit = (usingDesktop ? desktop?.wallpaperFit : res?.webWallpaperFit) === 'contain' ? 'contain' : 'cover';
-    root.style.setProperty('--kg-wallpaper-fit',fit);
+    if (root.style.getPropertyValue('--kg-wallpaper-fit') !== fit) root.style.setProperty('--kg-wallpaper-fit', fit);
+    if (res?.webContentVisibility === true) {
+      if (root.dataset.kgVirtualize !== 'true') root.dataset.kgVirtualize = 'true';
+    } else if (root.dataset.kgVirtualize !== undefined) {
+      delete root.dataset.kgVirtualize;
+    }
     const previousGlass = root.dataset.kgGlassMode;
     movieId = nextMovie;
     if (isEnabled && (movieId || res?.webSharedGlass)) root.dataset.kgGlassMode = movieId ? 'video' : 'shared';
@@ -755,11 +772,13 @@
       if (!document.body || signal.aborted) return;
       observer.disconnect();
       observedBody = document.body;
-      observer.observe(observedBody, { childList: true, subtree: true });
-      document.documentElement.toggleAttribute('data-kg-usage-page', location.pathname === '/usage');
-      annotate();
-      updateGeometry();
-      placeAtMentionsPanel();
+      if (!document.hidden) {
+        observer.observe(observedBody, { childList: true, subtree: true });
+        document.documentElement.toggleAttribute('data-kg-usage-page', location.pathname === '/usage');
+        annotate();
+        updateGeometry();
+        placeAtMentionsPanel();
+      }
     };
     const recover = () => {
       ensureSkinAlive();
@@ -769,6 +788,18 @@
     document.addEventListener('visibilitychange', () => {
       wallpaperController?.setVisible(!document.hidden);
       syncMovie();
+      if (document.hidden) {
+        observer.disconnect();
+        if (geometryTimer !== null) { clearTimeout(geometryTimer); geometryTimer = null; }
+        if (annotateTimer !== null) { clearTimeout(annotateTimer); annotateTimer = null; }
+        dirtyRoots.clear();
+        return;
+      }
+      if (document.body && !signal.aborted) {
+        observedBody = document.body;
+        observer.observe(observedBody, { childList: true, subtree: true });
+        annotate();
+      }
       recover();
     }, { signal });
     window.addEventListener('resize', () => {
@@ -816,7 +847,7 @@
           before?.desktop?.wallpaperFit !== after?.desktop?.wallpaperFit || before?.desktop?.opacity !== after?.desktop?.opacity;
         if (
           changes.skinStyle || changes.skinEnabled || changes.onlinePalette || changes.customWallpaper ||
-          changes.webSharedGlass || changes.wallpaperId || changes.customWallpapers || changes.syncWallpaper ||
+          changes.webSharedGlass || changes.webContentVisibility || changes.wallpaperId || changes.customWallpapers || changes.syncWallpaper ||
           changes.agySyncedWallpaper || bridgeAffectsWallpaper ||
           changes.webWallpaperSlideshow || changes.webWallpaperCycle || changes.webWallpaperInterval ||
           changes.webWallpaperFit || changes.webWallpaperTransition

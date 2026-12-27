@@ -54,8 +54,14 @@
     immersiveDialog.setAttribute('aria-labelledby','hub-imm-title');
     const header = el('div','hub-tools');
     header.append(el('div','hub-eyebrow','CATSTELLA HUB · 测试版'), button('适配请求', event => {
-      issueDraft.href = issueUrl;
-      issueText.value = issueTemplate;
+      issueText.value = window.CatstellaI18n?.getLocale() === 'en-US'
+        ? ['### Asset', '- Name:', '- Category (pet / wallpaper / colors):', '',
+           '### Intended use', '- Platform (desktop / Gemini Web / both):', '- What should change or stay the same?', '',
+           '### Permission', '- Original / authorized / pending:', '- Public license or permission link:', '',
+           '### References (optional)', '- Public screenshot or sample link:'].join('\n')
+        : issueTemplate;
+      issueUrl.searchParams.set('title', window.CatstellaI18n?.getLocale() === 'en-US' ? '[Adaptation][Category] Asset name' : '[适配请求][分类] 素材名称');
+      issueUrl.searchParams.set('body', issueText.value);
       issueStatus.textContent = '';
       const opener = event.currentTarget, top = scroller.scrollTop;
       present(issueDialog);

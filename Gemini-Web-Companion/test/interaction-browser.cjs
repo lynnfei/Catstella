@@ -1,6 +1,27 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
+async function visibleCjk(locator) {
+  return locator.evaluate(root => {
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    const hits = new Set();
+    while (walker.nextNode()) {
+      const node = walker.currentNode;
+      const el = node.parentElement;
+      if (/[㐀-鿿]/.test(node.data) && el?.getClientRects().length && getComputedStyle(el).visibility !== 'hidden')
+        hits.add(node.data.trim());
+    }
+    for (const el of root.querySelectorAll('[title],[aria-label],[placeholder]')) {
+      if (!el.getClientRects().length || getComputedStyle(el).visibility === 'hidden') continue;
+      for (const key of ['title','aria-label','placeholder']) {
+        const val = el.getAttribute(key);
+        if (val && /[㐀-鿿]/.test(val)) hits.add(val);
+      }
+    }
+    return [...hits];
+  });
+}
+
 const { chromium } = require('playwright');
 const root = path.resolve(__dirname, '..');
 const source = path.join(root, process.argv.includes('--built') ? 'dist/chromium/content' : 'content');
@@ -17,6 +38,9 @@ async function main() {
       body: '<!doctype html><html><body><main>fixture</main></body></html>'
     }));
     let packReads = 0, missingPack = false;
+    await page.route('https://interaction.test/assets/manifest.json',route=>route.fulfill({
+      path:path.join(source,'../assets/manifest.json'), contentType:'application/json'
+    }));
     await page.route('https://interaction.test/assets/dialogue/en-US.json', route => {
       packReads++;
       if (missingPack) return route.fulfill({status:404,body:'missing'});
@@ -59,7 +83,7 @@ async function main() {
         agyBridgeState: null
       };
       window.KIMINO_API = {
-        getURL: path => path === 'assets/dialogue/en-US.json' ? '/' + path : 'data:image/svg+xml,' + encodeURIComponent(
+        getURL: path => ['assets/dialogue/en-US.json','assets/manifest.json'].includes(path) ? '/' + path : 'data:image/svg+xml,' + encodeURIComponent(
           '<svg xmlns="http://www.w3.org/2000/svg" width="200" height="240"><rect width="200" height="240" fill="#8b6fd3"/></svg>'
         ),
         storageGet: async () => window.state,
@@ -68,6 +92,7 @@ async function main() {
           if (window.failStorage) return false;
           Object.assign(window.state,value);
           if (value.dialogueLocale) notifyStorage({dialogueLocale:{newValue:value.dialogueLocale}}, 'local');
+          if (value.uiLocale) notifyStorage({uiLocale:{newValue:value.uiLocale}}, 'local');
           return true;
         },
         onChanged: listener => { window.notifyStorage = listener; },
@@ -91,6 +116,8 @@ async function main() {
     await page.addScriptTag({ path: path.join(source, 'pet-behavior.js') });
     await page.addScriptTag({ path: path.join(source, 'interaction-audio.js') });
     await page.addScriptTag({ path: path.join(source, 'usage-viewer.js') });
+    await page.evaluate(() => { state.uiLocale = 'zh-CN'; });
+    await page.addScriptTag({path:path.join(source,'i18n.js')});
     await page.addScriptTag({ path: path.join(source, 'widget.js') });
 
     await page.waitForFunction(() => {
@@ -201,6 +228,12 @@ async function main() {
       assert.deepEqual(overflow, []);
     }
     await page.locator('.btn-open-settings').click();
+    await page.locator('.kg-character-grid .kg-char-name').first().waitFor({state:'attached',timeout:3000});
+    const gallery = JSON.parse(fs.readFileSync(path.join(source,'../assets/manifest.json'),'utf8'));
+    for (const item of [...gallery.characters,...gallery.wallpapers]) {
+      assert.ok(fs.existsSync(path.join(source,'..',item.preview || item.src)),item.id);
+    }
+    assert.deepEqual(await page.locator('.kg-character-grid .kg-char-name').allTextContents(),['星语']);
     const language = page.locator('#kg-dialogue-locale');
     assert.equal(await language.inputValue(), 'zh-CN');
     assert.equal(packReads, 0);
@@ -247,6 +280,22 @@ async function main() {
     await page.evaluate(()=>emitTracker({fatiguePercent:100,realQuota:{fivePending:true,weeklyPending:true}}));
     assert.equal(await page.locator('.cur-quota-pct').textContent(),'等待更新');
     assert.equal(await page.locator('.week-quota-pct').textContent(),'等待更新');
+    missingPack = false;
+    const ui = page.locator('#kg-ui-locale');
+    const labels = await page.locator('.kg-tab-btn').allTextContents();
+    await ui.selectOption('en-US');
+    await page.locator('.kimino-dialogue[lang="en-US"]').waitFor({state:'attached',timeout:3000});
+    const hits = new Set();
+    for (const tab of ['general','character','wallpaper','general']) {
+      await page.locator('#kg-tab-'+tab).click();
+      await page.waitForTimeout(80);
+      for (const text of await visibleCjk(page.locator('.kimino-wrapper'))) hits.add(text);
+    }
+    await ui.selectOption('zh-CN');
+    await page.locator('.kimino-dialogue[lang="zh-CN"]').waitFor({state:'attached',timeout:3000});
+    assert.deepEqual(await page.locator('.kg-tab-btn').allTextContents(), labels);
+    assert.deepEqual([...hits], []);
+    console.log('PASS: English Web drawer, no visible CJK, Chinese restored.');
     assert.deepEqual(errors, []);
     console.log('PASS: web pet drag moves without activating; short stationary taps still animate.');
   } finally {

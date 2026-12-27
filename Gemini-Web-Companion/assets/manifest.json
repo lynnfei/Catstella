@@ -1,21 +1,21 @@
 {
   "wallpapers": [
     {
-      "id": "gemini-sheet",
-      "name": "gemini sheet",
-      "src": "assets/wallpapers/gemini-sheet.png"
+      "id": "gemini-character-sheet-v1",
+      "name": "星语 · 星幕夜话",
+      "src": "assets/wallpapers/gemini-sheet.webp",
+      "sha256": "1ba2479e166bd392cbf3c60981b1ef5d8be5b0cf7107df96a9fdd2e36526d686",
+      "width": 1672,
+      "height": 941,
+      "size": 151952
     }
   ],
   "characters": [
     {
       "id": "gemini-star-v1",
-      "name": "gemini star v1",
-      "preview": "assets/characters/gemini-star-v1/idle.png"
-    },
-    {
-      "id": "lin-cat",
-      "name": "lin cat",
-      "preview": "assets/characters/lin-cat/idle.png"
+      "name": "星语",
+      "description": "星空魔女 · 紫发异色瞳",
+      "preview": "assets/characters/gemini-star-v1/idle.webp"
     }
   ]
 }

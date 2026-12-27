@@ -209,7 +209,7 @@
         if (reset.textContent !== time) reset.textContent = time;
         if (hasReset) {
           reset.dateTime = new Date(row.resetAt).toISOString();
-          reset.title = new Date(row.resetAt).toLocaleString();
+          reset.title = new Date(row.resetAt).toLocaleString(globalThis.CatstellaI18n?.getLocale() || "zh-CN");
         } else {
           reset.removeAttribute('datetime');
           reset.removeAttribute('title');

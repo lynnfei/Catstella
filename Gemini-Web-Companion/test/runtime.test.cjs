@@ -5,6 +5,25 @@ const path = require('node:path');
 const vm = require('node:vm');
 const source = name => fs.readFileSync(path.join(__dirname, '..', name), 'utf8');
 
+test('retired artwork stays out of the store, including offline seeds and direct downloads', async () => {
+  const client = require('../online/client.js');
+  const characters = ['lin-cat','genai-pink','renamed','gemini-star-v1'].map(id => ({
+    id, kind:'character', path:'characters/' + id + '.json', name:id, credit:'demo', size:1,
+    sha256: id === 'renamed' ? '155257df313a86fcd8e53282781407cf80848641bcb120a36e0e674d63c2308c' : 'a'.repeat(64)
+  }));
+  const doc = { schema:1, characters, items:[{...characters[0], kind:'wallpaper', id:'legacy-wall',
+    path:'wallpapers/legacy-wall.jpg', sha256:'0ae2ebf8a30efd6b8996764a578ffdd92b0f4d8555f0c8fe5a24ffdd73101f66' }] };
+  for (const id of ['aica-clouds', 'aica-starship', 'old-clouds']) {
+    doc.items.push({ ...doc.items[0], id, path:'wallpapers/' + id + '.png',
+      sha256: id === 'old-clouds' ? '007c9fd09bd952e0fc2ee9641c3d0b5aa89278ee6d6bcee868703a155f53b09d' : 'b'.repeat(64) });
+  }
+  const online = client.create({ bundled:{ catalog:async () => doc }, fetcher: async () => { throw Error('offline'); } });
+  assert.deepEqual(client.catalog(doc).map(x => x.id), ['gemini-star-v1']);
+  assert.deepEqual((await online.list()).map(x => x.id), ['gemini-star-v1']);
+  await assert.rejects(online.download('lin-cat'), /unknown asset/);
+  await assert.rejects(online.download('aica-starship'), /unknown asset/);
+});
+
 test('pat counts are eligible only for a lower-weight idle draw on the same day', () => {
   const Chatter = require('../content/ambient.js');
   const pick = Chatter.createPatPicker();
@@ -173,6 +192,7 @@ function appearanceBridgeFixture(DateClass = Date) {
   const sync = { syncCharacter: true, syncWallpaper: true };
   const stateWrites = [];
   const requests = [];
+  const bridgeOptions = [];
   function boot() {
     const runtime = { id: 'catstella', getURL: file => 'chrome-extension://catstella/' + file,
       onMessage: { addListener(fn) { handler = fn; } }, onInstalled: { addListener() {} } };
@@ -195,6 +215,7 @@ function appearanceBridgeFixture(DateClass = Date) {
       fetch: async (_url, options) => {
         if (_url.endsWith('/assets/gallery.json')) return new Response(JSON.stringify({wallpapers:[{id:'built-in'}]}));
         if (!online) throw new Error('offline');
+      bridgeOptions.push([options.redirect,options.credentials]);
         const request = JSON.parse(options.body);
         requests.push(request);
         const { patch } = request;
@@ -223,7 +244,7 @@ function appearanceBridgeFixture(DateClass = Date) {
   const patch = value => send({ type: 'KG_BRIDGE_PATCH', patch: value });
   boot();
   const settle = () => vm.runInContext('(async () => { while (syncInFlight) await syncInFlight; })()', worker);
-  return { boot, ping, patch, send, settle, close: id => removed(id), store, desktop, sync, stateWrites, requests, pauseNextResponse,
+  return { bridgeOptions, boot, ping, patch, send, settle, close: id => removed(id), store, desktop, sync, stateWrites, requests, pauseNextResponse,
     cycle:()=>vm.runInContext('checkLocalWallpaperCycle()',worker),
     setOnline: value => { online = value; },
     invalidReply: value => { invalidReply = value; },
@@ -231,12 +252,20 @@ function appearanceBridgeFixture(DateClass = Date) {
   };
 }
 
+test('desktop bridge sends quota only to the local endpoint without cookies or redirects', async () => {
+  const fixture = appearanceBridgeFixture();
+  await fixture.ping();
+  await fixture.settle();
+  assert.ok(fixture.bridgeOptions.length);
+  for (const options of fixture.bridgeOptions) assert.deepEqual(options,['error','omit']);
+});
+
 test('tab owner survives blur, ignores late heartbeats and leaves no quota after expiry', async () => {
   let now = 600000;
   const bridge = appearanceBridgeFixture(class extends Date { static now() { return now; } });
   await bridge.settle();
   const beat = async (id, active, pct, options = {}) => {
-    await bridge.send({ type: 'KG_TAB_HEARTBEAT', active, visible: true, sentAt: now,
+    await bridge.send({ type: 'KG_TAB_HEARTBEAT', active, visible: true, sentAt: now, quotaAt: now,
       webQuota: { displaySource: 'official', fiveHourUsedPct: pct }, ...options }, { tab: { id } });
     await bridge.settle();
     return bridge.requests.at(-1);
@@ -267,6 +296,8 @@ test('samples age independently of liveness, account changes discard old officia
   await bridge.settle();
   const beat = async (scope, displaySource, fiveHourUsedPct, extra = {}) => {
     await bridge.send({ type: 'KG_TAB_HEARTBEAT', scope, active: true,
+      quotaAt: displaySource === 'official' ? now : undefined,
+      weekQuotaAt: displaySource === 'official' ? now : undefined,
       webQuota: { displaySource, fiveHourUsedPct, weeklyUsedPct: 0 }, ...extra });
     await bridge.settle();
     return bridge.requests.at(-1).webQuota;
@@ -279,6 +310,77 @@ test('samples age independently of liveness, account changes discard old officia
   assert.equal(stale.weeklyUsedPct, 0);
   assert.equal((await beat('2', 'official', 77, { resetAt: now })).fiveHourUsedPct, null);
   assert.equal((await beat('2', 'official', 0)).fiveHourUsedPct, 0);
+  // Missing sample timestamp cannot fabricate or extend freshness via heartbeat time.
+  const noSample = await beat('2', 'official', 55, { quotaAt: null, weekQuotaAt: null });
+  assert.equal(noSample.fiveHourUsedPct, null);
+  assert.equal(noSample.weeklyUsedPct, null);
+  assert.equal(noSample.displaySource, 'pending');
+});
+
+test('single visible quota reader per account, hidden handoff, unknown scope isolation and no heartbeat renewal', async () => {
+  let now = 600000;
+  const bridge = appearanceBridgeFixture(class extends Date { static now() { return now; } });
+  await bridge.settle();
+  const sendBeat = async (id, msg) => {
+    const res = await bridge.send({ type: 'KG_TAB_HEARTBEAT', sentAt: now, ...msg }, { tab: { id } });
+    await bridge.settle();
+    return { res, req: bridge.requests.at(-1) };
+  };
+  // Two visible tabs on account '0': focused tab wins quotaReader, sibling stands down.
+  const t1 = await sendBeat(10, { scope: '0', active: true, visible: true, quotaAt: now,
+    webQuota: { displaySource: 'official', fiveHourUsedPct: 24 } });
+  assert.equal(t1.res.quotaReader, true);
+  const t2 = await sendBeat(11, { scope: '0', active: false, visible: true, quotaAt: now,
+    webQuota: { displaySource: 'official', fiveHourUsedPct: 24 } });
+  assert.equal(t2.res.quotaReader, false);
+  // Different account '1' gets its own independent visible quotaReader.
+  const t3 = await sendBeat(12, { scope: '1', active: false, visible: true, quotaAt: now,
+    webQuota: { displaySource: 'official', fiveHourUsedPct: 60 } });
+  assert.equal(t3.res.quotaReader, true);
+  // Unknown scope is isolated per tab and never overrides known account in desktopQuota.
+  const tUnknown = await sendBeat(13, { scope: 'weird-unparsed', active: true, visible: true, quotaAt: now,
+    webQuota: { displaySource: 'official', fiveHourUsedPct: 99 } });
+  assert.equal(tUnknown.res.quotaReader, true);
+  assert.equal(tUnknown.req.webQuota.fiveHourUsedPct, 24);
+  // When focused tab on account '0' hides, visible sibling takes over quotaReader.
+  now += 2000;
+  const t1Hide = await sendBeat(10, { scope: '0', active: false, visible: false, quotaAt: 600000,
+    webQuota: { displaySource: 'official', fiveHourUsedPct: 24 } });
+  assert.equal(t1Hide.res.quotaReader, false);
+  const t2Takeover = await sendBeat(11, { scope: '0', active: false, visible: true, quotaAt: 600000,
+    webQuota: { displaySource: 'official', fiveHourUsedPct: 24 } });
+  assert.equal(t2Takeover.res.quotaReader, true);
+  // Advancing past QUOTA_TTL with heartbeats carrying old quotaAt MUST expire, never renew.
+  now += 5 * 60 * 1000;
+  const expired = await sendBeat(11, { scope: '0', active: true, visible: true, quotaAt: 600000,
+    webQuota: { displaySource: 'official', fiveHourUsedPct: 24 } });
+  assert.equal(expired.req.webQuota.fiveHourUsedPct, null);
+  assert.equal(expired.req.webQuota.displaySource, 'pending');
+});
+
+test('background elects one visible noticeReceiver and blocks hidden/non-receiver tabs from claiming or muting Bridge notices', async () => {
+  let now = 600000;
+  const bridge = appearanceBridgeFixture(class extends Date { static now() { return now; } });
+  await bridge.settle();
+  const hiddenBeat = await bridge.send({ type: 'KG_TAB_HEARTBEAT', scope: '0', active: false, visible: false, sentAt: now }, { tab: { id: 21 } });
+  const fgBeat = await bridge.send({ type: 'KG_TAB_HEARTBEAT', scope: '0', active: true, visible: true, sentAt: now }, { tab: { id: 22 } });
+  const bgVisibleBeat = await bridge.send({ type: 'KG_TAB_HEARTBEAT', scope: '1', active: false, visible: true, sentAt: now }, { tab: { id: 23 } });
+  assert.equal(hiddenBeat.noticeReceiver, false, 'Hidden tab is not noticeReceiver');
+  assert.equal(fgBeat.noticeReceiver, true, 'Focused visible tab is sole noticeReceiver');
+  assert.equal(bgVisibleBeat.noticeReceiver, false, 'Non-focused tab is not noticeReceiver');
+
+  // Hidden tab and non-receiver tab attempting KG_CLAIM_NOTICE (even with muted:true) are rejected locally before Bridge!
+  const beforeReqs = bridge.requests.length;
+  const hiddenClaim = await bridge.send({ type: 'KG_CLAIM_NOTICE', eventId: 'wait:race0001', muted: true }, { tab: { id: 21 } });
+  const bgClaim = await bridge.send({ type: 'KG_CLAIM_NOTICE', eventId: 'wait:race0001', muted: false }, { tab: { id: 23 } });
+  const noTab = await bridge.send({type:'KG_CLAIM_NOTICE', eventId:'wait:race0001'}, {});
+  assert.equal(noTab.granted, false);
+  assert.equal(hiddenClaim.granted, false);
+  assert.equal(hiddenClaim.consumed, false);
+  assert.equal(hiddenClaim.notNoticeReceiver, true);
+  assert.equal(bgClaim.granted, false);
+  assert.equal(bgClaim.notNoticeReceiver, true);
+  assert.equal(bridge.requests.length, beforeReqs, 'Non-receiver claims must not hit Bridge');
 });
 
 test('payload keeps zeroes and unknowns distinct and never reports a source label as a model', () => {
@@ -463,21 +565,58 @@ function trackerFixture(DateClass = Date) {
   return { tracker: window.__KIMINO_TRACKER__, window, document, callbacks, intervals, timeouts, context };
 }
 
-test('changing numeric account on the same conversation drops both old quota windows', () => {
+test('changing numeric account on the same conversation drops both old quota windows and revokes reader lease until re-elected', () => {
   const { tracker, window } = trackerFixture();
   const calls = [];
   tracker.refreshUsageLedger = reason => calls.push(reason);
+  tracker.setQuotaReader(true);
+  calls.length = 0;
   tracker.mergeQuota({ currentUsagePercent: 42, weeklyUsagePercent: 55 });
   window.location.pathname = '/u/2/app/fixture';
   tracker.checkRoute();
   assert.equal(tracker.currentScope, '2');
+  assert.equal(tracker._isQuotaReader, false, 'Switching account must revoke previous reader lease before re-election');
   assert.equal(tracker.sessionData.realQuota.currentUsagePercent, undefined);
   assert.equal(tracker.sessionData.realQuota.weeklyUsagePercent, undefined);
-  assert.deepEqual(calls, ['page-load']);
+  assert.deepEqual(calls, [], 'No /usage fetch may fire before new scope is elected');
+  // Once elected on scope '2', handoff triggers fresh read.
+  tracker.setQuotaReader(true);
+  assert.deepEqual(calls, ['reader-handoff']);
   window.location.pathname = '/app/fixture';
   window.location.search = '?authuser=2';
   tracker.checkRoute();
   assert.equal(calls.length, 1);
+});
+
+test('reader handoff during an old request does not block or overwrite the new account', async () => {
+  const { tracker, window, context } = trackerFixture();
+  const pending = [];
+  context.fetch = url => new Promise(resolve => pending.push({url,resolve}));
+  tracker.parseUsageLedgerHtml = html => Number(html);
+  const applied = [];
+  tracker.applyUsageLedger = info => { applied.push(info); return true; };
+  tracker.setQuotaReader(true);
+  const first = tracker._ledgerRequest;
+  window.location.pathname = '/u/2/app/fixture';
+  await tracker.refreshUsageLedger('periodic', true);
+  assert.equal(pending.length, 1);
+  tracker.setQuotaReader(true);
+  const second = tracker._ledgerRequest;
+  assert.equal(pending[1].url, '/usage?authuser=2');
+  window.location.pathname = '/app/fixture';
+  tracker.checkRoute();
+  tracker.setQuotaReader(true);
+  const current = tracker._ledgerRequest;
+  assert.equal(pending.length, 3);
+  pending[0].resolve(new Response('41'));
+  pending[1].resolve(new Response('58'));
+  await Promise.all([first, second]);
+  assert.equal(tracker._ledgerInFlight, true);
+  assert.deepEqual(applied, []);
+  pending[2].resolve(new Response('17'));
+  await current;
+  assert.deepEqual(applied, [17]);
+  assert.equal(tracker._ledgerInFlight, false);
 });
 
 test('independent quota boundaries refresh on return from a hidden tab and reject unconfirmed periods', () => {
@@ -546,6 +685,7 @@ test('manual quota refresh joins an in-flight read and requires a current offici
     return new Promise(resolve => { complete = resolve; });
   };
   tracker.mergeQuota({ currentUsagePercent: 100, fiveResetEpoch: now - 1000 });
+  tracker._isQuotaReader = true;
   const reply = (reset, nested) => {
     const windowRefreshesAt = new Date(reset).toISOString();
     const pools = [{ poolType: 'GXU_FIVE_HOURLY', percentageUsed: 0,
@@ -567,6 +707,58 @@ test('manual quota refresh joins an in-flight read and requires a current offici
   assert.equal(await fresh, true);
   assert.equal(tracker.sessionData.realQuota.fivePending, false);
   assert.equal(tracker.sessionData.realQuota.currentUsagePercent, 0);
+});
+
+test('tracker defaults to non-reader until elected, gates automatic refreshes, and static dialog repeats do not refresh sample timestamps', async () => {
+  let now = Date.UTC(2026, 10, 6, 9);
+  const { tracker, context, timeouts } = trackerFixture(class extends Date { static now() { return now; } });
+  context.console = { log() {}, warn() {} };
+  let fetches = 0;
+  context.fetch = async () => {
+    fetches++;
+    return { ok: true, text: async () => '' };
+  };
+  assert.equal(tracker._isQuotaReader, false);
+  await tracker.refreshUsageLedger('page-load', true);
+  await tracker.refreshUsageLedger('after-turn', false);
+  await tracker.refreshUsageLedger('visible', true);
+  await tracker.refreshUsageLedger('after-reset', true);
+  await tracker.refreshUsageLedger('periodic', true);
+  assert.equal(fetches, 0, 'Non-reader tab must not perform automatic /usage fetches');
+  assert.equal(timeouts.length, 0, 'Non-reader tab must not schedule delayed retry timers');
+
+  // Electing the tab allows automatic fetches; demoting blocks subsequent retries.
+  tracker.setQuotaReader(true);
+  assert.equal(fetches, 1, 'Promotion to reader triggers initial fetch');
+  tracker.setQuotaReader(false);
+  await tracker.refreshUsageLedger('after-turn', true);
+  assert.equal(fetches, 1, 'Demoted tab stops fetching');
+
+  // Static native-dialog repeating identical reading must NOT advance fiveFetchedAt/weeklyFetchedAt.
+  const t0 = now;
+  tracker.mergeQuota({
+    currentUsagePercent: 40, fiveResetEpoch: t0 + 3600_000,
+    weeklyUsagePercent: 20, weeklyResetEpoch: t0 + 86400_000,
+    resetSource: 'usage-ledger', fetchedAt: t0
+  });
+  now = t0 + 120_000;
+  tracker.mergeQuota({
+    currentUsagePercent: 40, fiveResetEpoch: t0 + 3600_000,
+    weeklyUsagePercent: 20, weeklyResetEpoch: t0 + 86400_000,
+    resetSource: 'native-dialog', fetchedAt: now
+  });
+  assert.equal(tracker.sessionData.realQuota.fiveFetchedAt, t0, 'Identical static dialog 5h reading must not renew sample time');
+  assert.equal(tracker.sessionData.realQuota.weeklyFetchedAt, t0, 'Identical static dialog weekly reading must not renew sample time');
+  assert.equal(tracker.sessionData.realQuota.fetchedAt, t0, 'Identical static dialog reading must not renew overall fetchedAt');
+
+  // A genuinely changed reading DOES update the sample timestamp.
+  tracker.mergeQuota({
+    currentUsagePercent: 45, fiveResetEpoch: t0 + 3600_000,
+    weeklyUsagePercent: 20, weeklyResetEpoch: t0 + 86400_000,
+    resetSource: 'native-dialog', fetchedAt: now
+  });
+  assert.equal(tracker.sessionData.realQuota.fiveFetchedAt, now);
+  assert.equal(tracker.sessionData.realQuota.weeklyFetchedAt, t0);
 });
 
 test('newest stream owns activity; errors and duplicate or late events do not confirm success', () => {

@@ -19,6 +19,8 @@ const DEFAULT_CONFIG = {
   syncWallpaper: true,
   syncInteraction: true,
   syncAgyUsage: true,
+  webContentVisibility: false,
+  agentAvatarEnabled: false,
   petDisplayMode: 'both' // Web choices: 'both' | 'prefer-desktop'
 };
 const webDisplayMode = value => value === 'prefer-desktop' ? value : 'both';
@@ -247,14 +249,56 @@ function pruneTabs(now) {
   }
 }
 
+function normalizeTabScope(id, rawScope) {
+  if (rawScope === '') return '';
+  if (typeof rawScope === 'string' && /^\d{1,4}$/.test(rawScope)) return rawScope;
+  // Isolate unknown/unparsed account scopes per tab so they never pollute known accounts.
+  return `unknown:${id}`;
+}
+
+function electQuotaReader(scope) {
+  const now = Date.now();
+  pruneTabs(now);
+  let winnerId = null;
+  let winner = null;
+  for (const [tabId, tab] of tabFocusMap.entries()) {
+    if (tab.scope !== scope || !tab.visible) continue;
+    if (!winner
+      || (tab.active && !winner.active)
+      || (tab.active === winner.active && (tab.order || 0) > (winner.order || 0))) {
+      winner = tab;
+      winnerId = tabId;
+    }
+  }
+  return winnerId;
+}
+
+function electNoticeReceiver() {
+  const now = Date.now();
+  pruneTabs(now);
+  let winnerId = null;
+  let winner = null;
+  for (const [tabId, tab] of tabFocusMap.entries()) {
+    if (!tab.visible) continue;
+    if (!winner
+      || (tab.active && !winner.active)
+      || (tab.active === winner.active && (tab.order || 0) > (winner.order || 0))) {
+      winner = tab;
+      winnerId = tabId;
+    }
+  }
+  return winnerId;
+}
+
 function recordHeartbeat(id, message) {
   const now = Date.now();
   pruneTabs(now);
-  if (!Number.isInteger(id) || id === usageFallbackTabId) return;
+  if (!Number.isInteger(id) || id === usageFallbackTabId) return false;
   const sent = Number.isFinite(message.sentAt) ? Math.min(now, message.sentAt) : now;
   const previous = tabFocusMap.get(id);
-  if (now - sent > TAB_TTL || sent < (previous?.ts ?? 0)) return;
-  const tab = previous && previous.scope === message.scope ? previous : { scope: message.scope, order: 0 };
+  if (now - sent > TAB_TTL || sent < (previous?.ts ?? 0)) return false;
+  const scope = normalizeTabScope(id, message.scope);
+  const tab = previous && previous.scope === scope ? previous : { scope, order: 0 };
   tab.ts = sent;
   tab.visible = typeof message.visible === 'boolean' ? message.visible : !!message.active;
   tab.active = tab.visible && !!message.active;
@@ -270,19 +314,25 @@ function recordHeartbeat(id, message) {
   }
   const q = message.webQuota;
   if (q && typeof q === 'object') {
-    const keepOfficial = q.displaySource === 'estimate' && tab.quota?.displaySource === 'official'
-      && now - tab.sample < QUOTA_TTL && !(tab.reset <= now);
+    const prevFiveFresh = Number.isFinite(tab.fiveSampleAt) && now - tab.fiveSampleAt < QUOTA_TTL && !(tab.reset <= now);
+    const keepOfficial = q.displaySource === 'estimate' && tab.quota?.displaySource === 'official' && prevFiveFresh;
     if (keepOfficial) {
       tab.quota = { ...tab.quota, sessionTurns: q.sessionTurns, sessionTokensEst: q.sessionTokensEst };
     } else {
       tab.quota = q;
-      tab.sample = Number.isFinite(message.quotaAt) ? Math.min(sent, message.quotaAt) : sent;
-      tab.weekSample = Number.isFinite(message.weekQuotaAt) ? Math.min(sent, message.weekQuotaAt) : tab.sample;
+      // Strictly separate real sample timestamps from heartbeat time: heartbeats NEVER extend quota freshness!
+      const fiveAt = Number.isFinite(message.quotaAt) && message.quotaAt > 0 ? Math.min(sent, message.quotaAt) : null;
+      const weekAt = Number.isFinite(message.weekQuotaAt) && message.weekQuotaAt > 0 ? Math.min(sent, message.weekQuotaAt) : null;
+      tab.fiveSampleAt = fiveAt;
+      tab.weekSampleAt = weekAt;
+      tab.sample = fiveAt;
+      tab.weekSample = weekAt;
       tab.reset = message.resetAt ?? Infinity;
       tab.weekReset = message.weekResetAt ?? Infinity;
     }
   }
   tabFocusMap.set(id, tab);
+  return electQuotaReader(scope) === id;
 }
 
 function desktopQuota() {
@@ -291,18 +341,26 @@ function desktopQuota() {
   let owner;
   for (const tab of tabFocusMap.values()) {
     if (!tab.visible && !tab.order) continue;
-    if (!owner || tab.order > owner.order) owner = tab;
+    if (String(tab.scope || '').startsWith('unknown:') && owner && !String(owner.scope || '').startsWith('unknown:')) continue;
+    if (!owner
+      || (String(owner.scope || '').startsWith('unknown:') && !String(tab.scope || '').startsWith('unknown:'))
+      || (tab.active && !owner.active)
+      || (tab.active === owner.active && tab.order > owner.order)) {
+      owner = tab;
+    }
   }
   // An empty object explicitly clears the previous snapshot on older desktop bridges.
   if (!owner?.quota) return {};
-  const q = { ...owner.quota };
-  const stale = now - owner.sample >= QUOTA_TTL;
-  if (stale || owner.reset <= now) {
+  const q = { ...owner.quota, fiveSampleAt: owner.fiveSampleAt, weekSampleAt: owner.weekSampleAt };
+  const isOfficial = q.displaySource === 'official';
+  const fiveStale = !Number.isFinite(owner.sample) || now - owner.sample >= QUOTA_TTL;
+  if ((isOfficial && (fiveStale || owner.reset <= now)) || (!isOfficial && owner.reset <= now)) {
     q.fiveHourUsedPct = q.fiveHourRemainingPct = null;
     q.displaySource = 'pending';
     q.resetHint = '等待更新';
   }
-  if (now - owner.weekSample >= QUOTA_TTL || owner.weekReset <= now) {
+  const weekStale = !Number.isFinite(owner.weekSample) || now - owner.weekSample >= QUOTA_TTL;
+  if (weekStale || owner.weekReset <= now) {
     q.weeklyUsedPct = q.weeklyRemainingPct = null;
     q.weeklyResetHint = '等待更新';
   }
@@ -398,6 +456,9 @@ async function fetchBridge(pathname, options = {}) {
         },
         body: options.body,
         cache: 'no-store',
+        redirect: 'error',
+        credentials: 'omit',
+        referrerPolicy: 'no-referrer',
         signal: controller.signal
       });
       clearTimeout(timer);
@@ -756,13 +817,61 @@ extApi.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (message.type === 'KG_TAB_HEARTBEAT') {
     maybeCheckUpdate();
     void checkLocalWallpaperCycle().catch(() => {});
-    recordHeartbeat(sender?.tab?.id, message);
-    syncWithDesktop().then((res) => sendResponse(res || { ok: false })).catch(() => sendResponse({ ok: false }));
+    const tabId = sender?.tab?.id;
+    const eligible = recordHeartbeat(tabId, message);
+    const reply = res => {
+      // A focus or account handoff may have completed during the desktop request.
+      const scope = normalizeTabScope(tabId, message.scope);
+      const quotaReader = eligible && electQuotaReader(scope) === tabId;
+      const noticeReceiver = Number.isInteger(tabId) && electNoticeReceiver() === tabId;
+      sendResponse({ ...(res || { ok:false }), quotaReader, noticeReceiver });
+    };
+    syncWithDesktop().then(reply, () => reply(null));
     return true;
+  }
+
+  if (message.type === 'KG_POPUP_QUOTA') {
+    if (sender.id !== extApi.runtime.id || sender.url !== extApi.runtime.getURL('popup/popup.html')) return;
+    const q = desktopQuota();
+    // Same focused-tab selection and expiration as the desktop. No new polling.
+    sendResponse({
+      fiveHourRemainingPct: q.fiveHourRemainingPct, weeklyRemainingPct: q.weeklyRemainingPct,
+      resetHint: q.resetHint, weeklyResetHint: q.weeklyResetHint,
+      fiveSampleAt: q.fiveSampleAt, weekSampleAt: q.weekSampleAt, displaySource: q.displaySource
+    });
+    return;
   }
 
   if (message.type === 'KG_BRIDGE_GET') {
     syncWithDesktop().then(sendResponse, () => sendResponse({ ok: false }));
+    return true;
+  }
+
+  if (message.type === 'KG_CLAIM_NOTICE') {
+    const eventId = typeof message.eventId === 'string' ? message.eventId.trim() : '';
+    if (!eventId) { sendResponse({ ok: false, granted: false }); return; }
+    const tabId = sender?.tab?.id;
+    // Only the single elected visible notice receiver may claim or consume notices on Bridge;
+    // hidden or background tabs must never steal/mute foreground notices.
+    if (!Number.isInteger(tabId) || electNoticeReceiver() !== tabId) {
+      sendResponse({ ok: true, granted: false, consumed: false, notNoticeReceiver: true });
+      return;
+    }
+    fetchBridge('/companion/claim-notice', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Catstella-Client': 'gemini-web-companion'
+      },
+      body: JSON.stringify({ eventId, surface: 'web', muted: !!message.muted }),
+      timeoutMs: 1800
+    })
+      .then(async (hit) => {
+        if (!hit) { sendResponse({ ok: false, granted: false, offline: true }); return; }
+        const data = await hit.resp.json().catch(() => ({ ok: false, granted: false }));
+        sendResponse(data);
+      })
+      .catch(() => sendResponse({ ok: false, granted: false, offline: true }));
     return true;
   }
 

@@ -45,6 +45,76 @@ document.addEventListener('DOMContentLoaded', async () => {
   const currentLabel = document.getElementById('character-current');
   const names = { 'gemini-star-v1': '星语', 'lin-cat': '霓音', 'genai-pink': '霓音' };
 
+  function stamp(ts) {
+    if (!Number.isFinite(ts) || ts <= 0 || ts > Date.now() + 60000) return '未知';
+    return new Date(ts).toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+  }
+
+  function quotaRow(parent, title, remaining, reset) {
+    const row = document.createElement('p');
+    const value = document.createElement('b');
+    const known = Number.isFinite(remaining) && remaining >= 0 && remaining <= 100;
+    const resetAt = typeof reset === 'string' && /^\d{4}-\d{2}-\d{2}T/.test(reset) ? Date.parse(reset) : NaN;
+    const hint = Number.isFinite(resetAt) ? stampReset(resetAt) : reset;
+    row.textContent = title;
+    value.textContent = known ? Math.round(remaining) + '%' + (hint ? ' · ' + hint : '') : '未知';
+    row.append(value);
+    parent.append(row);
+  }
+
+  function stampReset(ts) {
+    return new Date(ts).toLocaleString('zh-CN', { month:'numeric', day:'numeric', hour:'2-digit', minute:'2-digit' }) + ' 重置';
+  }
+
+  function quotaNote(parent, text) {
+    const note = document.createElement('small');
+    note.textContent = text;
+    parent.append(note);
+  }
+
+  async function renderWebQuota() {
+    const panel = document.getElementById('web-quota');
+    const q = await compat.sendMessage({ type: 'KG_POPUP_QUOTA' });
+    panel.replaceChildren();
+    if (!Number.isFinite(q?.fiveHourRemainingPct) && !Number.isFinite(q?.weeklyRemainingPct)) {
+      quotaNote(panel, '暂无有效读数，请打开 Gemini 网页查看。');
+      return;
+    }
+    quotaRow(panel, q.displaySource === 'estimate' ? '5 小时 · 估算' : '5 小时', q.fiveHourRemainingPct, q.resetHint);
+    quotaRow(panel, '1 周', q.weeklyRemainingPct, q.weeklyResetHint);
+    quotaNote(panel, stamp(q.fiveSampleAt) === stamp(q.weekSampleAt) ? '更新 ' + stamp(q.fiveSampleAt) :
+      '5 小时更新 ' + stamp(q.fiveSampleAt) + ' · 周更新 ' + stamp(q.weekSampleAt));
+  }
+
+  function renderAgyQuota(config) {
+    const fold = document.getElementById('agy-quota');
+    const body = document.getElementById('agy-quota-body');
+    body.replaceChildren();
+    fold.hidden = config.syncAgyUsage === false;
+    if (fold.hidden) { fold.open = false; return; }
+    const bridge = config.agyBridgeState;
+    const activity = bridge?.online && bridge.desktop?.modelActivity;
+    const waiting = activity?.waitingUser || activity?.kind === 'model-waiting';
+    const failed = activity?.kind === 'model-error' && activity.expiresAt > Date.now();
+    fold.querySelector('summary').textContent = 'Antigravity · 剩余' +
+      (waiting ? '　· 等待确认' : failed ? '　· 任务受阻' : '');
+    const q = bridge?.desktop?.agyQuota;
+    const sample = q?.fetchedAt || q?.observedAt;
+    const old = !bridge?.online || !q || q.online === false || q.stale;
+    if (old && !(bridge?.online && q?.manual)) {
+      quotaNote(body, '暂无实时读数 · 上次采样 ' + stamp(sample));
+      return;
+    }
+    quotaRow(body, 'Gemini · 5 小时', q.fiveHour, q.fiveHourReset);
+    quotaRow(body, 'Gemini · 1 周', q.geminiWeekly ?? q.weekly, q.geminiWeeklyReset ?? q.weeklyReset);
+    if (!old && [q.claudeGpt?.fiveHour, q.claudeGpt?.weekly].some(Number.isFinite)) {
+      quotaRow(body, 'Claude / GPT · 5 小时', q.claudeGpt.fiveHour, q.claudeGpt.fiveHourReset);
+      quotaRow(body, 'Claude / GPT · 1 周', q.claudeGpt.weekly, q.claudeGpt.weeklyReset);
+    }
+    quotaNote(body, q.manual && old ? 'Gemini 手动记录（未连接宿主）' :
+      (q.manual ? 'Gemini 手动记录 · ' : '') + (q.cached ? '缓存时间 ' : '宿主采样 ') + stamp(sample));
+  }
+
   const renderFromStorage = async () => {
     if (!api) return;
     const config = await safeGet([
@@ -53,6 +123,7 @@ document.addEventListener('DOMContentLoaded', async () => {
       'onlineCharacterPacks'
     ]);
 
+    renderAgyQuota(config);
     const online = !!config.agyBridgeState?.online;
     if (bridgePill) {
       bridgePill.className = 'bridge-pill' + (online ? ' online' : '');
@@ -93,6 +164,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     valTurns.textContent = `${currentTurns} 轮`;
   };
 
+  void renderWebQuota();
   await renderFromStorage();
 
   compat.onChanged((changes, area) => {

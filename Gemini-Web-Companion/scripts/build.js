@@ -19,10 +19,13 @@ if (!fs.existsSync(distDir)) fs.mkdirSync(distDir, { recursive: true });
 const checksumsPath = path.join(distDir, 'SHA256SUMS.txt');
 fs.rmSync(checksumsPath, { force: true });
 
+const EXCLUDED_BUILD_FILES = new Set(['agent-avatar.js']);
+
 function copyRecursive(src, dest) {
   if (fs.statSync(src).isDirectory()) {
     if (!fs.existsSync(dest)) fs.mkdirSync(dest, { recursive: true });
     for (const item of fs.readdirSync(src)) {
+      if (EXCLUDED_BUILD_FILES.has(item)) continue;
       copyRecursive(path.join(src, item), path.join(dest, item));
     }
   } else {
@@ -30,7 +33,24 @@ function copyRecursive(src, dest) {
   }
 }
 function copyStoreSeed(target) {
-  if (process.env.CATSTELLA_ONLINE_SEED) copyRecursive(path.resolve(process.env.CATSTELLA_ONLINE_SEED), path.join(target, 'online', 'seed'));
+  const src = process.env.CATSTELLA_ONLINE_SEED;
+  if (!src) return;
+  const dest = path.join(target, 'online', 'seed');
+  const seed = JSON.parse(fs.readFileSync(path.join(src, 'catalog.json'), 'utf8'));
+  const listed = require('../online/client.js').catalog(seed);
+  const allowed = new Set(listed.map(item => item.id));
+  const clean = { schema: 1, items: seed.items.filter(it => allowed.has(it.id)),
+    characters: (seed.characters || []).filter(it => allowed.has(it.id)) };
+  fs.mkdirSync(dest, { recursive: true });
+  for (const item of listed) {
+    const file = path.join(src, item.path);
+    const data = fs.readFileSync(file);
+    if (createHash('sha256').update(data).digest('hex') !== item.sha256) throw Error('Invalid seed: ' + item.id);
+    const out = path.join(dest, item.path);
+    fs.mkdirSync(path.dirname(out), { recursive: true });
+    fs.writeFileSync(out, data);
+  }
+  fs.writeFileSync(path.join(dest, 'catalog.json'), JSON.stringify(clean));
 }
 
 // ---------- 规范 ZIP 写入器 (正斜杠条目名，Firefox/Chrome 双兼容) ----------

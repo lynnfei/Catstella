@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Catstella — Companion for Gemini",
-  "version": "1.6.0",
+  "version": "1.7.0",
   "description": "Unofficial open-source companion for Gemini Web (not affiliated with Google): desktop pet, Dream Skin themes, and optional local Catstella desktop sync.",
   "icons": {
     "16": "assets/icons/icon-16.png",
@@ -59,6 +59,7 @@
       "js": [
         "content/shim.js",
         "content/inject-bridge.js",
+        "content/i18n.js",
         "content/tracker.js",
         "content/wallpaper.js",
         "content/wallpaper-packs.js",

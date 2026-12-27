@@ -46,6 +46,13 @@
     return { current, latest: latest?.version || null, url: latest?.url || releases,
       status: !latest ? 'unpublished' : compare(latest.version, current) > 0 ? 'available' : 'current' };
   }
+  // Temporarily delisted. Never erase a user's installed frames or custom artwork.
+  const retiredDigests = new Set([
+    '155257df313a86fcd8e53282781407cf80848641bcb120a36e0e674d63c2308c',
+    '007c9fd09bd952e0fc2ee9641c3d0b5aa89278ee6d6bcee868703a155f53b09d',
+    '7f8c969c652e95b50fcd81167eb073aa84fc797af80d2c83d6d52e5713bd4c5a',
+    '0ae2ebf8a30efd6b8996764a578ffdd92b0f4d8555f0c8fe5a24ffdd73101f66'
+  ]);
   function catalog(data) {
     if (data?.schema !== 1 || !Array.isArray(data.items) || !Array.isArray(data.characters ?? []) ||
         data.items.length + (data.characters?.length || 0) > 60) throw new Error('invalid catalog');
@@ -72,7 +79,9 @@
       const date = day && Number.isFinite(day.getTime()) && day.toISOString().slice(0,10) === updatedAt ? updatedAt : '';
       return { id, kind, path, sha256, size, name, credit, description, mime, pack: group, updatedAt: date,
         preview: imageData(preview, 'webp', maxPreview) ? preview : '' };
-    });
+    }).filter(item => !retiredDigests.has(item.sha256) &&
+      !(item.kind === 'wallpaper' && ['aica-clouds', 'aica-starship'].includes(item.id)) &&
+      !(item.kind === 'character' && ['lin-cat', 'genai-pink'].includes(item.id)));
   }
   function theme(value) {
     if (value?.schema !== 1 || !palettes.includes(value.palette) ||
@@ -131,7 +140,7 @@
         localItems ||= bundled ? Promise.resolve().then(bundled.catalog).then(catalog).catch(() => []) : Promise.resolve([]);
         const local = await localItems;
         let remote;
-        try { remote = catalog(decode(await readBytes(await fetcher(assetBase + 'catalog.json', requestOptions()), maxCatalog))); }
+        try { remote = catalog(decode(await readBytes(await fetcher(assetBase + 'catalog.json', { ...requestOptions(), cache: 'no-store' }), maxCatalog))); }
         catch (error) {
           catalogOffline = true;
           const items = [...new Map([...(catalogCache?.items || []), ...local].map(item => [item.id, item])).values()];
